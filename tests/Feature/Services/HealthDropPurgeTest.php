@@ -50,6 +50,7 @@ class HealthDropPurgeTest extends TestCase
     }
 
     private function seedHealthSnapshots(
+        Site $owner,
         string $site,
         float $prevScore,
         string $prevGrade,
@@ -58,6 +59,7 @@ class HealthDropPurgeTest extends TestCase
     ): void {
         KpiSnapshot::factory()->create([
             'site' => $site,
+            'site_id' => $owner->id,
             'source' => KpiSource::CUSTOM->value,
             'metric' => 'health_score',
             'value' => $prevScore,
@@ -67,6 +69,7 @@ class HealthDropPurgeTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => $site,
+            'site_id' => $owner->id,
             'source' => KpiSource::CUSTOM->value,
             'metric' => 'health_score',
             'value' => $curScore,
@@ -120,7 +123,7 @@ class HealthDropPurgeTest extends TestCase
         ]);
 
         // Stable: B→B (no drop).
-        $this->seedHealthSnapshots('example.com', 85, 'B', 84, 'B');
+        $this->seedHealthSnapshots($site, 'example.com', 85, 'B', 84, 'B');
 
         app(HealthDropDetector::class)->detectForMonitor($monitor);
 
@@ -160,7 +163,7 @@ class HealthDropPurgeTest extends TestCase
         ]));
 
         // Improvement: D→B.
-        $this->seedHealthSnapshots('example.com', 64, 'D', 85, 'B');
+        $this->seedHealthSnapshots($site, 'example.com', 64, 'D', 85, 'B');
 
         app(HealthDropDetector::class)->detectForMonitor($monitor);
 

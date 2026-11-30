@@ -33,7 +33,7 @@
 | Site | Metric | Change |
 |------|--------|--------|
 @foreach ($digest['what_changed'] as $change)
-| {{ $change['site'] }} | {{ $change['label'] }} | {{ $change['delta_pct'] > 0 ? '+' : '' }}{{ round($change['delta_pct'], 1) }}% — {{ $change['direction'] === 'improvement' ? 'improved' : 'declined' }} |
+| {{ $change['site'] }} | {{ $change['label'] }} | {{ $change['delta_pct'] > 0 ? '+' : '' }}{{ round($change['delta_pct'], 1) }}% — {{ ! empty($change['likely_non_human']) ? '**likely non-human traffic'.(isset($change['engagement_rate']) ? ' (engagement '.round($change['engagement_rate'], 1).'%)' : '').'**' : ($change['direction'] === 'improvement' ? 'improved' : 'declined') }} |
 @endforeach
 </x-mail::table>
 @else

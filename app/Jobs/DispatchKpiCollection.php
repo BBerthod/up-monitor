@@ -27,7 +27,7 @@ use Throwable;
  * PRIMARY PATH — Sites with a Site record:
  *   Iterates Site::active() and calls KpiCollector::collectForSite($site).
  *   This path uses the per-site gsc_property / ga4_property so each site
- *   queries the correct GSC property (e.g. "sc-domain:examplestore.com") and the
+ *   queries the correct GSC property (e.g. "sc-domain:shopexample.com") and the
  *   correct GA4 property ID — rather than guessing from the monitor URL or
  *   using a single global ga4_property_id config.
  *
@@ -58,7 +58,10 @@ class DispatchKpiCollection implements ShouldQueue
 
     public int $timeout = 600;
 
-    public function __construct()
+    /**
+     * @param  int|null  $teamId  Restrict the run to one team (on-demand API calls). Null = every team (scheduler).
+     */
+    public function __construct(public readonly ?int $teamId = null)
     {
         $this->onQueue('monitors');
     }
@@ -73,6 +76,7 @@ class DispatchKpiCollection implements ShouldQueue
 
         Site::withoutGlobalScopes()
             ->active()
+            ->when($this->teamId, fn ($q, int $teamId) => $q->where('team_id', $teamId))
             ->cursor()
             ->each(function (Site $site) use ($collector, $detector, $healthScoreService): void {
                 try {
@@ -84,6 +88,7 @@ class DispatchKpiCollection implements ShouldQueue
                     // all. Those are precisely the sites worth recording.
                     CollectAdSenseMetrics::dispatch($site);
                     CollectCruxMetrics::dispatch($site);
+                    CollectSeoDaily::dispatch($site);
 
                     $snapshots = $collector->collectForSite($site);
 
@@ -120,6 +125,7 @@ class DispatchKpiCollection implements ShouldQueue
             ->active()
             ->where('type', MonitorType::HTTP->value)
             ->whereNull('site_id')
+            ->when($this->teamId, fn ($q, int $teamId) => $q->where('team_id', $teamId))
             ->cursor()
             ->each(function (Monitor $monitor) use ($collector, $detector, $healthScoreService): void {
                 try {
@@ -147,8 +153,10 @@ class DispatchKpiCollection implements ShouldQueue
     /**
      * Persist the composite health score for a Site (primary path).
      *
-     * Finds the first active HTTP monitor linked to the site as the
-     * representative input for HealthScoreService::scoreForMonitor().
+     * Uses the active HTTP monitor with the smallest `id` linked to the site as
+     * the representative input for HealthScoreService::scoreForMonitor() (same
+     * convention as DispatchInsights: without an ordering Postgres returns an
+     * arbitrary row, so the daily grade flip-flopped between two monitors).
      * Uses updateOrCreate keyed to startOfDay so a double-run on the same
      * calendar day overwrites rather than duplicates.
      */
@@ -161,6 +169,7 @@ class DispatchKpiCollection implements ShouldQueue
             ->withoutGlobalScopes()
             ->active()
             ->where('type', MonitorType::HTTP->value)
+            ->orderBy('id')
             ->first();
 
         if ($monitor === null) {
@@ -172,6 +181,7 @@ class DispatchKpiCollection implements ShouldQueue
         KpiSnapshot::updateOrCreate(
             [
                 'site' => $siteKey,
+                'site_id' => $site->id,
                 'source' => KpiSource::CUSTOM->value,
                 'metric' => 'health_score',
                 'captured_at' => now()->startOfDay(),
@@ -179,7 +189,7 @@ class DispatchKpiCollection implements ShouldQueue
             [
                 'value' => $result['score'],
                 'period_days' => 1,
-                'meta' => ['grade' => $result['grade']],
+                'meta' => ['grade' => $result['grade'], 'formula' => HealthScoreService::FORMULA_VERSION],
             ],
         );
     }
@@ -187,7 +197,9 @@ class DispatchKpiCollection implements ShouldQueue
     /**
      * Persist the composite health score for a standalone Monitor (fallback path).
      *
-     * Same updateOrCreate/idempotency guarantee as persistHealthScore().
+     * Same updateOrCreate/idempotency guarantee as persistHealthScore(). Matching
+     * on site_id (NULL here) keeps this row apart from a site's row of the same
+     * day under the same hostname: neither overwrites the other.
      */
     private function persistHealthScoreForMonitor(
         Monitor $monitor,
@@ -199,6 +211,7 @@ class DispatchKpiCollection implements ShouldQueue
         KpiSnapshot::updateOrCreate(
             [
                 'site' => $siteKey,
+                'site_id' => $monitor->site_id,
                 'source' => KpiSource::CUSTOM->value,
                 'metric' => 'health_score',
                 'captured_at' => now()->startOfDay(),
@@ -206,7 +219,7 @@ class DispatchKpiCollection implements ShouldQueue
             [
                 'value' => $result['score'],
                 'period_days' => 1,
-                'meta' => ['grade' => $result['grade']],
+                'meta' => ['grade' => $result['grade'], 'formula' => HealthScoreService::FORMULA_VERSION],
             ],
         );
     }

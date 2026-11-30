@@ -1,0 +1,680 @@
+/* Placement, repli et états des composants Vue de `src/vue/` (aucune couleur en dur : tout vient des jetons de `charte.css`).
+   À importer après `coque.css` et `relief.css`. Les matières (verre, rayons, encoches) restent celles de `coque.css`. */
+@layer radiank {
+
+.rk-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+.rk-contents { display: contents; }
+.rk-ellipse { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Lien d'évitement : visible au focus seulement. */
+.rk-evitement:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rk-evitement:focus {
+  position: fixed;
+  top: 8px;
+  left: 8px;
+  z-index: var(--z-flottant);
+  padding: var(--espace-2) var(--espace-3);
+  border-radius: var(--rayon-controle);
+  background: var(--surface);
+  color: var(--texte);
+}
+
+/* Taille par défaut de toute icône du design system ; les règles plus spécifiques plus bas la précisent. */
+.rk-icone { flex: none; width: 16px; height: 16px; }
+.rk-icone > svg { width: 100%; height: 100%; display: block; }
+.rk-bouton-icone .rk-icone { width: 20px; height: 20px; }
+/* Tailles du composant Icone (jetons --icone-*) ; un contexte plus spécifique (bouton, menu…) garde la sienne. */
+.rk-icone-xs { width: var(--icone-xs); height: var(--icone-xs); }
+.rk-icone-sm { width: var(--icone-sm); height: var(--icone-sm); }
+.rk-icone-md { width: var(--icone-md); height: var(--icone-md); }
+.rk-icone-lg { width: var(--icone-lg); height: var(--icone-lg); }
+.rk-icone-xl { width: var(--icone-xl); height: var(--icone-xl); }
+
+/* Bouton-icône de 44 px (loupe, actions de l'en-tête mobile). */
+.rk-bouton-icone {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--hauteur-controle-l);
+  height: var(--hauteur-controle-l);
+  padding: 0;
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  color: var(--doux);
+  font: inherit;
+  cursor: pointer;
+}
+.rk-bouton-icone:hover { background: var(--survol); color: var(--texte); }
+
+/* Indicateur de notifications : bouton-icône discret carré à la hauteur de contrôle (44 px au pointeur grossier), pastille de compteur ancrée sur le coin haut droit de la cloche (20 px, centrée), qui grandit vers la droite et mord de 4 px sur l'icône. */
+.rk-bouton-icone.rk-notifications { position: relative; width: var(--hauteur-controle); height: var(--hauteur-controle); text-decoration: none; }
+@media (pointer: coarse) { .rk-bouton-icone.rk-notifications { width: var(--hauteur-controle-l); height: var(--hauteur-controle-l); } }
+.rk-bouton-icone.rk-notifications:has(.rk-notifications-pastille) { margin-inline-end: var(--espace-3); }
+.rk-notifications-pastille {
+  position: absolute;
+  bottom: calc(50% + var(--icone-md) / 2 - var(--espace-1));
+  left: calc(50% + var(--icone-md) / 2 - var(--espace-1));
+  box-sizing: border-box;
+  min-width: 16px;
+  padding: 0 var(--espace-1);
+  border-radius: var(--rayon-pastille);
+  background: var(--accent-plein);
+  color: var(--sur-accent-plein);
+  font: var(--graisse-moyenne) var(--taille-xs)/16px var(--font-mono);
+  text-align: center;
+  pointer-events: none;
+}
+.rk-notifications-pastille.rk-critique { background: var(--etat-erreur); color: var(--sur-accent); }
+
+/* Coque : colonne de menu et colonne de contenu côte à côte à partir de 1024 px, fond fixe derrière. */
+/* La coque isole son empilement ; la colonne n'en crée pas (ni z-index, ni transform) : les surcouches de l'application, rendues dans le contenu,
+   passent devant le menu et la barre d'onglets (z-index 30) avec un z-index supérieur. Le fond reste derrière grâce à z-index: -1. */
+.rk-coque { position: relative; isolation: isolate; min-height: 100dvh; }
+.rk-coque-colonne { position: relative; flex: 1; min-width: 0; }
+@media (min-width: 1024px) { .rk-coque { display: flex; } }
+.rk-fond { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: clip; }
+.rk-fond > * { position: absolute; inset: 0; }
+.rk-contenu {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 1600px;
+  min-width: 0;
+  margin-inline: auto;
+  padding: var(--espace-4) var(--espace-4) calc(5rem + env(safe-area-inset-bottom));
+}
+@media (min-width: 1024px) { .rk-contenu { padding: var(--espace-4) var(--espace-6) var(--espace-6); } }
+@media (min-width: 1536px) { .rk-contenu { padding-inline: var(--espace-7); } }
+
+/* Menu latéral : caché sous 1024 px (la barre d'onglets prend le relais), collant à partir de là. */
+.menu-lateral.rk-menu {
+  display: none;
+  position: sticky;
+  top: 0;
+  z-index: var(--z-menu);
+  height: 100dvh;
+  overflow: visible;
+  transition: width var(--duree-normale);
+}
+@media (min-width: 1024px) { .menu-lateral.rk-menu { display: flex; } }
+/* Seule la navigation défile : le pied reste atteignable, `min-height: 0` laisse le flex la rétrécir. */
+.rk-menu-defilement { flex: 1; min-height: 0; overflow-x: clip; overflow-y: auto; }
+/* Barre de défilement discrète : invisible au repos, visible au survol ou au focus de la zone. */
+.rk-defilement-discret, .rk-menu-defilement { scrollbar-width: thin; scrollbar-color: transparent transparent; }
+.rk-defilement-discret:hover, .rk-defilement-discret:focus-within, .rk-menu-defilement:hover, .rk-menu-defilement:focus-within { scrollbar-color: var(--bord-champ) transparent; }
+/* Repli des moteurs sans `scrollbar-color` (Safari avant 26.2). */
+@supports not (scrollbar-color: auto) {
+  .rk-defilement-discret::-webkit-scrollbar, .rk-menu-defilement::-webkit-scrollbar { width: 8px; height: 8px; }
+  .rk-defilement-discret::-webkit-scrollbar-track, .rk-menu-defilement::-webkit-scrollbar-track { background: transparent; }
+  .rk-defilement-discret::-webkit-scrollbar-thumb, .rk-menu-defilement::-webkit-scrollbar-thumb { border-radius: var(--rayon-pastille); background: transparent; }
+  .rk-defilement-discret:hover::-webkit-scrollbar-thumb, .rk-defilement-discret:focus-within::-webkit-scrollbar-thumb, .rk-menu-defilement:hover::-webkit-scrollbar-thumb, .rk-menu-defilement:focus-within::-webkit-scrollbar-thumb { background: var(--bord-champ); }
+}
+.rk-menu-defilement > nav { display: flex; flex-direction: column; gap: 20px; }
+.rk-menu-liste { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.rk-menu-groupe-titre { margin: 0; }
+.rk-menu-liste[hidden] { display: none; }
+/* Titre de rubrique repliable : un bouton sur toute la ligne, libellé, compteur reporté, puis chevron qui tourne à l'ouverture. */
+.rk-menu-rubrique-bouton {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--hauteur-controle-s);
+  padding: 0 var(--espace-2);
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+.rk-menu-rubrique-bouton:hover { background: var(--survol); color: var(--doux); }
+.rk-menu-rubrique-bouton[aria-disabled='true'] { cursor: default; }
+.rk-menu-rubrique-bouton[aria-disabled='true']:hover { background: transparent; color: var(--faible); }
+.rk-menu-rubrique-texte { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-menu-rubrique-bouton .menu-compteur { margin-left: 0; letter-spacing: normal; text-transform: none; }
+.rk-menu-chevron { display: inline-grid; place-items: center; flex: none; transition: transform var(--duree-rapide) var(--courbe-sortie); }
+.rk-menu-rubrique-bouton[aria-expanded='false'] .rk-menu-chevron { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .rk-menu-chevron { transition: none; } }
+/* Panneau « Plus » du mobile : les mêmes groupes, liens et badges que le menu latéral, cibles de 44 px, sans cadre (l'application pose le conteneur). */
+.rk-panneau-plus { display: flex; flex-direction: column; gap: var(--espace-3); color: var(--texte); font-size: var(--taille-s); }
+.rk-panneau-plus > nav { display: flex; flex-direction: column; gap: var(--espace-4); }
+.rk-panneau-plus .menu-lien.rk-menu-lien { min-height: var(--hauteur-controle-l); }
+.rk-panneau-plus-pied { display: flex; flex-direction: column; gap: var(--espace-2); }
+.rk-menu-recherche { width: 100%; cursor: pointer; text-align: left; }
+.rk-menu-recherche:hover { border-color: var(--accent-trait); }
+.menu-lien.rk-menu-lien { position: relative; }
+.menu-lien .rk-icone { flex: none; width: 16px; height: 16px; }
+.rk-menu-lien .rk-libelle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.menu-compteur.rk-critique { background: var(--etat-erreur); color: var(--sur-accent); }
+@media (pointer: coarse) {
+  .menu-lien.rk-menu-lien, .champ-recherche.rk-menu-recherche, .compte-ligne, .rk-menu-rubrique-bouton { min-height: var(--hauteur-controle-l); }
+}
+
+/* Repli à 64 px : seules les icônes restent, les libellés demeurent le nom accessible. */
+.menu-lateral.rk-menu-replie { width: 64px; padding-inline: var(--espace-2); }
+.rk-menu-replie .menu-marque { justify-content: center; padding: 0; }
+.rk-menu-replie .rk-libelle, .rk-menu-replie .menu-rubrique {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.rk-menu-replie .menu-lien, .rk-menu-replie .champ-recherche { justify-content: center; padding: 0; }
+.rk-menu-replie .champ-recherche kbd { display: none; }
+.rk-menu-replie .menu-compteur {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  padding: 0;
+  background: var(--accent-trait);
+  font-size: 0;
+}
+.rk-menu-replie .menu-compteur.rk-critique { background: var(--etat-erreur); }
+.rk-menu-replie .menu-pied { align-items: stretch; }
+
+/* Bloc compte. */
+.compte-declencheur.rk-compte-replie {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--hauteur-controle-l);
+  height: var(--hauteur-controle-l);
+  margin-inline: auto;
+  padding: 0;
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  cursor: pointer;
+}
+.rk-compte-replie:hover { background: var(--survol); }
+.compte-ligne.rk-tactile { min-height: var(--hauteur-controle-l); }
+.compte-ligne .rk-icone { flex: none; width: 16px; height: 16px; }
+button.compte-ligne { width: 100%; cursor: pointer; }
+
+/* En-têtes : ordinateur à partir de 1024 px, compact en dessous. */
+.rk-entete { display: none; position: sticky; top: 0; z-index: var(--z-collant); }
+@media (min-width: 1024px) { .rk-entete { display: block; } }
+.rk-entete-mobile { position: sticky; top: 0; z-index: var(--z-collant); }
+@media (min-width: 1024px) { .rk-entete-mobile { display: none; } }
+.rk-entete-mobile .entete-page { padding-top: env(safe-area-inset-top); }
+.rk-entete .entete-tuile { display: grid; place-items: center; width: 38px; flex: none; }
+.rk-entete .entete-tuile .rk-icone { width: 20px; height: 20px; }
+.rk-entete .entete-actions, .rk-entete-mobile .entete-actions { align-items: center; }
+/* Titre (tuile et texte) regroupé à gauche : il rétrécit avant tout, le titre garde son ellipse. */
+.rk-entete .entete-gauche { display: flex; align-items: center; gap: var(--espace-3); min-width: 0; }
+/* Avec un emplacement central (la recherche) : trois colonnes. Les actions gardent leur largeur naturelle et le titre un minimum de 10 rem ;
+   le centre (420 px au plus) prend ce qui reste, sans jamais chevaucher l'un ni l'autre. Le sous-titre rétrécit avec une ellipse plutôt que de passer à la ligne. */
+.rk-entete .entete-page-centre { display: grid; grid-template-columns: minmax(10rem, 1fr) minmax(0, 420px) minmax(max-content, 1fr); }
+.rk-entete .entete-page-centre .entete-ligne { flex-wrap: nowrap; min-width: 0; }
+.rk-entete .entete-page-centre .entete-sous { flex-shrink: 1000; min-width: 0; overflow: hidden; text-overflow: clip; white-space: nowrap; }
+.rk-entete .entete-page-centre .entete-actions { margin-left: 0; justify-self: end; }
+.rk-entete .entete-centre { min-width: 0; }
+.rk-entete-mobile .entete-texte { flex: 1; }
+.rk-marque-lien { display: inline-flex; flex: none; color: var(--texte); text-decoration: none; }
+
+/* Barre d'onglets : fixe en bas sous 1024 px, y compris entre 768 et 1023 px où coque.css la cacherait. */
+.barre-onglets.rk-barre { position: fixed; inset-inline: 0; bottom: 0; z-index: var(--z-menu); }
+@media (min-width: 768px) and (max-width: 1023px) { .barre-onglets.rk-barre { display: grid; } }
+@media (min-width: 1024px) { .barre-onglets.rk-barre { display: none; } }
+button.onglet { padding: 0; border: 0; background: transparent; font: inherit; font-size: var(--taille-xs); cursor: pointer; }
+.onglet .rk-libelle { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-onglet-icone { position: relative; display: inline-flex; }
+.onglet .rk-icone { width: 20px; height: 20px; }
+.rk-pastille {
+  position: absolute;
+  bottom: calc(100% - var(--espace-1));
+  left: calc(100% - var(--espace-1));
+  min-width: 20px;
+  padding: 0 var(--espace-1);
+  border-radius: var(--rayon-pastille);
+  background: var(--accent-plein);
+  color: var(--sur-accent-plein);
+  font: var(--graisse-moyenne) var(--taille-xs)/20px var(--font-mono);
+  text-align: center;
+}
+.rk-pastille.rk-critique { background: var(--etat-erreur); }
+
+/* Sélecteur d'espace : segments (état dans `aria-pressed`) ou liste. */
+.selecteur-espace > [aria-pressed='true'] {
+  background: var(--survol);
+  color: var(--texte);
+  box-shadow: inset 0 -2px 0 var(--accent-trait);
+}
+.rk-espace { position: relative; }
+.rk-espace-declencheur { display: flex; width: 100%; cursor: pointer; text-align: left; }
+.rk-espace-declencheur:hover { border-color: var(--accent-trait); }
+.rk-espace-declencheur .rk-libelle { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-espace-declencheur .rk-icone { flex: none; width: 14px; height: 14px; }
+.rk-espace-compact { justify-content: center; padding: 0; }
+.rk-espace-liste {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-flottant);
+  min-width: 14rem;
+  overflow: hidden;
+  border: 1px solid var(--bord-verre);
+  border-radius: var(--rayon-controle);
+  background: var(--surface);
+  color: var(--texte);
+}
+.rk-espace-liste.rk-espace-liste-cote { top: 0; left: calc(100% + 8px); right: auto; width: 16rem; }
+.rk-espace-recherche {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: var(--hauteur-controle);
+  padding: 0 var(--espace-3);
+  border: 0;
+  border-bottom: 1px solid var(--bord-champ);
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  font-size: var(--taille-s);
+}
+.rk-espace-recherche::placeholder { color: var(--faible); opacity: 1; }
+.rk-espace-options { max-height: 18rem; margin: 0; padding: var(--espace-1); overflow-y: auto; list-style: none; }
+.rk-espace-option {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  width: 100%;
+  min-height: var(--hauteur-controle);
+  padding: 0 var(--espace-2);
+  border: 0;
+  border-radius: var(--rayon-pastille);
+  background: transparent;
+  color: var(--doux);
+  font: inherit;
+  font-size: var(--taille-s);
+  text-align: left;
+  cursor: pointer;
+}
+.rk-espace-option:hover, .rk-espace-option[aria-selected='true'] { background: var(--survol); color: var(--texte); }
+.rk-espace-option .rk-icone { flex: none; width: 14px; height: 14px; }
+.rk-espace-option:focus-visible { background: var(--survol); color: var(--texte); }
+.rk-espace-pastille { flex: none; width: 10px; height: 10px; border-radius: var(--rayon-pastille); }
+.rk-espace-texte { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.rk-espace-principal, .rk-espace-secondaire { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-espace-secondaire { color: var(--faible); font-size: var(--taille-xs); }
+.rk-espace-vide { padding: var(--espace-3); color: var(--faible); font-size: var(--taille-s); text-align: center; }
+@media (pointer: coarse) { .rk-espace-option, .rk-espace-recherche { min-height: var(--hauteur-controle-l); } }
+
+/* Carte. */
+.rk-carte-entete { display: flex; align-items: center; gap: var(--espace-3); min-width: 0; margin-bottom: var(--espace-3); }
+.rk-carte-entete .rk-icone { flex: none; width: 20px; height: 20px; color: var(--accent-trait); }
+.rk-carte-titre { flex: 1; min-width: 0; margin: 0; font-size: var(--taille-m); font-weight: var(--graisse-semi-grasse); overflow-wrap: anywhere; }
+/* Triangle de l'encoche `avert` : la couleur de l'état redite par une forme. */
+.rk-carte-alerte { display: inline-flex; flex: none; }
+.rk-carte-entete .rk-carte-alerte .rk-icone { width: 18px; height: 18px; color: var(--etat-avert); }
+.rk-carte-droite { flex: none; margin-left: auto; }
+
+/* Barre de filtres : une carte posée au-dessus d'un contenu. L'en-tête (compte et actions) reste en place ; seule la zone des critères défile,
+   jusqu'à `--rk-barre-filtres-hauteur-max` (35dvh, 45dvh à partir de 1024 px). */
+.rk-barre-filtres { display: flex; flex: none; flex-direction: column; gap: var(--espace-3); padding: var(--espace-3); }
+.rk-barre-filtres-entete { display: flex; flex: none; align-items: center; gap: var(--espace-2); padding-bottom: var(--espace-3); border-bottom: 1px solid var(--bord); }
+.rk-barre-filtres-titre { flex: none; margin: 0; font-size: var(--taille-s); font-weight: var(--graisse-semi-grasse); }
+.rk-barre-filtres-compte { flex: 1; min-width: 0; margin: 0; overflow: hidden; color: var(--doux); font: var(--graisse-normale) var(--taille-xs)/var(--interligne-compact) var(--font-mono); font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.rk-barre-filtres-actions { display: flex; flex: none; gap: var(--espace-2); margin-left: auto; }
+.rk-barre-filtres-corps { display: flex; flex-direction: column; gap: var(--espace-3); min-height: 0; max-height: var(--rk-barre-filtres-hauteur-max, 35dvh); overflow-y: auto; overscroll-behavior: contain; }
+@media (min-width: 1024px) { .rk-barre-filtres-corps { max-height: var(--rk-barre-filtres-hauteur-max, 45dvh); } }
+
+/* Pavé de code. */
+.rk-pave { width: 100%; max-width: 20rem; margin-inline: auto; user-select: none; }
+.rk-pave-points { display: flex; justify-content: center; gap: var(--espace-4); margin-bottom: var(--espace-6); }
+.rk-pave-point { width: 16px; height: 16px; box-sizing: border-box; border: 2px solid var(--accent-trait); border-radius: 50%; background: transparent; }
+.rk-pave-point[data-point='plein'] { background: var(--accent-trait); }
+.rk-pave-touches { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--espace-3); }
+.rk-pave-touche {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 64px;
+  border: 1px solid var(--bord-champ);
+  border-radius: var(--rayon-controle);
+  background: var(--verre-repli);
+  color: var(--texte);
+  font: inherit;
+  font-size: var(--taille-2xl);
+  font-weight: var(--graisse-moyenne);
+  cursor: pointer;
+}
+.rk-pave-touche:hover { border-color: var(--accent-trait); }
+.rk-pave-touche:active { background: var(--survol); }
+.rk-pave-touche:disabled { border-color: var(--bord); background: var(--surface-2); color: var(--faible); cursor: not-allowed; }
+.rk-pave-touche.rk-pave-efface { border-color: transparent; background: transparent; color: var(--doux); }
+.rk-pave-touche .rk-icone { width: var(--icone-lg); height: var(--icone-lg); }
+@keyframes rk-secousse {
+  10%, 90% { transform: translateX(-2px); }
+  30%, 70% { transform: translateX(-6px); }
+  50% { transform: translateX(6px); }
+}
+.rk-secousse { animation: rk-secousse var(--duree-lente); }
+@media (prefers-reduced-motion: reduce) { .rk-secousse { animation: none; } }
+
+/* Interrupteur de thème. */
+.rk-bascule { width: 100%; cursor: pointer; }
+.rk-bascule .rk-icone { flex: none; width: 16px; height: 16px; }
+
+/* Relief d'Ecryn : l'amplitude (variable `--relief-amplitude`, 1 par défaut) multiplie la dérive de `relief.css`.
+   Les deux feuilles ne changent que transform et opacity. */
+.relief-topo.rk-relief .relief-ondulation { inset: -100px; width: calc(100% + 200px); height: calc(100% + 200px); }
+.relief-topo.rk-relief .relief-courbes { animation: rk-relief-courbes 16s ease-in-out -7s infinite alternate; }
+.relief-topo.rk-relief .relief-couche-particules { animation: rk-relief-couche 13s ease-in-out -9s infinite alternate; }
+.relief-topo.rk-relief .relief-particule { animation: rk-relief-particule 20s ease-in-out infinite alternate; }
+@keyframes rk-relief-courbes {
+  from { transform: translate(calc(var(--relief-amplitude, 1) * -40px), calc(var(--relief-amplitude, 1) * 30px)) scale(1); }
+  to { transform: translate(calc(var(--relief-amplitude, 1) * 40px), calc(var(--relief-amplitude, 1) * -30px)) scale(calc(1 + 0.05 * var(--relief-amplitude, 1))); }
+}
+@keyframes rk-relief-couche {
+  from { transform: translate(calc(var(--relief-amplitude, 1) * 50px), calc(var(--relief-amplitude, 1) * 25px)); }
+  to { transform: translate(calc(var(--relief-amplitude, 1) * -40px), calc(var(--relief-amplitude, 1) * -35px)); }
+}
+@keyframes rk-relief-particule {
+  from { transform: translate(calc(var(--relief-amplitude, 1) * -12px), calc(var(--relief-amplitude, 1) * 14px)) scale(0.9); opacity: 0.4; }
+  to { transform: translate(calc(var(--relief-amplitude, 1) * 24px), calc(var(--relief-amplitude, 1) * -34px)) scale(1.15); opacity: 0.9; }
+}
+/* Les raccourcis `animation` ci-dessus remettent la lecture en route : la pause (`.relief-pause`, `.rk-en-pause`) est répétée ici. */
+.relief-topo.rk-relief:is(.relief-pause, .rk-en-pause) .relief-ondulation,
+.relief-topo.rk-relief:is(.relief-pause, .rk-en-pause) .relief-particule,
+.rk-en-pause .relief-topo.rk-relief .relief-ondulation,
+.rk-en-pause .relief-topo.rk-relief .relief-particule { animation-play-state: paused; }
+/* Mode `trace` : le relief ne dérive pas (le tracé d'arrivée passe par `element.animate`), ni animation CSS ni `will-change`. */
+.relief-topo.rk-relief.relief-mode-trace .relief-courbes { animation: none; will-change: auto; }
+@media (prefers-reduced-motion: reduce) {
+  .relief-topo.rk-relief .relief-courbes, .relief-topo.rk-relief .relief-couche-particules, .relief-topo.rk-relief .relief-particule { animation: none; }
+}
+
+/* Puce de filtre : sélection pilotée par aria-pressed. */
+.rk-puce {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--espace-2); min-width: 0; min-height: var(--hauteur-controle-l); padding: var(--espace-1) var(--espace-3);
+  border: 1px solid var(--bord); border-radius: var(--rayon-controle);
+  background: var(--surface-2); color: var(--texte); font: var(--graisse-moyenne) var(--taille-s)/var(--interligne-compact) var(--font-sans);
+  overflow-wrap: anywhere; cursor: pointer;
+}
+.rk-puce:hover { background: var(--survol); }
+.rk-puce:active { border-color: var(--accent); }
+.rk-puce[aria-pressed='true'] { background: var(--accent-voile); border-color: var(--accent); color: var(--accent); }
+.rk-puce:disabled { background: var(--surface-2); border-color: var(--bord); color: var(--faible); cursor: not-allowed; }
+.rk-puce-compte { margin-inline-start: auto; font-family: var(--font-mono); }
+@media (min-width: 1024px) { .rk-puce { min-height: var(--hauteur-controle-s); } }
+@media (pointer: coarse) { .rk-puce { min-height: var(--hauteur-controle-l); } }
+
+/* Statut textuel non interactif ; le point facultatif reprend la couleur du texte. */
+.rk-etiquette {
+  display: inline-flex; align-items: center; gap: var(--espace-1); box-sizing: border-box; max-width: 100%;
+  padding: var(--espace-1) var(--espace-2); border-radius: var(--rayon-pastille);
+  font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-compact) var(--font-sans); white-space: nowrap;
+  background: var(--surface-2); color: var(--doux);
+}
+/* Posé au 88ab3a9 avec `overflow-wrap: anywhere` pour qu'un long libellé ne déborde pas : il coupait aussi « UNKNOWN » en « UNKNOW / N ». Le mot reste entier, l'excès s'abrège en ellipse sur le texte (le conteneur flex ne peut pas l'abréger lui-même). */
+.rk-etiquette-texte { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.rk-etiquette-succes { background: var(--succes-fond); color: var(--succes); }
+.rk-etiquette-alerte { background: var(--alerte-fond); color: var(--alerte); }
+.rk-etiquette-danger { background: var(--danger-fond); color: var(--danger); }
+/* Fond teinté propre : 14 % de `--info` dans `--surface-2`, pour ne plus se confondre avec `neutre` ; le texte `--info` y garde plus de 4,5:1 dans les deux modes (docs/guide.md, contrastes mesurés). */
+.rk-etiquette-info { background: color-mix(in srgb, var(--info) 14%, var(--surface-2)); color: var(--info); }
+/* La teinte détache le statut du fond de page ; 10 % garde --doux au-dessus de 4,5:1 en clair. En sombre, `--doux` ne dépasse que 4,74:1 et la teinte ne se détache pas de la surface (1,45:1) :
+   le texte passe en `--texte` et un anneau intérieur de 1 px en `--bord-champ` (3:1 contre la surface, sans changer la taille de l'étiquette) cerne le statut. */
+:root { --rk-etiquette-neutre-texte: var(--doux); --rk-etiquette-neutre-contour: transparent; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --rk-etiquette-neutre-texte: var(--texte); --rk-etiquette-neutre-contour: var(--bord-champ); }
+}
+:root[data-theme='dark'] { --rk-etiquette-neutre-texte: var(--texte); --rk-etiquette-neutre-contour: var(--bord-champ); }
+.rk-etiquette-neutre { background: color-mix(in srgb, var(--texte) 10%, var(--surface-2)); color: var(--rk-etiquette-neutre-texte); box-shadow: inset 0 0 0 1px var(--rk-etiquette-neutre-contour); }
+.rk-etiquette-attenue { background: var(--surface-2); color: var(--faible); }
+.rk-etiquette-point { flex: none; width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+
+/* La flèche donne la direction ; le ton indique si cette direction est favorable. */
+.rk-variation { font-family: var(--font-mono); font-variant-numeric: tabular-nums; color: var(--doux); }
+.rk-variation-succes { color: var(--succes); }
+.rk-variation-danger { color: var(--danger); }
+.rk-variation-neutre { color: var(--doux); }
+.rk-variation-indisponible { color: var(--faible); }
+.rk-variation-direction { margin-inline-end: var(--espace-1); }
+
+/* Réglages : navigation stable sur ordinateur, liste ou section sur mobile. */
+.rk-reglages { min-width: 0; overflow-x: clip; color: var(--texte); }
+.rk-reglages-titre { margin: 0 0 var(--espace-5); font-size: var(--taille-xl); font-weight: var(--graisse-semi-grasse); overflow-wrap: anywhere; }
+.rk-reglages-disposition { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--espace-6); }
+.rk-reglages-liste { display: grid; gap: var(--espace-1); list-style: none; margin: 0; padding: 0; }
+.rk-reglages-lien { box-sizing: border-box; display: flex; align-items: center; gap: var(--espace-2); width: 100%; padding: var(--espace-3); border: 0; border-radius: var(--rayon-controle); background: transparent; color: var(--texte); font: inherit; text-align: left; text-decoration: none; overflow-wrap: anywhere; cursor: pointer; }
+/* Le chevron n'existe que dans la liste mobile (voir plus bas). */
+.rk-reglages-chevron { display: none; flex: none; margin-inline-start: auto; color: var(--doux); }
+.rk-reglages-lien:hover, .rk-reglages-lien:active { background: var(--survol); }
+.rk-reglages-lien[aria-current="page"] { background: var(--survol); font-weight: var(--graisse-semi-grasse); text-decoration: underline; text-underline-offset: var(--espace-1); }
+/* Anneau : règle :focus-visible commune de police.css ; retrait pour éviter la coupe au bord. */
+.rk-reglages-lien:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-reglages-contenu { min-width: 0; width: 100%; max-width: 720px; }
+/* Bouton discret moyen : recule de sa bordure et de sa marge intérieure pour que le chevron tombe sur la gouttière ; la zone cliquable déborde vers l'extérieur. */
+.rk-reglages-retour { margin-bottom: var(--espace-4); margin-inline-start: calc(-1 * (var(--espace-3) + 1px)); }
+/* Le chevron du jeu pointe vers le bas : un quart de tour horaire le tourne vers la gauche. */
+.rk-reglages-retour .rk-bouton-contenu > .rk-icone { transform: rotate(90deg); }
+.rk-section-reglages { min-width: 0; }
+.rk-section-reglages + .rk-section-reglages { margin-top: var(--espace-6); }
+.rk-section-reglages > h2 { margin: 0 0 var(--espace-2); font-size: var(--taille-l); font-weight: var(--graisse-semi-grasse); overflow-wrap: anywhere; }
+.rk-reglages-description { margin: var(--espace-1) 0 0; color: var(--doux); font-size: var(--taille-s); overflow-wrap: anywhere; }
+.rk-section-reglages > .rk-reglages-description { margin-bottom: var(--espace-4); }
+.rk-groupe-reglages + .rk-groupe-reglages { margin-top: var(--espace-4); }
+.rk-groupe-reglages-lignes > * + * { border-top: 1px solid var(--bord); }
+.rk-ligne-reglage { display: flex; flex-direction: column; align-items: stretch; gap: var(--espace-3); padding-block: var(--espace-4); }
+.rk-reglages-texte { flex: 1; min-width: 0; }
+.rk-reglage-libelle { font-weight: var(--graisse-moyenne); overflow-wrap: anywhere; }
+/* Flex : un contrôle de taille propre (photo de profil, bouton) la garde ; un champ occupe la largeur disponible. */
+.rk-reglage-controle { display: flex; align-items: center; min-width: 0; max-width: 100%; }
+.rk-reglage-controle > :where(input, select, textarea, .rk-champ) { flex: 1 1 auto; min-width: 0; }
+@media (min-width: 640px) {
+  .rk-ligne-reglage { flex-direction: row; align-items: center; justify-content: space-between; }
+  .rk-reglage-controle { flex: none; }
+}
+@media (max-width: 1023px) {
+  .rk-reglages[data-vue="section"] .rk-reglages-navigation { display: none; }
+  /* Liste mobile : lignes pleine largeur sur la matière de `.carte` (celle de `GroupeReglages`), séparées par un filet, chevron à droite. */
+  .rk-reglages-liste { gap: 0; overflow: hidden; border: 1px solid var(--bord-verre); border-radius: var(--rayon-carte); background-color: var(--verre-repli); box-shadow: var(--verre-reflet), var(--ombre-carte); }
+  @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .rk-reglages-liste { background-color: var(--verre); background-image: var(--verre-lumiere); -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre)); backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre)); }
+  }
+  @media (prefers-reduced-transparency: reduce) {
+    .rk-reglages-liste { background: var(--verre-repli); -webkit-backdrop-filter: none; backdrop-filter: none; }
+  }
+  .rk-reglages-liste > li + li { border-top: 1px solid var(--bord); }
+  .rk-reglages-lien { min-height: 44px; padding-inline: var(--espace-4); border-radius: 0; }
+  .rk-reglages-chevron { display: inline-grid; place-items: center; }
+  /* Le chevron du jeu pointe vers le bas : un quart de tour antihoraire le tourne vers la droite. */
+  .rk-reglages-chevron > .rk-icone { transform: rotate(-90deg); }
+}
+@media (min-width: 1024px) {
+  .rk-reglages-disposition { grid-template-columns: 220px minmax(0, 1fr); align-items: start; }
+  .rk-reglages-navigation { position: sticky; top: var(--espace-4); }
+  /* Plus spécifique que `.rk-bouton` (formulaires.css, déclarée plus tard) qui fixe `display`. */
+  .rk-reglages .rk-reglages-retour { display: none; }
+}
+
+/* Listes gérées : lignes natives, actions propres à chaque élément. */
+.rk-liste-geree { list-style: none; margin: 0; padding: 0; min-width: 0; color: var(--texte); }
+.rk-ligne-geree { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-3); min-width: 0; padding-block: var(--espace-3); }
+.rk-ligne-geree + .rk-ligne-geree { border-top: 1px solid var(--bord); }
+.rk-ligne-geree-prefixe { display: flex; flex: none; align-items: center; max-width: 100%; }
+.rk-ligne-geree-texte { flex: 1 1 10rem; min-width: 0; overflow-wrap: anywhere; }
+.rk-ligne-geree-titre { font-weight: var(--graisse-moyenne); }
+.rk-ligne-geree-meta { margin: var(--espace-1) 0 0; color: var(--doux); font-size: var(--taille-s); }
+/* Action et menu restent groupés à droite ; seul le bloc texte se replie. */
+.rk-ligne-geree-actions { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--espace-2); margin-inline-start: auto; min-width: 0; max-width: 100%; }
+.rk-ligne-geree-action { display: flex; flex-wrap: wrap; gap: var(--espace-2); min-width: 0; max-width: 100%; }
+.rk-ligne-geree-menu { flex: none; }
+.rk-ligne-geree-menu .rk-bouton { min-width: var(--hauteur-controle-l); min-height: var(--hauteur-controle-l); }
+/* Colonne du menu réservée : dans une liste dont une ligne a un menu, les lignes sans menu gardent la même largeur vide. */
+.rk-liste-geree:has(.rk-ligne-geree-menu) > .rk-ligne-geree:not(:has(.rk-ligne-geree-menu)) { padding-inline-end: calc(var(--hauteur-controle-l) + var(--espace-2)); }
+.rk-liste-geree-vide { min-width: 0; color: var(--doux); overflow-wrap: anywhere; }
+
+/* Onglets ARIA (`Onglets`) : la liste prend la matière `.verre`, l'onglet actif un trait d'accent. La liste défile sans barre visible. */
+.rk-onglets { min-width: 0; max-width: 100%; color: var(--texte); }
+.rk-onglets-liste {
+  box-sizing: border-box; display: flex; flex-wrap: nowrap; gap: var(--espace-1); min-width: 0; max-width: 100%;
+  padding: var(--espace-1); overflow-x: auto; overscroll-behavior-x: contain;
+  border: 1px solid var(--bord-verre); border-radius: var(--rayon-controle);
+  scrollbar-width: none;
+}
+.rk-onglets-liste::-webkit-scrollbar { display: none; }
+/* Indice de débordement : le composant pose `data-debord-debut` / `data-debord-fin` selon le défilement ; le masque estompe seulement le bord où du contenu reste caché
+   (le masque agit sur la matière `.verre` de la liste, fond compris). Pas d'animation : la bascule est immédiate, donc rien à réduire pour `prefers-reduced-motion`. */
+.rk-onglets-liste[data-debord-debut] { mask-image: linear-gradient(to right, transparent, var(--texte) var(--espace-6)); }
+.rk-onglets-liste[data-debord-fin] { mask-image: linear-gradient(to left, transparent, var(--texte) var(--espace-6)); }
+.rk-onglets-liste[data-debord-debut][data-debord-fin] { mask-image: linear-gradient(to right, transparent, var(--texte) var(--espace-6), var(--texte) calc(100% - var(--espace-6)), transparent); }
+.rk-onglet {
+  position: relative; box-sizing: border-box; display: inline-flex; flex: none; align-items: center; justify-content: center;
+  gap: var(--espace-2); min-width: var(--hauteur-controle); min-height: var(--hauteur-controle); padding: 0 var(--espace-3);
+  border: 0; border-radius: var(--rayon-controle); background: transparent; color: var(--doux);
+  font: var(--graisse-moyenne) var(--taille-s)/var(--interligne-compact) var(--font-sans); white-space: nowrap; cursor: pointer;
+  transition: background-color var(--duree-rapide), color var(--duree-rapide);
+}
+.rk-onglet:hover:not(:disabled) { background: var(--survol); color: var(--texte); }
+.rk-onglet[aria-selected='true'] { color: var(--texte); }
+/* Anneau de focus rentré : la liste coupe ce qui déborde. */
+.rk-onglet:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+/* En clair, `--faible` est à peine plus pâle que `--doux` : l'opacité réduite sépare l'onglet désactivé d'un onglet inactif. */
+.rk-onglet:disabled { color: var(--faible); opacity: 0.65; cursor: not-allowed; }
+/* Trait d'accent : il se déploie depuis le centre (transform seulement). */
+.rk-onglet::after {
+  content: ''; position: absolute; inset-inline: var(--espace-3); bottom: 0; height: 2px; border-radius: var(--rayon-pastille);
+  background: var(--accent-trait); transform: scaleX(0); transition: transform var(--duree-normale) var(--courbe-sortie);
+}
+.rk-onglet[aria-selected='true']::after { transform: scaleX(1); }
+.rk-onglet-compte {
+  padding: 0 var(--espace-2); border-radius: var(--rayon-pastille); background: color-mix(in srgb, var(--texte) 14%, var(--surface-2)); color: var(--texte);
+  font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-corps) var(--font-mono);
+}
+.rk-onglets-panneau { min-width: 0; margin-top: var(--espace-4); }
+@media (pointer: coarse) { .rk-onglet { min-width: var(--hauteur-controle-l); min-height: var(--hauteur-controle-l); } }
+@media (prefers-reduced-motion: reduce) { .rk-onglet, .rk-onglet::after { transition: none; } }
+
+/* Pagination (`Pagination`) : numéros en boutons ou en liens, la page courante sur fond teinté (`--accent-fond`), encadrée d'un trait d'accent de 2 px (bordure de 1 px et filet intérieur, sans décalage de mise en page). Sous 640 px, seuls Précédent, « page X sur Y » et Suivant restent visibles. */
+.rk-pagination { min-width: 0; max-width: 100%; color: var(--texte); }
+.rk-pagination-liste { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--espace-1); margin: 0; padding: 0; list-style: none; }
+.rk-pagination-lien {
+  box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; min-width: var(--hauteur-controle); min-height: var(--hauteur-controle);
+  padding: 0 var(--espace-3); border: 1px solid transparent; border-radius: var(--rayon-controle); background: transparent; color: var(--doux);
+  font: var(--graisse-moyenne) var(--taille-s)/var(--interligne-compact) var(--font-sans); text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: background-color var(--duree-rapide), color var(--duree-rapide);
+}
+.rk-pagination-lien:hover:not(:disabled, [aria-disabled='true']) { background: var(--survol); color: var(--texte); }
+.rk-pagination-lien[aria-current='page'] { border-color: var(--accent-trait); background: var(--accent-fond); box-shadow: inset 0 0 0 1px var(--accent-trait); color: var(--texte); }
+.rk-pagination-lien[aria-current='page']:hover { background: var(--accent-fond); }
+.rk-pagination-lien:disabled, .rk-pagination-lien[aria-disabled='true'] { color: var(--faible); opacity: 0.65; cursor: not-allowed; }
+.rk-pagination-ellipse { display: inline-flex; align-items: center; justify-content: center; min-width: var(--hauteur-controle); color: var(--doux); }
+.rk-pagination-resume { display: none; padding: 0 var(--espace-3); color: var(--doux); font: var(--graisse-moyenne) var(--taille-s)/var(--interligne-compact) var(--font-sans); white-space: nowrap; }
+@media (max-width: 639px) {
+  .rk-pagination-liste { flex-wrap: nowrap; }
+  .rk-pagination-numero { display: none; }
+  .rk-pagination-resume { display: block; }
+}
+@media (pointer: coarse) { .rk-pagination-lien, .rk-pagination-ellipse { min-width: var(--hauteur-controle-l); min-height: var(--hauteur-controle-l); } }
+@media (prefers-reduced-motion: reduce) { .rk-pagination-lien { transition: none; } }
+
+/* Alerte : bandeau en ligne. Fond opaque du ton (jeton `*-fond` ; l'info, qui n'en a pas, mêle 14 % de `--info` à `--surface-2`, comme `.rk-etiquette-info`), contour du ton en jeton d'état (3:1 non textuel), titre et icône dans la couleur de texte du ton (4,5:1 sur ce fond), message en `--texte`. Pas de liseré épais : l'icône, différente par ton, dit l'état sans la couleur. */
+.rk-alerte {
+  box-sizing: border-box; display: flex; align-items: flex-start; gap: var(--espace-3); min-width: 0; max-width: 100%;
+  padding: var(--espace-3) var(--espace-4); border: 1px solid var(--info); border-radius: var(--rayon-carte);
+  background: color-mix(in srgb, var(--info) 14%, var(--surface-2)); color: var(--texte); font-size: var(--taille-s); line-height: var(--interligne-corps);
+}
+.rk-alerte-succes { border-color: var(--etat-ok); background: var(--succes-fond); }
+.rk-alerte-alerte { border-color: var(--etat-avert); background: var(--alerte-fond); }
+.rk-alerte-danger { border-color: var(--etat-erreur); background: var(--danger-fond); }
+.rk-alerte-icone, .rk-alerte-titre { color: var(--info); }
+.rk-alerte-succes :is(.rk-alerte-icone, .rk-alerte-titre) { color: var(--succes); }
+.rk-alerte-alerte :is(.rk-alerte-icone, .rk-alerte-titre) { color: var(--alerte); }
+.rk-alerte-danger :is(.rk-alerte-icone, .rk-alerte-titre) { color: var(--danger); }
+.rk-alerte-icone { display: inline-flex; flex: none; }
+.rk-alerte-icone .rk-icone { width: 20px; height: 20px; }
+.rk-alerte-corps { flex: 1 1 0; min-width: 0; display: grid; gap: var(--espace-1); }
+.rk-alerte-titre { margin: 0; font-weight: var(--graisse-semi-grasse); overflow-wrap: anywhere; }
+.rk-alerte-texte { min-width: 0; overflow-wrap: anywhere; }
+.rk-alerte-texte:empty { display: none; }
+.rk-alerte-texte > :where(p) { margin: 0; }
+.rk-alerte-texte a, .rk-alerte-actions a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.rk-alerte-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2); margin-top: var(--espace-1); }
+.rk-alerte-fermer { margin: calc(-1 * var(--espace-2)) calc(-1 * var(--espace-3)) calc(-1 * var(--espace-2)) 0; width: var(--hauteur-controle); height: var(--hauteur-controle); color: var(--texte); }
+@media (pointer: coarse) { .rk-alerte-fermer { width: var(--hauteur-controle-l); height: var(--hauteur-controle-l); } }
+
+/* Liste réordonnable (`ListeReordonnable`) : une poignée à gauche de chaque élément, le contenu à droite. L'élément saisi (clavier ou pointeur) s'élève
+   (`--ombre-elevee`) et prend un liseré d'accent de 2 px. Au pointeur, il suit le pointeur par `transform`, les autres s'écartent (transform seulement)
+   et un cadre pointillé marque l'emplacement cible ; au clavier, l'élément saisi est déjà à sa place. Seule la poignée coupe le défilement tactile. */
+.rk-reordonnable { min-width: 0; color: var(--texte); }
+/* Le jeton local renforce le contour sombre sans battre le liseré de saisie ni les couleurs forcées. */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --rk-reordonnable-bord: var(--bord-champ); }
+}
+:root[data-theme='dark'] { --rk-reordonnable-bord: var(--bord-champ); }
+.rk-reordonnable-liste { position: relative; display: flex; flex-direction: column; gap: var(--espace-2); margin: 0; padding: 0; list-style: none; }
+.rk-reordonnable-element {
+  position: relative; box-sizing: border-box; display: flex; align-items: center; gap: var(--espace-2); min-width: 0;
+  padding: var(--espace-1) var(--espace-3) var(--espace-1) var(--espace-1); border: 1px solid var(--rk-reordonnable-bord, var(--bord)); border-radius: var(--rayon-controle); background: var(--surface-2);
+}
+.rk-reordonnable-contenu { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.rk-reordonnable-poignee {
+  display: inline-flex; flex: none; align-items: center; justify-content: center; width: var(--hauteur-controle); height: var(--hauteur-controle);
+  padding: 0; border: 0; border-radius: var(--rayon-controle); background: transparent; color: var(--doux); cursor: grab; touch-action: none; user-select: none;
+}
+.rk-reordonnable-poignee:hover:not(:disabled) { background: var(--survol); color: var(--texte); }
+/* Le focus appartient à la poignée, posée à 4 px du bord de l'élément : l'anneau extérieur commun (2 px d'écart, 2 px d'épaisseur) touchait ce
+   bord. Il se trace donc à l'intérieur de la poignée, comme celui des onglets, et laisse 4 px jusqu'au contour. */
+.rk-reordonnable-poignee:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-reordonnable-poignee:disabled { color: var(--faible); cursor: not-allowed; }
+.rk-reordonnable-saisi { z-index: 1; border-color: var(--accent-trait); box-shadow: inset 0 0 0 1px var(--accent-trait), var(--ombre-elevee); }
+.rk-reordonnable-glisse, .rk-reordonnable-saisi .rk-reordonnable-poignee { cursor: grabbing; }
+.rk-reordonnable-glisse { user-select: none; }
+.rk-reordonnable-glisse > .rk-reordonnable-element:not(.rk-reordonnable-saisi) { transition: transform var(--duree-normale) var(--courbe-sortie); }
+.rk-reordonnable-emplacement { position: absolute; inset-inline: 0; box-sizing: border-box; border: 1px dashed var(--accent-trait); border-radius: var(--rayon-controle); pointer-events: none; }
+@media (pointer: coarse) { .rk-reordonnable-poignee { width: var(--hauteur-controle-l); height: var(--hauteur-controle-l); } }
+@media (prefers-reduced-motion: reduce) { .rk-reordonnable-glisse > .rk-reordonnable-element:not(.rk-reordonnable-saisi) { transition: none; } }
+
+/* Couleurs forcées : pastilles, compteurs et étiquettes perdent leur aplat (le navigateur le remplace par le fond) ; une bordure garde leur
+   forme, et le point d'étiquette, un fond, passe en `CanvasText`. Les états choisis (puce, segment, onglet) passent en `Highlight`. Les
+   couches du relief d'Ecryn sont masquées avec le relief lui-même (`relief.css`). */
+@media (forced-colors: active) {
+  .rk-pastille, .rk-notifications-pastille, .rk-onglet-compte, .rk-etiquette { border: 1px solid CanvasText; }
+  .rk-etiquette-point { background: CanvasText; }
+  .rk-puce { border-color: ButtonText; }
+  .rk-puce[aria-pressed='true'], .selecteur-espace > [aria-pressed='true'] { border-color: Highlight; background: Highlight; color: HighlightText; }
+  .rk-puce:disabled { border-color: GrayText; color: GrayText; }
+  .rk-onglet::after { background: Highlight; }
+  .rk-pagination-lien { border-color: ButtonText; }
+  /* Page courante : `forced-color-adjust: none` (enfants compris) garde le fond `Highlight` sous le chiffre, que la plaque du navigateur recouvrirait sinon. */
+  .rk-pagination-lien[aria-current='page'], .rk-pagination-lien[aria-current='page']:hover { forced-color-adjust: none; border-color: Highlight; background: Highlight; color: HighlightText; }
+  .rk-pagination-lien[aria-current='page'] * { forced-color-adjust: none; color: HighlightText; }
+  .rk-pagination-lien:disabled, .rk-pagination-lien[aria-disabled='true'] { border-color: GrayText; color: GrayText; }
+  .rk-espace-liste { border-color: CanvasText; background: Canvas; color: CanvasText; }
+  /* Liste réordonnable : l'ombre et le filet intérieur disparaissent sous couleurs forcées ; une bordure `Highlight` de 2 px (la marge négative
+     garde le contenu en place) marque l'élément saisi, une bordure `Highlight` l'emplacement cible. Le contour reste réservé au focus. */
+  .rk-reordonnable-element { border-color: CanvasText; }
+  .rk-reordonnable-saisi { margin: -1px; border-width: 2px; border-color: Highlight; }
+  .rk-reordonnable-emplacement { border-color: Highlight; }
+  .rk-reordonnable-poignee { color: ButtonText; }
+  .rk-reordonnable-poignee:disabled { color: GrayText; }
+}
+}

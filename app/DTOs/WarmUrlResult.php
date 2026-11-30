@@ -7,7 +7,7 @@ readonly class WarmUrlResult
     public function __construct(
         public string $url,
         public int $statusCode,
-        public string $cacheStatus, // 'hit', 'miss', 'unknown'
+        public string $cacheStatus, // 'hit', 'miss', 'bypass', 'unknown'
         public int $responseTimeMs,
         public ?string $errorMessage = null,
     ) {}

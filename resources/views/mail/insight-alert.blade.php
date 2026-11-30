@@ -7,7 +7,7 @@
 |:---------|:-------------------------------|
 | Site     | {{ $insight->site }}           |
 | Type     | {{ $insight->type->label() }}  |
-| Severity | {{ $insight->severity->label() }} |
+| Severity | {{ $kind === 'recovery' ? 'Résolu' : $insight->severity->label() }} |
 </x-mail::table>
 
 @php
@@ -28,9 +28,11 @@
 
 **Detected at:** {{ $insight->detected_at?->format('Y-m-d H:i') ?? 'N/A' }} UTC
 
+@if ($kind !== 'recovery')
 <x-mail::button :url="route('insights.fix', $insight->id)">
 Fix with Claude
 </x-mail::button>
+@endif
 
 Thanks,<br>
 {{ config('app.name') }}

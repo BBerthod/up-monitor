@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { Head, useForm } from '@inertiajs/vue3'
+import { Bouton, Icone, Interrupteur } from '../../../theme/src/vue'
+import { nextTick, ref } from 'vue'
 import BackLink from '@/Components/BackLink.vue'
+import ChoiceCard from '@/Components/ChoiceCard.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 
 const props = defineProps<{
@@ -83,6 +85,22 @@ const typeLabels: Record<string, { label: string; description: string }> = {
     dns: { label: 'DNS Record', description: 'Validate DNS record values' },
 }
 
+const typeKeys = Object.keys(typeLabels)
+const typeGroup = ref<HTMLElement | null>(null)
+
+// Roving tabindex: only the checked card (or the first, if none matches) is a tab stop.
+const typeTabindex = (key: string) => (typeKeys.includes(form.type) ? form.type === key : key === typeKeys[0]) ? 0 : -1
+
+// Radio group keyboard: arrows move focus and selection together, wrapping at the ends.
+function onTypeKeydown(e: KeyboardEvent) {
+    const step = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowUp' ? -1 : 0
+    if (step === 0) return
+    e.preventDefault()
+    const current = Math.max(typeKeys.indexOf(form.type), 0)
+    form.type = typeKeys[(current + step + typeKeys.length) % typeKeys.length]
+    nextTick(() => typeGroup.value?.querySelector<HTMLElement>('[tabindex="0"]')?.focus())
+}
+
 const urlPlaceholder = () => {
     switch (form.type) {
         case 'ping': return '192.168.1.1 or example.com'
@@ -106,27 +124,25 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
             <!-- Monitor Type -->
             <div>
                 <label class="block text-sm font-medium text-white mb-3">Monitor Type</label>
-                <div class="grid grid-cols-2 gap-3">
-                    <div v-for="(info, key) in typeLabels" :key="key" @click="form.type = key"
-                        :class="['p-3 rounded-lg cursor-pointer transition-colors border text-center',
-                            form.type === key ? 'bg-emerald-500/20 border-emerald-500/30' : 'bg-white/5 border-white/10 hover:bg-white/10']">
-                        <p class="text-white text-sm font-medium">{{ info.label }}</p>
-                        <p class="text-slate-500 text-xs mt-0.5">{{ info.description }}</p>
-                    </div>
+                <div ref="typeGroup" class="grid grid-cols-2 gap-3" role="radiogroup" aria-label="Monitor Type" @keydown="onTypeKeydown">
+                    <ChoiceCard v-for="(info, key) in typeLabels" :key="key" role="radio" :checked="form.type === key" :tabindex="typeTabindex(key)" class="text-center" @click="form.type = key">
+                        <span class="block text-white text-sm font-medium">{{ info.label }}</span>
+                        <span class="block text-slate-500 text-xs mt-0.5">{{ info.description }}</span>
+                    </ChoiceCard>
                 </div>
-                <p v-if="form.errors.type" class="text-sm text-red-400 mt-1">{{ form.errors.type }}</p>
+                <p v-if="form.errors.type" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.type }}</p>
             </div>
 
             <div>
                 <label class="block text-sm font-medium text-white mb-2">Name</label>
                 <input v-model="form.name" type="text" class="form-input w-full" placeholder="My Website" required />
-                <p v-if="form.errors.name" class="text-sm text-red-400 mt-1">{{ form.errors.name }}</p>
+                <p v-if="form.errors.name" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.name }}</p>
             </div>
 
             <div>
                 <label class="block text-sm font-medium text-white mb-2">{{ urlLabel() }}</label>
                 <input v-model="form.url" :type="form.type === 'http' ? 'url' : 'text'" class="form-input w-full" :placeholder="urlPlaceholder()" required />
-                <p v-if="form.errors.url" class="text-sm text-red-400 mt-1">{{ form.errors.url }}</p>
+                <p v-if="form.errors.url" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.url }}</p>
             </div>
 
             <!-- HTTP-specific fields -->
@@ -151,16 +167,12 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                 </div>
 
                 <div>
-                    <label class="flex items-center gap-3 cursor-pointer group">
-                        <div class="relative">
-                            <input v-model="form.follow_redirects" type="checkbox" class="sr-only peer" />
-                            <div class="w-9 h-5 rounded-full transition-colors bg-zinc-700 peer-checked:bg-emerald-500"></div>
-                            <div class="absolute top-0.5 left-0.5 w-4 h-4 rounded-full bg-white transition-transform peer-checked:translate-x-4"></div>
-                        </div>
-                        <span class="text-sm text-zinc-300 group-hover:text-white transition-colors">Follow redirects</span>
-                    </label>
-                    <p class="text-xs text-slate-500 mt-1">Disable to verify a 3xx response directly (e.g. affiliate redirect guard on /go/).</p>
-                    <p v-if="form.errors.follow_redirects" class="text-sm text-red-400 mt-1">{{ form.errors.follow_redirects }}</p>
+                    <Interrupteur
+                        v-model="form.follow_redirects"
+                        libelle="Follow redirects"
+                        aide="Disable to verify a 3xx response directly (e.g. affiliate redirect guard on /go/)."
+                    />
+                    <p v-if="form.errors.follow_redirects" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.follow_redirects }}</p>
                 </div>
 
                 <!-- Custom Request Headers -->
@@ -168,16 +180,11 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                     <button
                         type="button"
                         @click="showRequestHeaders = !showRequestHeaders"
-                        class="flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors"
+                        class="flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors max-sm:min-h-11"
                     >
-                        <svg
-                            :class="['w-4 h-4 transition-transform', showRequestHeaders ? 'rotate-90' : '']"
-                            fill="none" viewBox="0 0 24 24" stroke="currentColor"
-                        >
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                        </svg>
+                        <Icone nom="chevron-droite" taille="sm" :class="['transition-transform', showRequestHeaders ? 'rotate-90' : '']" />
                         Custom request headers
-                        <span v-if="form.request_headers.length > 0" class="text-xs text-emerald-400">({{ form.request_headers.length }})</span>
+                        <span v-if="form.request_headers.length > 0" class="text-xs text-[var(--succes)]">({{ form.request_headers.length }})</span>
                     </button>
 
                     <div v-if="showRequestHeaders" class="mt-3 space-y-3">
@@ -196,31 +203,32 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                                 class="form-input flex-1"
                                 placeholder="Value"
                             />
-                            <button
-                                type="button"
-                                @click="removeRequestHeader(index)"
-                                class="p-2 text-slate-500 hover:text-red-400 transition-colors shrink-0"
+                            <Bouton
+                                variante="discret"
+                                class="shrink-0 max-sm:min-w-11"
                                 title="Remove header"
+                                aria-label="Remove header"
+                                @click="removeRequestHeader(index)"
                             >
-                                <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                                </svg>
-                            </button>
+                                <template #icone-avant>
+                                    <Icone nom="fermer" taille="sm" />
+                                </template>
+                            </Bouton>
                         </div>
 
-                        <p v-if="form.errors['request_headers']" class="text-sm text-red-400">{{ form.errors['request_headers'] }}</p>
+                        <p v-if="form.errors['request_headers']" class="text-sm text-[var(--danger)]">{{ form.errors['request_headers'] }}</p>
 
-                        <button
+                        <Bouton
                             v-if="form.request_headers.length < 10"
-                            type="button"
+                            variante="discret"
+                            taille="petit"
                             @click="addRequestHeader"
-                            class="text-sm text-emerald-400 hover:text-emerald-300 transition-colors flex items-center gap-1"
                         >
-                            <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                            </svg>
+                            <template #icone-avant>
+                                <Icone nom="ajouter" taille="sm" />
+                            </template>
                             Add Header
-                        </button>
+                        </Bouton>
                     </div>
                 </div>
 
@@ -228,22 +236,26 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                     <label class="block text-sm font-medium text-white mb-2">Redirect location keyword <span class="text-slate-500 font-normal">(optional)</span></label>
                     <input v-model="form.redirect_location_keyword" type="text" class="form-input w-full" placeholder="e.g. amazon.fr/dp/" />
                     <p class="text-xs text-slate-500 mt-1">When redirect following is disabled and the response is 3xx, the Location header must contain this string.</p>
-                    <p v-if="form.errors.redirect_location_keyword" class="text-sm text-red-400 mt-1">{{ form.errors.redirect_location_keyword }}</p>
+                    <p v-if="form.errors.redirect_location_keyword" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.redirect_location_keyword }}</p>
                 </div>
             </template>
 
             <!-- Port-specific fields -->
             <template v-if="form.type === 'port'">
                 <div>
-                    <label class="block text-sm font-medium text-white mb-2">Port</label>
+                    <label for="monitor-port" class="block text-sm font-medium text-white mb-2">Port</label>
                     <div class="flex gap-3">
-                        <input v-model.number="form.port" type="number" min="1" max="65535" class="form-input flex-1" placeholder="443" required />
-                        <select @change="form.port = Number(($event.target as HTMLSelectElement).value)" class="form-input w-48">
-                            <option value="">Presets...</option>
-                            <option v-for="p in portPresets" :key="p.value" :value="p.value">{{ p.label }}</option>
-                        </select>
+                        <div class="min-w-0 flex-1">
+                            <input id="monitor-port" v-model.number="form.port" type="number" min="1" max="65535" class="form-input" placeholder="443" required />
+                        </div>
+                        <div class="w-48 shrink-0">
+                            <select @change="form.port = Number(($event.target as HTMLSelectElement).value)" class="form-input" aria-label="Port presets">
+                                <option value="">Presets...</option>
+                                <option v-for="p in portPresets" :key="p.value" :value="p.value">{{ p.label }}</option>
+                            </select>
+                        </div>
                     </div>
-                    <p v-if="form.errors.port" class="text-sm text-red-400 mt-1">{{ form.errors.port }}</p>
+                    <p v-if="form.errors.port" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.port }}</p>
                 </div>
             </template>
 
@@ -255,12 +267,12 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                         <select v-model="form.dns_record_type" class="form-input w-full">
                             <option v-for="t in dnsRecordTypes" :key="t" :value="t">{{ t }}</option>
                         </select>
-                        <p v-if="form.errors.dns_record_type" class="text-sm text-red-400 mt-1">{{ form.errors.dns_record_type }}</p>
+                        <p v-if="form.errors.dns_record_type" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.dns_record_type }}</p>
                     </div>
                     <div>
                         <label class="block text-sm font-medium text-white mb-2">Expected Value</label>
                         <input v-model="form.dns_expected_value" type="text" class="form-input w-full" placeholder="93.184.216.34" required />
-                        <p v-if="form.errors.dns_expected_value" class="text-sm text-red-400 mt-1">{{ form.errors.dns_expected_value }}</p>
+                        <p v-if="form.errors.dns_expected_value" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.dns_expected_value }}</p>
                     </div>
                 </div>
             </template>
@@ -287,27 +299,22 @@ const urlLabel = () => form.type === 'http' ? 'URL' : 'Host / Domain'
                 <label class="block text-sm font-medium text-white mb-2">Alert after <span class="text-slate-500 font-normal">consecutive failures</span></label>
                 <input v-model.number="form.alert_after_failures" type="number" min="1" max="10" class="form-input w-full" />
                 <p class="text-xs text-slate-500 mt-1">Number of consecutive failures before a notification is sent. The incident is always recorded from the first failure.</p>
-                <p v-if="form.errors.alert_after_failures" class="text-sm text-red-400 mt-1">{{ form.errors.alert_after_failures }}</p>
+                <p v-if="form.errors.alert_after_failures" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.alert_after_failures }}</p>
             </div>
 
             <div>
                 <label class="block text-sm font-medium text-white mb-3">Notification Channels</label>
                 <div v-if="notificationChannels.length > 0" class="space-y-2">
-                    <div v-for="ch in notificationChannels" :key="ch.id" @click="toggleChannel(ch.id)"
-                        :class="['flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors border',
-                            form.notification_channels.includes(ch.id) ? 'bg-emerald-500/20 border-emerald-500/30' : 'bg-white/5 border-white/10 hover:bg-white/10']">
-                        <div class="flex-1"><p class="text-white text-sm font-medium">{{ ch.name }}</p><p class="text-slate-500 text-xs uppercase">{{ ch.type }}</p></div>
-                        <div :class="['w-5 h-5 rounded border-2 flex items-center justify-center', form.notification_channels.includes(ch.id) ? 'bg-emerald-500 border-emerald-500' : 'border-slate-500']">
-                            <svg v-if="form.notification_channels.includes(ch.id)" class="w-3 h-3 text-white" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="3" d="M5 13l4 4L19 7" /></svg>
-                        </div>
-                    </div>
+                    <ChoiceCard v-for="ch in notificationChannels" :key="ch.id" indicator :checked="form.notification_channels.includes(ch.id)" class="flex w-full items-center gap-3 text-left" @click="toggleChannel(ch.id)">
+                        <span class="flex-1"><span class="block text-white text-sm font-medium">{{ ch.name }}</span><span class="block text-slate-500 text-xs uppercase">{{ ch.type }}</span></span>
+                    </ChoiceCard>
                 </div>
                 <p v-else class="text-slate-500 text-sm py-4 text-center bg-white/5 rounded-lg">No notification channels available</p>
             </div>
 
-            <button type="submit" :disabled="form.processing" class="btn-primary w-full py-3 px-4 disabled:opacity-50">
+            <Bouton type="submit" variante="primaire" taille="large" bloc :desactive="form.processing">
                 {{ form.processing ? 'Creating...' : 'Create Monitor' }}
-            </button>
+            </Bouton>
         </form>
     </div>
 </template>

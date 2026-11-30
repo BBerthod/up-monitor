@@ -4,9 +4,11 @@ namespace App\Models;
 
 use App\Enums\ChannelType;
 use App\Models\Traits\BelongsToTeam;
+use Illuminate\Contracts\Encryption\DecryptException;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Crypt;
 
 class NotificationChannel extends Model
 {
@@ -32,6 +34,75 @@ class NotificationChannel extends Model
     public function monitors(): BelongsToMany
     {
         return $this->belongsToMany(Monitor::class, 'monitor_notification_channel');
+    }
+
+    /**
+     * Decrypted routine token of a `claude` channel, or null when it is missing or unreadable
+     * (APP_KEY rotated, or a plain value pasted straight into the database).
+     */
+    public function claudeToken(): ?string
+    {
+        $token = $this->settings['token'] ?? null;
+
+        if (! is_string($token) || $token === '') {
+            return null;
+        }
+
+        try {
+            return Crypt::decryptString($token);
+        } catch (DecryptException) {
+            return null;
+        }
+    }
+
+    /**
+     * True when this channel is already a `claude` channel holding a readable token, i.e. when
+     * an update may leave the token empty to keep it.
+     */
+    public function hasReadableClaudeToken(): bool
+    {
+        return $this->type === ChannelType::CLAUDE && $this->claudeToken() !== null;
+    }
+
+    /**
+     * Whether an update targeting `$routineId` may leave the token empty to keep the stored one.
+     * A token is bound to its routine: pointing the channel at another routine means a new token,
+     * otherwise the stored token would be sent to a routine it was never issued for.
+     */
+    public function canKeepClaudeToken(mixed $routineId): bool
+    {
+        return $this->hasReadableClaudeToken()
+            && $routineId === ($this->settings['routine_id'] ?? null);
+    }
+
+    /**
+     * Settings of a `claude` channel ready to be stored: the token is encrypted, an empty token
+     * keeps the one already stored, and `max_per_hour` defaults to 6.
+     *
+     * @param  array<string, mixed>  $incoming  validated settings
+     * @param  array<string, mixed>|null  $existing  settings currently stored for this channel
+     * @return array<string, mixed>
+     */
+    public static function prepareClaudeSettings(array $incoming, ?array $existing = null): array
+    {
+        $token = $incoming['token'] ?? null;
+
+        if (is_string($token) && $token !== '') {
+            $token = Crypt::encryptString($token);
+        } else {
+            $token = $existing['token'] ?? null;
+        }
+
+        $settings = [
+            'routine_id' => $incoming['routine_id'] ?? null,
+            'max_per_hour' => (int) ($incoming['max_per_hour'] ?? 6) ?: 6,
+        ];
+
+        if ($token !== null) {
+            $settings['token'] = $token;
+        }
+
+        return $settings;
     }
 
     /**

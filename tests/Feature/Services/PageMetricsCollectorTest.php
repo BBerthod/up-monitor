@@ -4,9 +4,14 @@ namespace Tests\Feature\Services;
 
 use App\Models\Monitor;
 use App\Models\PageMetric;
+use App\Models\SearchSeenPage;
+use App\Models\Site;
 use App\Services\KpiCollector;
 use App\Services\PageMetricsCollector;
+use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Factory as HttpFactory;
+use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
 
 /**
@@ -164,8 +169,124 @@ class PageMetricsCollectorTest extends TestCase
     }
 
     // ──────────────────────────────────────────────────────────────────────
+    // search_seen_pages: every page Google returned, no impressions floor
+    // ──────────────────────────────────────────────────────────────────────
+
+    public function test_seen_pages_are_upserted_without_an_impressions_floor_and_keep_first_seen_at(): void
+    {
+        $monitor = $this->monitorWithGsc();
+        $this->fakeGoogle(
+            queryRows: [],
+            pageRows: [
+                ['keys' => ['https://example.com/one-impression'], 'clicks' => 0, 'impressions' => 1],
+                ['keys' => ['https://example.com/zero'], 'clicks' => 0, 'impressions' => 0],
+            ],
+        );
+
+        $collector = app(PageMetricsCollector::class);
+
+        Carbon::setTestNow('2026-11-01 08:00:00');
+        $collector->collectForMonitor($monitor);
+
+        $row = SearchSeenPage::where('page', 'https://example.com/one-impression')->first();
+        $this->assertNotNull($row);
+        $this->assertSame('example.com', $row->site);
+        $this->assertSame(hash('sha256', 'https://example.com/one-impression'), $row->page_hash);
+        $this->assertEquals('1.00', $row->impressions);
+        $this->assertSame('2026-11-01 08:00:00', $row->first_seen_at->format('Y-m-d H:i:s'));
+        // A page with no impression was not "seen".
+        $this->assertDatabaseMissing('search_seen_pages', ['page' => 'https://example.com/zero']);
+
+        $this->fakeGoogle(
+            queryRows: [],
+            pageRows: [
+                ['keys' => ['https://example.com/one-impression'], 'clicks' => 1, 'impressions' => 9],
+            ],
+        );
+
+        Carbon::setTestNow('2026-11-08 08:00:00');
+        $collector->collectForMonitor($monitor);
+
+        $this->assertDatabaseCount('search_seen_pages', 1);
+        $row->refresh();
+        $this->assertSame('2026-11-01 08:00:00', $row->first_seen_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-11-08 08:00:00', $row->last_seen_at->format('Y-m-d H:i:s'));
+        $this->assertEquals('9.00', $row->impressions);
+        $this->assertEquals('1.00', $row->clicks);
+
+        Carbon::setTestNow();
+    }
+
+    public function test_failed_page_request_does_not_block_page_metrics(): void
+    {
+        $monitor = $this->monitorWithGsc();
+        $this->fakeGoogle(
+            queryRows: [
+                ['keys' => ['q', 'https://example.com/ok'], 'clicks' => 20, 'impressions' => 200, 'ctr' => 0.1, 'position' => 8],
+            ],
+            pageRows: null,
+        );
+
+        $count = app(PageMetricsCollector::class)->collectForMonitor($monitor);
+
+        $this->assertSame(1, $count);
+        $this->assertDatabaseHas('page_metrics', ['page' => 'https://example.com/ok']);
+        $this->assertDatabaseCount('search_seen_pages', 0);
+        // The page request was attempted (and failed), not silently skipped.
+        Http::assertSent(fn ($request) => ($request['dimensions'] ?? null) === ['page']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
     // Helpers
     // ──────────────────────────────────────────────────────────────────────
+
+    private function monitorWithGsc(): Monitor
+    {
+        $key = openssl_pkey_new(['private_key_bits' => 2048, 'private_key_type' => OPENSSL_KEYTYPE_RSA]);
+        openssl_pkey_export($key, $pem);
+
+        config([
+            'services.google.client_email' => 'bot@example.test',
+            'services.google.private_key' => $pem,
+        ]);
+
+        $site = Site::factory()->create([
+            'primary_domain' => 'example.com',
+            'gsc_property' => 'sc-domain:example.com',
+        ]);
+
+        return Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'site_id' => $site->id,
+        ]);
+    }
+
+    /**
+     * Fake Google: token exchange plus the Search Analytics endpoint, answering
+     * differently per requested dimensions. $pageRows = null makes the
+     * page-only request fail with a 500.
+     *
+     * @param  array<int, array<string, mixed>>  $queryRows
+     * @param  array<int, array<string, mixed>>|null  $pageRows
+     */
+    private function fakeGoogle(array $queryRows, ?array $pageRows): void
+    {
+        // Fresh factory: stubs registered earlier would otherwise win on a second call.
+        Http::swap(new HttpFactory);
+
+        Http::fake([
+            'oauth2.googleapis.com/*' => Http::response(['access_token' => 'tok'], 200),
+            'www.googleapis.com/*' => function ($request) use ($queryRows, $pageRows) {
+                if ($request['dimensions'] === ['page']) {
+                    return $pageRows === null
+                        ? Http::response('boom', 500)
+                        : Http::response(['rows' => $pageRows], 200);
+                }
+
+                return Http::response(['rows' => $queryRows], 200);
+            },
+        ]);
+    }
 
     /**
      * Build a GSC row in the format returned by KpiCollector::collectGscQueries().
@@ -191,6 +312,8 @@ class PageMetricsCollectorTest extends TestCase
             $mock->shouldReceive('collectGscQueries')
                 ->with($monitor)
                 ->andReturn($rows);
+
+            $mock->shouldReceive('collectGscPages')->andReturn([]);
 
             $mock->shouldReceive('siteNameFromUrl')
                 ->andReturnUsing(function (string $url): string {

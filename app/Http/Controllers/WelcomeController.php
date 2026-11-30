@@ -15,6 +15,8 @@ class WelcomeController extends Controller
             return redirect()->route('dashboard');
         }
 
-        return Inertia::render('Welcome');
+        return Inertia::render('Welcome', [
+            'brandUrl' => config('app.brand_url') ?: null,
+        ]);
     }
 }

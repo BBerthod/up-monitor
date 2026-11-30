@@ -6,23 +6,31 @@ use App\Events\IncidentCreated;
 use App\Events\IncidentResolved;
 use App\Listeners\CreateUptimeInsight;
 use App\Listeners\ResolveUptimeInsight;
+use App\Models\Heartbeat;
 use App\Models\IngestSource;
 use App\Models\Insight;
 use App\Models\Monitor;
 use App\Models\MonitorIncident;
+use App\Models\MonitorReport;
 use App\Models\NotificationChannel;
 use App\Models\Server;
 use App\Models\Site;
+use App\Models\SiteMilestone;
+use App\Models\SiteRecommendation;
 use App\Models\StatusPage;
 use App\Models\WarmSite;
 use App\Observers\SiteObserver;
+use App\Policies\HeartbeatPolicy;
 use App\Policies\IngestSourcePolicy;
 use App\Policies\InsightPolicy;
 use App\Policies\MonitorIncidentPolicy;
 use App\Policies\MonitorPolicy;
+use App\Policies\MonitorReportPolicy;
 use App\Policies\NotificationChannelPolicy;
 use App\Policies\ServerPolicy;
+use App\Policies\SiteMilestonePolicy;
 use App\Policies\SitePolicy;
+use App\Policies\SiteRecommendationPolicy;
 use App\Policies\StatusPagePolicy;
 use App\Policies\WarmSitePolicy;
 use App\Services\Ai\AiProvider;
@@ -39,13 +47,17 @@ use Illuminate\Support\ServiceProvider;
 class AppServiceProvider extends ServiceProvider
 {
     protected $policies = [
+        Heartbeat::class => HeartbeatPolicy::class,
         IngestSource::class => IngestSourcePolicy::class,
         Insight::class => InsightPolicy::class,
         Monitor::class => MonitorPolicy::class,
         MonitorIncident::class => MonitorIncidentPolicy::class,
+        MonitorReport::class => MonitorReportPolicy::class,
         NotificationChannel::class => NotificationChannelPolicy::class,
         Server::class => ServerPolicy::class,
         Site::class => SitePolicy::class,
+        SiteMilestone::class => SiteMilestonePolicy::class,
+        SiteRecommendation::class => SiteRecommendationPolicy::class,
         StatusPage::class => StatusPagePolicy::class,
         WarmSite::class => WarmSitePolicy::class,
     ];
@@ -76,6 +88,13 @@ class AppServiceProvider extends ServiceProvider
 
         RateLimiter::for('auth', function (Request $request) {
             return Limit::perMinute(5)->by($request->email.'|'.$request->ip());
+        });
+
+        RateLimiter::for('server-containers', function (Request $request) {
+            return [
+                Limit::perMinute(6)->by('token:'.sha1($request->bearerToken() ?? $request->ip())),
+                Limit::perMinute(60)->by('ip:'.$request->ip()),
+            ];
         });
 
         if ($this->app->environment('production')) {

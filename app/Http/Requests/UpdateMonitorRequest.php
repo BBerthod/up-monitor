@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\MonitorType;
 use App\Models\Monitor;
 use App\Rules\HttpHeadersMap;
+use App\Rules\SafeUrl;
 use App\Support\UrlNormalizer;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -96,7 +97,7 @@ class UpdateMonitorRequest extends FormRequest
                 'dns_expected_value' => 'sometimes|required|string|max:255',
             ]),
             default => array_merge($rules, [
-                'url' => ['sometimes', 'required', 'url', 'regex:#^https?://#i', 'max:2048'],
+                'url' => ['sometimes', 'required', 'url', 'regex:#^https?://#i', 'max:2048', new SafeUrl],
                 'method' => 'sometimes|required|in:GET,POST,HEAD',
                 'expected_status_code' => 'sometimes|required|integer|min:100|max:599',
                 'keyword' => 'nullable|string|max:255',

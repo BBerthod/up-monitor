@@ -8,9 +8,9 @@ use App\Enums\CheckStatus;
 use App\Enums\IncidentCause;
 use App\Exceptions\UnsafeUrlException;
 use App\Models\Monitor;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 
 class HttpChecker implements MonitorChecker
 {
@@ -99,7 +99,7 @@ class HttpChecker implements MonitorChecker
             'Accept' => 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
         ], $monitor->request_headers ?? []);
 
-        $http = Http::timeout($timeoutSeconds)
+        $http = SafeHttp::client()->timeout($timeoutSeconds)
             ->connectTimeout(min($timeoutSeconds, 10))
             ->withHeaders($headers);
 
@@ -133,8 +133,14 @@ class HttpChecker implements MonitorChecker
                 return null;
             }
 
+            // Connect to the validated address, not to a second DNS lookup of
+            // the hostname; peer_name keeps SNI on the real host.
+            $ips = UrlSafetyValidator::resolveSafe($url);
+            $address = str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
+
             $context = stream_context_create([
                 'ssl' => [
+                    'peer_name' => $host,
                     'capture_peer_cert' => true,
                     'verify_peer' => false,
                     'verify_peer_name' => false,
@@ -142,10 +148,10 @@ class HttpChecker implements MonitorChecker
             ]);
 
             $socket = @stream_socket_client(
-                "ssl://{$host}:443",
+                "ssl://{$address}:443",
                 $errno,
                 $errstr,
-                10,
+                (int) config('monitoring.ssl_probe_timeout_seconds', 10),
                 STREAM_CLIENT_CONNECT,
                 $context
             );

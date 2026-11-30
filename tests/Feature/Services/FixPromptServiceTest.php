@@ -28,7 +28,7 @@ class FixPromptServiceTest extends TestCase
 
     private const REPO = 'git@github.com:X/Y.git';
 
-    private const HOST = 'fr.examplestore.com';
+    private const HOST = 'fr.shopexample.com';
 
     private function mockResolver(?array $returnValue = null): void
     {

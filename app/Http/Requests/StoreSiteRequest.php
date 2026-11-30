@@ -3,6 +3,9 @@
 namespace App\Http\Requests;
 
 use App\Enums\ReportFrequency;
+use App\Enums\SiteTrackingStatus;
+use App\Models\Site;
+use Closure;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -42,7 +45,7 @@ class StoreSiteRequest extends FormRequest
             'ad_networks.*' => ['string', 'max:255'],
             'merchant_domains' => ['nullable', 'array'],
             'merchant_domains.*' => ['string', 'max:255'],
-            'amazon_tag' => ['nullable', 'string', 'max:255'],
+            'amazon_tag' => ['nullable', 'string', 'max:255', $this->amazonTagsRule()],
             'dokploy_app_id' => ['nullable', 'string', 'max:255'],
             'dokploy_resource_type' => [
                 'nullable',
@@ -50,9 +53,28 @@ class StoreSiteRequest extends FormRequest
                 Rule::in(['application', 'compose']),
             ],
             'is_active' => ['boolean'],
+            'tracking_status' => ['nullable', 'string', Rule::enum(SiteTrackingStatus::class)],
+            'tracking_reason' => ['nullable', 'string', 'max:255'],
+            'domain_auto_renew' => ['boolean'],
+            'seo_alert_min_impressions' => ['nullable', 'integer', 'min:0', 'max:1000000'],
+            'seo_alert_min_users' => ['nullable', 'integer', 'min:0', 'max:1000000'],
             'report_frequency' => ['sometimes', 'string', Rule::in(array_column(ReportFrequency::cases(), 'value'))],
             'report_recipients' => ['nullable', 'array'],
             'report_recipients.*' => ['email', 'max:255'],
         ];
+    }
+
+    /** One or several comma-separated Amazon tags, each shaped like a tag. */
+    private function amazonTagsRule(): Closure
+    {
+        return static function (string $attribute, mixed $value, Closure $fail): void {
+            foreach ((new Site(['amazon_tag' => $value]))->amazonTags() as $tag) {
+                if (! preg_match('/^[A-Za-z0-9][A-Za-z0-9-]*$/', $tag)) {
+                    $fail('Each Amazon tag must contain only letters, digits and hyphens; separate several tags with commas.');
+
+                    return;
+                }
+            }
+        };
     }
 }

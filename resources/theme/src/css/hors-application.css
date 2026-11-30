@@ -1,0 +1,102 @@
+/* Pages hors application : connexion, mot de passe, code de vérification, verrou, invitation, erreurs (voir docs/pages.md, « Pages hors coque »).
+   Ce fichier ne redéfinit ni le bouton, ni la saisie, ni le verre : il s'appuie sur `.rk-bouton`, `.rk-saisie`, `.carte` et `.rk-fond`.
+   À charger après `charte.css`, `coque.css`, `composants.css` et `formulaires.css` (`theme.css` l'importe). */
+@layer radiank {
+
+/* Coque : fond complet, une colonne centrée, la carte en verre au milieu, un pied sur fond plein. */
+.rk-hors-app {
+  position: relative; isolation: isolate; display: flex; flex-direction: column; min-height: 100dvh;
+  color: var(--texte); font: var(--graisse-normale) var(--taille-corps)/var(--interligne-corps) var(--font-sans);
+}
+.rk-hors-app-principal {
+  box-sizing: border-box; flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--espace-5); width: 100%; padding: var(--espace-6) var(--espace-4);
+}
+.rk-hors-app-marque { display: flex; flex-direction: column; align-items: center; gap: var(--espace-3); }
+/* Le nom du produit ne se pose jamais directement sur le relief : il porte son propre fond plein. */
+.rk-hors-app-produit {
+  margin: 0; padding: var(--espace-1) var(--espace-3); border: 1px solid var(--bord); border-radius: var(--rayon-controle);
+  background: var(--verre-repli); color: var(--texte); font: var(--graisse-semi-grasse) var(--taille-m)/var(--interligne-etiquette) var(--font-sans);
+}
+.carte.rk-hors-app-carte {
+  display: flex; flex-direction: column; gap: var(--espace-4); width: 100%; max-width: 400px; padding: var(--espace-6) var(--espace-5);
+}
+.carte.rk-hors-app-carte[data-largeur='large'] { max-width: 560px; }
+.rk-hors-app-titre { margin: 0; text-align: center; font: var(--graisse-semi-grasse) var(--taille-xl)/var(--interligne-titre) var(--font-sans); }
+.rk-hors-app-sous-titre { margin: 0; text-align: center; color: var(--doux); }
+.rk-hors-app-contenu { display: flex; flex-direction: column; gap: var(--espace-4); min-width: 0; }
+.rk-hors-app-pied {
+  box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: var(--espace-2) var(--espace-4);
+  align-self: center; max-width: calc(100% - var(--espace-6)); margin: 0 var(--espace-4) var(--espace-5); padding: var(--espace-2) var(--espace-4);
+  border: 1px solid var(--bord); border-radius: var(--rayon-controle); background: var(--verre-repli); color: var(--doux); font: var(--graisse-normale) var(--taille-xs)/var(--interligne-compact) var(--font-sans);
+}
+.rk-hors-app-pied a { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.rk-hors-app-pied a:hover { color: var(--texte); }
+/* La bascule de thème (`BasculeTheme`) prend toute la largeur dans un menu : dans le pied, elle garde sa largeur naturelle. */
+.rk-hors-app-pied .compte-ligne.rk-bascule { width: auto; }
+/* Un formulaire posé dans la carte espace ses champs comme la carte espace ses blocs. */
+.rk-hors-app-contenu > form { display: flex; flex-direction: column; gap: var(--espace-4); }
+/* Ligne de liens secondaires centrée : mot de passe oublié, retour à la connexion, renvoyer le code. */
+.rk-hors-app-secondaire { margin: 0; text-align: center; color: var(--doux); }
+.rk-hors-app-secondaire a { color: var(--accent); text-underline-offset: 2px; }
+.rk-hors-app-secondaire a:hover { color: var(--texte); }
+/* Sous 480 px, la carte prend la largeur avec 16 px de marge (celle de la colonne). */
+@media (max-width: 479px) {
+  .carte.rk-hors-app-carte { padding: var(--espace-5) var(--espace-4); }
+}
+@media (pointer: coarse) {
+  .rk-hors-app-pied a, .rk-hors-app-secondaire a { display: inline-flex; align-items: center; min-height: var(--hauteur-controle-l); }
+}
+
+/* Champ de mot de passe : la saisie de `.rk-saisie`, un bouton afficher/masquer dans son bord droit.
+   Le bouton prend toute la hauteur de la saisie, donc la cible tactile de celle-ci (44 px au toucher). */
+.rk-mot-de-passe { position: relative; }
+.rk-mot-de-passe .rk-saisie { padding-inline-end: calc(var(--espace-7) + var(--espace-5)); }
+.rk-mot-de-passe-bascule {
+  position: absolute; inset-block: 1px; inset-inline-end: 1px; display: inline-flex; align-items: center; margin: 0; padding: 0 var(--espace-3);
+  border: 0; border-radius: var(--rayon-pastille); background: transparent; color: var(--texte);
+  font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-serre) var(--font-sans); cursor: pointer;
+}
+.rk-mot-de-passe-bascule:hover:not(:disabled) { background: var(--survol); }
+.rk-mot-de-passe-bascule:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-mot-de-passe-bascule:disabled { color: var(--faible); cursor: not-allowed; }
+@media (pointer: coarse) {
+  .rk-mot-de-passe-bascule { min-width: var(--hauteur-controle-l); justify-content: center; }
+}
+
+/* Champ de code : une case par chiffre, de 44 px de côté au moins, en mono pour que les chiffres s'alignent. */
+.rk-code .rk-champ-libelle, .rk-code .rk-champ-erreur { text-align: center; }
+.rk-code-cases { display: flex; justify-content: center; gap: var(--espace-2); container-type: inline-size; }
+.rk-saisie.rk-code-case {
+  flex: 1 1 0; width: auto; min-width: var(--hauteur-controle-l); max-width: calc(var(--hauteur-controle-l) + var(--espace-3));
+  height: calc(var(--hauteur-controle-l) + var(--espace-2)); padding: 0; text-align: center;
+  font: var(--graisse-moyenne) var(--taille-xl)/var(--interligne-serre) var(--font-mono); font-variant-numeric: tabular-nums; caret-color: var(--accent-trait);
+}
+/* Six cases de 44 px et cinq écarts de 4 px tiennent dans la carte à 360 px. Sous 360 px, les cases rétrécissent
+   pour tenir (256 px utiles à 320 px) ; leur hauteur de 44 px, elle, reste la cible tactile. */
+@media (max-width: 479px) {
+  .rk-code-cases { gap: var(--espace-1); }
+}
+@media (max-width: 359px) {
+  .rk-saisie.rk-code-case { min-width: 0; }
+}
+/* Six cases de 44 px et cinq écarts de 8 px font 304 px : dans une carte plus étroite que cela, quelle que soit la
+   largeur de l'écran, les cases rétrécissent au lieu de déborder. */
+@container (max-width: 303px) {
+  .rk-saisie.rk-code-case { min-width: 0; }
+}
+
+/* Séparateur « ou » : le mot entre deux filets. Les filets sont des pseudo-éléments, donc invisibles pour un lecteur d'écran. */
+.rk-separateur-ou { display: flex; align-items: center; gap: var(--espace-3); color: var(--doux); font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-serre) var(--font-sans); }
+.rk-separateur-ou::before, .rk-separateur-ou::after { content: ''; flex: 1; height: 1px; background: var(--bord); }
+
+/* Bouton de fournisseur : le bouton secondaire large de `formulaires.css`, avec un pictogramme de 20 px. */
+.rk-bouton.rk-bouton-fournisseur .rk-icone { width: 20px; height: 20px; }
+
+/* Page d'erreur : le code en grand et en mono, le titre, la phrase, puis les actions centrées. */
+.rk-page-erreur { display: flex; flex-direction: column; align-items: center; gap: var(--espace-3); text-align: center; }
+.rk-page-erreur-code { margin: 0; color: var(--doux); font: var(--graisse-semi-grasse) var(--taille-3xl)/var(--interligne-serre) var(--font-mono); font-variant-numeric: tabular-nums; }
+.rk-page-erreur-titre { margin: 0; font: var(--graisse-semi-grasse) var(--taille-xl)/var(--interligne-titre) var(--font-sans); }
+.rk-page-erreur-message { margin: 0; max-width: 46ch; color: var(--doux); }
+.rk-page-erreur-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--espace-2); width: 100%; margin-top: var(--espace-2); }
+}

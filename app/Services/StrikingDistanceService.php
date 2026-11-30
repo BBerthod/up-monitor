@@ -19,7 +19,8 @@ use Illuminate\Support\Facades\Log;
  *
  * Algorithm
  * ─────────
- * 1. Fetch the 28-day GSC query+page breakdown via KpiCollector.
+ * 1. Fetch the 28-day GSC query+page breakdown via KpiCollector (up to 25 000 rows,
+ *    so zero-click rows beyond the default 1 000 are not truncated).
  * 2. Filter to rows inside the configurable position window (default 11–20).
  * 3. Score each row: estimated monthly click gain = impressions × (target_ctr% − actual_ctr%) / 100.
  *    Target CTR is the industry-average CTR for position 8 (3.2 %), representing
@@ -52,6 +53,9 @@ class StrikingDistanceService
     /** Target position we estimate the page could realistically reach (position 8 = 3.2 % CTR). */
     private const TARGET_POSITION = 8;
 
+    /** Maximum rowLimit accepted by the Search Console API. */
+    private const GSC_ROW_LIMIT = 25000;
+
     public function __construct(private readonly KpiCollector $kpiCollector) {}
 
     /**
@@ -63,7 +67,10 @@ class StrikingDistanceService
      */
     public function findForMonitor(Monitor $monitor): array
     {
-        $rows = $this->kpiCollector->collectGscQueries($monitor);
+        // Google sorts rows by clicks descending: with the default 1 000-row limit the
+        // zero-click rows (the very opportunities we look for) are cut off. Ask for the
+        // API maximum instead.
+        $rows = $this->kpiCollector->collectGscQueries($monitor, self::GSC_ROW_LIMIT);
 
         if (empty($rows)) {
             return [];
@@ -72,7 +79,7 @@ class StrikingDistanceService
         $config = config('monitoring.striking_distance');
         $minPosition = (int) ($config['min_position'] ?? 11);
         $maxPosition = (int) ($config['max_position'] ?? 20);
-        $minImpress = (int) ($config['min_impressions'] ?? 100);
+        $minImpress = (int) ($config['min_impressions'] ?? 20);
         $topN = (int) ($config['top_n'] ?? 20);
 
         $targetCtr = self::CTR_BY_POSITION[self::TARGET_POSITION]; // 3.2 %

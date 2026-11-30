@@ -32,6 +32,8 @@ class HealthDropDetectorTest extends TestCase
 {
     use RefreshDatabase;
 
+    private ?Site $site = null;
+
     protected function tearDown(): void
     {
         Carbon::setTestNow();
@@ -53,24 +55,27 @@ class HealthDropDetectorTest extends TestCase
 
     private function makeSite(Team $team): Site
     {
-        return Site::factory()->create([
+        return $this->site = Site::factory()->create([
             'team_id' => $team->id,
             'primary_domain' => 'example.com',
             'is_active' => true,
         ]);
     }
 
-    /** Create a health_score KpiSnapshot for site = 'example.com'. */
-    private function snapshot(float $value, string $grade, \DateTimeInterface $capturedAt): KpiSnapshot
+    /** Create a health_score KpiSnapshot for site = 'example.com', owned by the site made last. */
+    private function snapshot(float $value, string $grade, \DateTimeInterface $capturedAt, ?int $formula = null): KpiSnapshot
     {
         return KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $this->site?->id,
             'source' => KpiSource::CUSTOM->value,
             'metric' => 'health_score',
             'value' => $value,
             'period_days' => 1,
             'captured_at' => $capturedAt,
-            'meta' => ['grade' => $grade],
+            'meta' => $formula === null
+                ? ['grade' => $grade]
+                : ['grade' => $grade, 'formula' => $formula],
         ]);
     }
 
@@ -320,5 +325,64 @@ class HealthDropDetectorTest extends TestCase
             ->where('type', InsightType::HEALTH_DROP->value)
             ->whereNull('acknowledged_at')->count(),
             'Unacknowledged HEALTH_DROP insight must be removed after grade recovery.');
+    }
+
+    // -------------------------------------------------------------------------
+    // Formula change: grades from two formulas are not comparable
+    // -------------------------------------------------------------------------
+
+    public function test_no_drop_when_formula_versions_differ(): void
+    {
+        $team = Team::factory()->create();
+        $monitor = $this->makeMonitor($team, $this->makeSite($team));
+
+        $this->snapshot(95.0, 'A', now()->subDay());
+        $this->snapshot(50.0, 'F', now(), 2);
+
+        $this->assertSame(0, (new HealthDropDetector)->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_explicit_formula_one_counts_as_old(): void
+    {
+        $team = Team::factory()->create();
+        $monitor = $this->makeMonitor($team, $this->makeSite($team));
+
+        $this->snapshot(95.0, 'A', now()->subDay(), 1);
+        $this->snapshot(50.0, 'F', now(), 2);
+
+        $this->assertSame(0, (new HealthDropDetector)->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_drop_is_detected_between_same_formula(): void
+    {
+        $team = Team::factory()->create();
+        $monitor = $this->makeMonitor($team, $this->makeSite($team));
+
+        $this->snapshot(85.0, 'B', now()->subDay(), 2);
+        $this->snapshot(65.0, 'D', now(), 2);
+
+        $this->assertSame(1, (new HealthDropDetector)->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 1);
+    }
+
+    public function test_open_drop_is_still_purged_on_formula_change(): void
+    {
+        $team = Team::factory()->create();
+        $monitor = $this->makeMonitor($team, $this->makeSite($team));
+        $detector = new HealthDropDetector;
+
+        $this->snapshot(85.0, 'B', now()->subDays(2));
+        $this->snapshot(65.0, 'D', now()->subDay());
+        $this->assertSame(1, $detector->detectForMonitor($monitor));
+
+        // Today's snapshot comes from the new formula: the open insight is stale.
+        $this->snapshot(50.0, 'F', now(), 2);
+        $this->assertSame(0, $detector->detectForMonitor($monitor));
+
+        $this->assertSame(0, Insight::withoutGlobalScopes()
+            ->where('type', InsightType::HEALTH_DROP->value)
+            ->whereNull('acknowledged_at')->count());
     }
 }

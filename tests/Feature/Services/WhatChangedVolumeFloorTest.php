@@ -210,7 +210,7 @@ class WhatChangedVolumeFloorTest extends TestCase
 
     /**
      * Site has a significant position move (5 → 9 = +80%) but only 1 GSC impression
-     * in the last 7 days (the webcompare.de scenario: 1 impression per week). The
+     * in the last 7 days (the wexample.de scenario: 1 impression per week). The
      * position floor (default 30) is checked against GSC impressions_28d; 1 < 30, so
      * no POSITION_CHANGE insight must be created.
      */
@@ -246,25 +246,58 @@ class WhatChangedVolumeFloorTest extends TestCase
         ]);
     }
 
+    /**
+     * A site at ~150 impressions / 28 days (a handful per day, 0 clicks) swings in
+     * average position on 2 to 7 impressions a day. The floor must filter it.
+     */
+    public function test_position_suppressed_at_150_impressions(): void
+    {
+        [$team] = $this->makeTeamWithMonitor('small-impr.example.com');
+
+        KpiSnapshot::create([
+            'site' => 'small-impr.example.com',
+            'source' => KpiSource::GSC->value,
+            'metric' => 'impressions_28d',
+            'value' => 150.0,
+            'period_days' => 28,
+            'captured_at' => now()->subDays(2),
+        ]);
+
+        $this->seedWeekSnapshots('small-impr.example.com', KpiSource::GSC, 'position_28d', 26.4, 8.6);
+
+        $result = $this->service->forTeam($team);
+
+        $posChanges = array_filter(
+            $result['changes'],
+            fn ($c) => $c['site'] === 'small-impr.example.com' && $c['metric'] === 'position_28d'
+        );
+
+        $this->assertEmpty($posChanges, 'Position change on a site with 150 impressions must be suppressed.');
+        $this->assertDatabaseMissing('insights', [
+            'team_id' => $team->id,
+            'type' => InsightType::POSITION_CHANGE->value,
+        ]);
+    }
+
     // ──────────────────────────────────────────────────────────────────────────
     // Fix 1e — position insight created when impressions meet the floor
     // ──────────────────────────────────────────────────────────────────────────
 
     /**
-     * Same position move (5 → 9 = +80%) but this time the site has 500 GSC
-     * impressions in the last 7 days (>= floor 30). A POSITION_CHANGE insight
+     * Same position move (5 → 9 = +80%) but this time the site has 2000 GSC
+     * impressions in the last 7 days (>= floor 1000). A POSITION_CHANGE insight
      * must be created.
      */
     public function test_position_insight_created_when_impressions_meet_floor(): void
     {
         [$team] = $this->makeTeamWithMonitor('good-impr.example.com');
 
-        // Sufficient GSC impressions this week (above the proxy floor of 30).
+        // Sufficient GSC impressions this week (above the proxy floor of 1000).
         KpiSnapshot::create([
             'site' => 'good-impr.example.com',
             'source' => KpiSource::GSC->value,
             'metric' => 'impressions_28d',
-            'value' => 500.0,
+            'value' => 2000.0,
             'period_days' => 28,
             'captured_at' => now()->subDays(2),
         ]);
@@ -279,7 +312,7 @@ class WhatChangedVolumeFloorTest extends TestCase
             fn ($c) => $c['site'] === 'good-impr.example.com' && $c['metric'] === 'position_28d'
         );
 
-        $this->assertNotEmpty($posChanges, 'Position change on a site with 500 impressions must generate an entry.');
+        $this->assertNotEmpty($posChanges, 'Position change on a site with 2000 impressions must generate an entry.');
 
         $change = array_values($posChanges)[0];
         $this->assertEquals('decline', $change['direction']); // higher rank number = worse

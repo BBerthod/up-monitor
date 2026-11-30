@@ -2,12 +2,15 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Events\IncidentResolved;
 use App\Models\FunctionalCheck;
 use App\Models\Monitor;
+use App\Models\MonitorIncident;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
 
 class FunctionalCheckControllerTest extends TestCase
@@ -94,6 +97,74 @@ class FunctionalCheckControllerTest extends TestCase
 
         $response->assertRedirect();
         $this->assertDatabaseMissing('functional_checks', ['id' => $check->id]);
+    }
+
+    public function test_destroy_resolves_open_incidents_before_deleting(): void
+    {
+        Event::fake([IncidentResolved::class]);
+        $check = FunctionalCheck::factory()->create(['monitor_id' => $this->monitor->id]);
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $this->monitor->id,
+            'functional_check_id' => $check->id,
+            'resolved_at' => null,
+        ]);
+
+        $this->withoutMiddleware(ValidateCsrfToken::class)
+            ->actingAs($this->user)
+            ->delete(route('monitors.functional-checks.destroy', [$this->monitor, $check]))
+            ->assertRedirect();
+
+        $this->assertNotNull($incident->fresh()->resolved_at);
+        Event::assertDispatched(IncidentResolved::class, fn ($e) => $e->incident->id === $incident->id);
+    }
+
+    public function test_update_disabling_check_resolves_open_incidents(): void
+    {
+        Event::fake([IncidentResolved::class]);
+        $check = FunctionalCheck::factory()->create(['monitor_id' => $this->monitor->id]);
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $this->monitor->id,
+            'functional_check_id' => $check->id,
+            'resolved_at' => null,
+        ]);
+
+        $this->withoutMiddleware(ValidateCsrfToken::class)
+            ->actingAs($this->user)
+            ->put(route('monitors.functional-checks.update', [$this->monitor, $check]), [
+                'name' => $check->name,
+                'url' => $check->url,
+                'type' => $check->type->value,
+                'rules' => [['type' => 'text_present', 'value' => 'x']],
+                'is_enabled' => false,
+            ])
+            ->assertRedirect();
+
+        $this->assertNotNull($incident->fresh()->resolved_at);
+        Event::assertDispatched(IncidentResolved::class);
+    }
+
+    public function test_update_keeping_check_enabled_leaves_incidents_open(): void
+    {
+        Event::fake([IncidentResolved::class]);
+        $check = FunctionalCheck::factory()->create(['monitor_id' => $this->monitor->id]);
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $this->monitor->id,
+            'functional_check_id' => $check->id,
+            'resolved_at' => null,
+        ]);
+
+        $this->withoutMiddleware(ValidateCsrfToken::class)
+            ->actingAs($this->user)
+            ->put(route('monitors.functional-checks.update', [$this->monitor, $check]), [
+                'name' => 'Renamed',
+                'url' => $check->url,
+                'type' => $check->type->value,
+                'rules' => [['type' => 'text_present', 'value' => 'x']],
+            ])
+            ->assertRedirect();
+
+        $this->assertNull($incident->fresh()->resolved_at);
+        Event::assertNotDispatched(IncidentResolved::class);
     }
 
     public function test_run_now_dispatches_job(): void

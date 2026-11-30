@@ -136,6 +136,7 @@ class CruxCollector
         foreach ($metrics as $metric => $value) {
             KpiSnapshot::create([
                 'site' => $site->primary_domain,
+                'site_id' => $site->id,
                 'source' => KpiSource::CRUX->value,
                 'metric' => $metric,
                 'value' => $value,
@@ -168,7 +169,7 @@ class CruxCollector
      * supported too — its first entry is taken, since CrUX's 150/minute quota
      * makes rotation pointless at this volume.
      */
-    private function apiKey(): ?string
+    public function apiKey(): ?string
     {
         $keys = config('services.google.pagespeed_api_keys');
 
@@ -183,6 +184,14 @@ class CruxCollector
         $single = config('services.google.pagespeed_api_key');
 
         return is_string($single) && trim($single) !== '' ? trim($single) : null;
+    }
+
+    /** @param  array<string, mixed>  $metrics */
+    public function percentile(array $metrics, string $name): ?float
+    {
+        $value = $metrics[$name]['percentiles']['p75'] ?? null;
+
+        return is_numeric($value) ? round((float) $value, 4) : null;
     }
 
     /**
@@ -220,7 +229,7 @@ class CruxCollector
                 continue;
             }
 
-            $p75 = $entry['percentiles']['p75'] ?? null;
+            $p75 = $this->percentile($record, $cruxName);
 
             if ($p75 !== null) {
                 // CLS arrives as a decimal string, timings as integers — cast

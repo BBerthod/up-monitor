@@ -7,6 +7,8 @@ import PageHeader from '@/Components/PageHeader.vue'
 import SlaProgressBar from '@/Components/SlaProgressBar.vue'
 import HealthScorePortfolio from '@/Components/HealthScorePortfolio.vue'
 import SkeletonDashboard from '@/Components/SkeletonDashboard.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { TONE_CARD, TONE_TEXT, summaryState } from '@/lib/state'
 import TriageBanner from '@/Components/Triage/TriageBanner.vue'
 import DomainHealthCard from '@/Components/Overview/DomainHealthCard.vue'
 import type { TriageItemData } from '@/Components/Triage/TriageItem.vue'
@@ -42,6 +44,7 @@ interface SeoHealth {
     health_avg: number | null
     quick_wins: number
     worst_site?: { id: number; name: string; score: number } | null
+    seo_trend_counts?: Record<string, number>
 }
 
 interface InfraHealth {
@@ -76,9 +79,9 @@ interface SiteHealth {
     score: number
     grade: string
     trend: 'up' | 'down' | 'flat'
+    seo_trend?: { level: string; metric?: string | null; adjusted_pct?: number | null; seasonally_adjusted?: boolean } | null
     breakdown: {
         uptime: HealthBreakdownDimension
-        seo: HealthBreakdownDimension
         perf: HealthBreakdownDimension
         ttfb: HealthBreakdownDimension
     }
@@ -120,12 +123,10 @@ const props = defineProps<{
 
 // ─── Realtime ─────────────────────────────────────────────────────────────────
 
-const flashKey = ref(0)
 const isRefreshing = ref(false)
 
 const triggerRefreshAnimation = () => {
     isRefreshing.value = true
-    flashKey.value++
     setTimeout(() => { isRefreshing.value = false }, 600)
 }
 
@@ -159,13 +160,14 @@ const updatedAgoLabel = computed(() => {
     return `${Math.floor(m / 60)}h ago`
 })
 
-const statusToneClass = computed(() => {
-    switch (props.statusSummary?.level) {
-        case 'critical': return 'text-[var(--color-danger)]'
-        case 'warning': return 'text-[var(--color-warning)]'
-        default: return 'text-[var(--color-text-primary)]'
-    }
-})
+// The headline is tinted only when something is wrong; a calm state keeps the primary text.
+const summary = computed(() => summaryState(props.statusSummary?.level))
+const isAlerting = computed(() => summary.value.tone === 'danger' || summary.value.tone === 'warning')
+// Warning and danger sit on the theme's opaque tone fill (the pattern must not run under the page's
+// most important message); a calm state takes the shared glass card.
+const headlineBoxClass = computed(() =>
+    isAlerting.value ? [TONE_CARD[summary.value.tone], TONE_TEXT[summary.value.tone]] : ['carte', 'text-[var(--texte)]'],
+)
 
 // ─── Derived ──────────────────────────────────────────────────────────────────
 
@@ -196,19 +198,20 @@ const portfolioHealth = computed(() => props.healthPortfolio
 
     <div class="space-y-8">
         <!-- Header -->
-        <div class="flex items-end justify-between">
-            <PageHeader title="Overview" />
-            <span v-if="isRefreshing" class="text-xs text-[var(--color-primary-400)] animate-pulse">Updating…</span>
-        </div>
+        <PageHeader title="Overview">
+            <template #actions>
+                <span v-if="isRefreshing" class="text-xs text-[var(--color-primary-400)] animate-pulse">Updating…</span>
+            </template>
+        </PageHeader>
 
         <SkeletonDashboard v-if="isLoading" />
 
         <template v-else>
             <!-- Tier 0: one-sentence global state — the first thing read every morning -->
-            <div v-if="statusSummary" class="flex items-center gap-2 flex-wrap">
-                <span class="status-dot" :class="statusSummary.level === 'ok' ? 'online' : statusSummary.level === 'critical' ? 'offline' : ''" />
-                <h2 data-testid="global-state" class="text-base font-semibold" :class="statusToneClass">{{ statusSummary.headline }}</h2>
-                <span v-if="updatedAgoLabel" class="text-xs text-[var(--color-text-faint)] font-mono ml-1">updated {{ updatedAgoLabel }}</span>
+            <div v-if="statusSummary" class="flex items-center gap-2 flex-wrap rounded-carte border px-4 py-3" :class="headlineBoxClass">
+                <StateDot :tone="summary.tone" :label="`Global status: ${summary.label}`" :pulse="summary.tone === 'danger'" />
+                <h2 data-testid="global-state" class="text-base font-semibold">{{ statusSummary.headline }}</h2>
+                <span v-if="updatedAgoLabel" class="text-xs font-mono ml-1" :class="isAlerting ? '' : 'text-[var(--doux)]'">updated {{ updatedAgoLabel }}</span>
             </div>
 
             <!-- Tier 1: Triage Banner -->
@@ -217,7 +220,6 @@ const portfolioHealth = computed(() => props.healthPortfolio
                 :counts="triageCounts"
                 :breakdown="triageBreakdown"
                 :availability="availData"
-                :key="'triage-' + flashKey"
                 @acknowledged="router.reload({ only: ['triageFeed', 'triage'] })"
             />
 
@@ -227,7 +229,7 @@ const portfolioHealth = computed(() => props.healthPortfolio
             </div>
 
             <!-- Tier 2: Domain Health Grid -->
-            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" :class="{ 'opacity-80': isRefreshing }" :key="'domains-' + flashKey">
+            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4" :class="{ 'opacity-80': isRefreshing }">
                 <DomainHealthCard domain="availability" :data="availData" :badge="domainBadge('availability')" />
                 <DomainHealthCard domain="seo_business" :data="seoData" :badge="domainBadge('seo_business')" />
                 <DomainHealthCard domain="infrastructure" :data="infraData" :badge="domainBadge('infrastructure')" />

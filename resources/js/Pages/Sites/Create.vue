@@ -5,6 +5,10 @@ import BackLink from '@/Components/BackLink.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import SiteForm from '@/Components/SiteForm.vue'
 
+defineProps<{
+    seoAlertDefaults: { min_impressions: number; min_users: number }
+}>()
+
 const form = useForm({
     alias: '',
     organization: '',
@@ -26,6 +30,11 @@ const form = useForm({
     dokploy_app_id: '',
     dokploy_resource_type: '',
     is_active: true,
+    domain_auto_renew: false,
+    tracking_status: 'tracked',
+    tracking_reason: '',
+    seo_alert_min_impressions: '' as number | string,
+    seo_alert_min_users: '' as number | string,
     report_frequency: 'none',
     report_recipients: [] as string[],
 })
@@ -40,6 +49,6 @@ const submit = () => form.post(route('sites.store'))
         <BackLink :href="route('sites.index')" label="Back to Sites" />
         <PageHeader title="Add Site" description="Register a new website to track its SEO and uptime." />
 
-        <SiteForm :form="form" submit-label="Create Site" @submit="submit" />
+        <SiteForm :form="form" :seo-alert-defaults="seoAlertDefaults" submit-label="Create Site" @submit="submit" />
     </div>
 </template>

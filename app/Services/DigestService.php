@@ -179,18 +179,25 @@ class DigestService
                     'score' => $s['score'],
                     'grade' => $s['grade'],
                     'trend' => $s['trend'],
+                    'seo_trend' => $s['seo_trend'] ?? null,
                 ],
                 $sites
             ),
             // Cap at 8 changes to keep the AI prompt focused and token-lean.
             'what_changed' => array_map(
                 fn ($c) => [
+                    // A rise on bot-like engagement is not an improvement, and a drop on it
+                    // is not lost visitors: the narrator must present neither as such.
                     'title' => sprintf(
                         '%s on %s: %s%% (%s)',
                         $c['label'],
                         $c['site'],
                         round($c['delta_pct'], 1),
-                        $c['direction']
+                        ($c['likely_non_human'] ?? false)
+                            ? ($c['direction'] === 'decline'
+                                ? 'likely non-human traffic leaving the 28-day window, not lost visitors'
+                                : 'likely non-human traffic, not growth')
+                            : $c['direction']
                     ),
                 ],
                 array_slice($whatChanged['changes'], 0, 8)

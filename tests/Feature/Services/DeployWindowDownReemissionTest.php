@@ -66,7 +66,19 @@ class DeployWindowDownReemissionTest extends TestCase
 
         for ($i = 0; $i < $times; $i++) {
             $this->service->check($monitor->fresh());
+            $this->nextSecond();
         }
+    }
+
+    /**
+     * monitor_checks.checked_at is timestamp(0) on PostgreSQL: two checks written in
+     * the same wall-clock second tie, and CheckService reads them back with
+     * latest('checked_at'), whose order is then undefined. Step the clock so each
+     * check owns its second, as it does in production (checks are minutes apart).
+     */
+    private function nextSecond(): void
+    {
+        $this->travel(1)->second();
     }
 
     private function runReemission(Monitor $monitor): void

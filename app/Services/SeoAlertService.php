@@ -5,21 +5,24 @@ namespace App\Services;
 use App\Enums\ChannelType;
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Jobs\Notifications\SendClaudeRoutineAlert;
 use App\Jobs\Notifications\SendInsightAlert;
 use App\Models\Insight;
 use App\Models\NotificationChannel;
 use App\Models\Team;
+use App\Services\Claude\ClaudeAlertPolicy;
+use App\Support\AlertDuration;
 use Illuminate\Support\Facades\Log;
 
 /**
  * Orchestrates SEO directional alert dispatching for one team.
  *
  * Responsibilities:
- *   1. Find unnotified WARNING/CRITICAL insights for the team.
+ *   1. Find unnotified WARNING/CRITICAL insights and due infrastructure reminders.
  *   2. Prioritise alerts from monitors flagged is_priority=true (money sites).
  *   3. Apply an anti-spam cap (config seo_alerts.max_per_run).
  *   4. Fan-out to every active notification channel of the team.
- *   5. Mark each dispatched insight with notified_at (idempotency guard).
+ *   5. Mark each dispatched insight with notified_at (last dispatch / reminder cadence).
  *
  * Priority escalation design: we do NOT mutate the stored severity, because that
  * would distort historical reporting. Instead, priority monitors are sorted first
@@ -43,12 +46,23 @@ class SeoAlertService
      */
     public function dispatchForTeam(Team $team, ?array $onlyTypes = null): int
     {
-        // 1. Fetch alertable insights that have never been notified and are not yet
+        $reminderHours = (int) app(TeamSettings::class)->get($team, 'server_alert_reminder_hours');
+
+        // 1. Fetch new alerts and due CRITICAL infrastructure reminders that are not
         //    acknowledged. withoutGlobalScopes() bypasses ScopedByTeam middleware
         //    that expects an authenticated session — safe here because team_id is explicit.
         $query = Insight::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->whereNull('notified_at')
+            ->where(function ($query) use ($reminderHours) {
+                $query->whereNull('notified_at');
+
+                if ($reminderHours > 0) {
+                    $query->orWhere(fn ($reminder) => $reminder
+                        ->whereIn('type', [InsightType::SERVER_HEALTH->value, InsightType::HEARTBEAT_MISSED->value, InsightType::HEARTBEAT_FAILED->value])
+                        ->where('severity', InsightSeverity::CRITICAL->value)
+                        ->where('notified_at', '<=', now()->subHours($reminderHours)));
+                }
+            })
             ->whereNull('acknowledged_at')
             ->notSnoozed()
             ->whereIn('severity', [InsightSeverity::WARNING->value, InsightSeverity::CRITICAL->value])
@@ -132,7 +146,7 @@ class SeoAlertService
         }
 
         // 5. For each retained insight: prefix priority titles, fan out to all channels,
-        //    mark notified_at once (regardless of channel count — one mark covers all).
+        //    stamp the last dispatch time (one mark covers all channels).
         $dispatched = 0;
 
         foreach ($retained as $insight) {
@@ -144,7 +158,24 @@ class SeoAlertService
             // original title from the DB at execution time, dropping any mutation.
             $titleOverride = $isPriority ? '[Priority] '.$insight->title : null;
 
+            if ($insight->notified_at !== null) {
+                $duration = AlertDuration::format($insight->detected_at ?? now());
+                $titleOverride = '[En cours depuis '.$duration.'] '.($titleOverride ?? $insight->title);
+            }
+
+            $kind = $insight->notified_at !== null ? 'reminder' : 'alert';
+
             foreach ($channels as $channel) {
+                // A Claude channel never gets an insight alert: it launches the routine for
+                // critical server/heartbeat alerts and reminders only, and ignores everything else.
+                if ($channel->type === ChannelType::CLAUDE) {
+                    if (ClaudeAlertPolicy::isUrgentInsight($insight, $kind)) {
+                        SendClaudeRoutineAlert::dispatch($channel, 'insight', $insight->id);
+                    }
+
+                    continue;
+                }
+
                 // EMAIL is restricted to a category allowlist (see config comment): most
                 // insight types already have an independent visibility path via Vikunja,
                 // so an unrestricted daily email would just be noise. Non-email channels
@@ -154,7 +185,7 @@ class SeoAlertService
                     continue;
                 }
 
-                SendInsightAlert::dispatch($channel, $insight, $titleOverride);
+                SendInsightAlert::dispatch($channel, $insight, $titleOverride, $kind);
             }
 
             // Mark as notified now regardless of whether it actually reached an EMAIL
@@ -180,6 +211,31 @@ class SeoAlertService
         ]);
 
         return $dispatched;
+    }
+
+    /**
+     * Use the same active team channels and email gates as the original alert.
+     * Called while the detector holds the insight's resolution lock; jobs must
+     * wait for commit so a worker cannot observe an uncommitted recovery.
+     */
+    public function dispatchRecovery(Insight $insight, string $title): void
+    {
+        $channels = NotificationChannel::where('team_id', $insight->team_id)
+            ->where('is_active', true)
+            ->get();
+
+        foreach ($channels as $channel) {
+            // The Claude routine is launched for alerts only, never for a recovery.
+            if ($channel->type === ChannelType::CLAUDE) {
+                continue;
+            }
+
+            if ($channel->type === ChannelType::EMAIL && ! $this->isEmailAlertable($insight)) {
+                continue;
+            }
+
+            SendInsightAlert::dispatch($channel, $insight, $title, 'recovery')->afterCommit();
+        }
     }
 
     /**

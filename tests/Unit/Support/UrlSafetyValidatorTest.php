@@ -265,4 +265,63 @@ class UrlSafetyValidatorTest extends TestCase
         $this->assertFalse(UrlSafetyValidator::isSafe('http://100.64.0.1'));
         $this->assertFalse(UrlSafetyValidator::isSafe('http://100.100.100.200'));
     }
+
+    // -------------------------------------------------------------------------
+    // Bypass forms (IPv4-mapped IPv6, NAT64, non-canonical IPv4 …)
+    // -------------------------------------------------------------------------
+
+    #[DataProvider('bypassUrlProvider')]
+    public function test_bypass_forms_are_blocked(string $url): void
+    {
+        $this->assertFalse(UrlSafetyValidator::isSafe($url));
+    }
+
+    public static function bypassUrlProvider(): array
+    {
+        return [
+            'mapped loopback' => ['http://[::ffff:127.0.0.1]/'],
+            'mapped loopback hex' => ['http://[::ffff:7f00:1]/'],
+            'mapped metadata' => ['http://[::ffff:169.254.169.254]/latest/meta-data/'],
+            'mapped rfc1918' => ['http://[::ffff:10.0.0.5]:6379/'],
+            'unspecified' => ['http://[::]/'],
+            'ipv4-compatible' => ['http://[::127.0.0.1]/'],
+            'nat64' => ['http://[64:ff9b::7f00:1]/'],
+            '6to4' => ['http://[2002:7f00:1::1]/'],
+            'teredo' => ['http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/'],
+            'site-local' => ['http://[fec0::1]/'],
+            'decimal ipv4' => ['http://2130706433/'],
+            'octal ipv4' => ['http://0177.0.0.1/'],
+            'hex ipv4' => ['http://0x7f.0.0.1/'],
+            'short ipv4' => ['http://127.1/'],
+            'ietf protocol 192.0.0.0/24' => ['http://192.0.0.8/'],
+            'benchmark 198.18.0.0/15' => ['http://198.19.255.1/'],
+            'reserved 240.0.0.0/4' => ['http://240.0.0.1/'],
+            'test-net-1' => ['http://192.0.2.10/'],
+            'test-net-2' => ['http://198.51.100.10/'],
+            'test-net-3' => ['http://203.0.113.10/'],
+            '6to4 relay anycast' => ['http://192.88.99.1/'],
+            'siit' => ['http://[::ffff:0:a00:5]/'],
+        ];
+    }
+
+    public function test_hostname_resolving_to_mapped_ipv6_is_blocked(): void
+    {
+        UrlSafetyValidator::setResolver(static fn (string $host, int $type): array => match ($type) {
+            DNS_AAAA => [['ipv6' => '::ffff:10.0.0.5']],
+            default => [],
+        });
+
+        $this->assertFalse(UrlSafetyValidator::isSafe('http://rebind.example.com'));
+    }
+
+    public function test_public_ipv6_is_safe(): void
+    {
+        $this->assertTrue(UrlSafetyValidator::isSafe('http://[2606:4700:4700::1111]/'));
+    }
+
+    public function test_resolve_safe_returns_validated_ips(): void
+    {
+        $this->assertSame(['93.184.216.34'], UrlSafetyValidator::resolveSafe('https://example.com'));
+        $this->assertSame(['8.8.8.8'], UrlSafetyValidator::resolveSafe('http://8.8.8.8/'));
+    }
 }

@@ -5,12 +5,12 @@ namespace App\Jobs\Notifications;
 use App\Models\BusinessKpiIncident;
 use App\Models\NotificationChannel;
 use App\Support\CircuitBreaker;
+use App\Support\SafeHttp;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -90,7 +90,7 @@ class SendBusinessKpiNotification implements ShouldQueue
             return;
         }
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'attachments' => [[
                 'color' => '#f97316',
                 'blocks' => [
@@ -119,7 +119,7 @@ class SendBusinessKpiNotification implements ShouldQueue
             return;
         }
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'content' => $this->message,
             'embeds' => [[
                 'color' => 16737570, // orange #FF7722
@@ -140,7 +140,7 @@ class SendBusinessKpiNotification implements ShouldQueue
             return;
         }
 
-        Http::timeout(10)->post($url, [
+        SafeHttp::client()->timeout(10)->post($url, [
             'event' => 'business_kpi.regression',
             'message' => $this->message,
             'incident' => [

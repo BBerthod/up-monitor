@@ -55,8 +55,8 @@ class DispatchInsightsTest extends TestCase
         Bus::fake();
 
         $team = Team::factory()->create();
-        $this->makeMonitor($team, 'https://jokes.example');
-        $this->makeMonitor($team, 'https://jokes.example/homepage');
+        $this->makeMonitor($team, 'https://jokes-example.com');
+        $this->makeMonitor($team, 'https://jokes-example.com/homepage');
 
         (new DispatchInsights)->handle();
 
@@ -74,7 +74,7 @@ class DispatchInsightsTest extends TestCase
         Bus::fake();
 
         $team = Team::factory()->create();
-        $this->makeMonitor($team, 'https://radiank.com');
+        $this->makeMonitor($team, 'https://brand-example.com');
         $this->makeMonitor($team, 'https://other-site.example.com');
 
         (new DispatchInsights)->handle();
@@ -93,8 +93,8 @@ class DispatchInsightsTest extends TestCase
         Bus::fake();
 
         $team = Team::factory()->create();
-        $this->makeMonitor($team, 'https://radiank.com');
-        $this->makeMonitor($team, 'https://radiank.com/pricing');
+        $this->makeMonitor($team, 'https://brand-example.com');
+        $this->makeMonitor($team, 'https://brand-example.com/pricing');
 
         (new DispatchInsights)->handle();
 
@@ -131,11 +131,11 @@ class DispatchInsightsTest extends TestCase
     // Case 5 — anti-regression guard against the ltrim($host, 'www.') trap
     // ──────────────────────────────────────────────────────────────────────
 
-    public function test_webcompare_hostname_is_not_corrupted_by_www_normalization(): void
+    public function test_wexample_hostname_is_not_corrupted_by_www_normalization(): void
     {
         // Documented project-wide trap: ltrim($host, 'www.') strips a character
-        // SET, not a prefix, and would mangle "webcompare.com" into
-        // "ebcompare.com" because every leading char in {w, w, w, ., m, c, o}
+        // SET, not a prefix, and would mangle "wexample.com" into
+        // "example.com" because every leading char in {w, w, w, ., m, c, o}
         // gets stripped. This monitor's URL has no "www." prefix at all, so if
         // the normalization ever regresses to ltrim(), this hostname would be
         // silently corrupted and grouped under the wrong (wrong) site key —
@@ -143,12 +143,12 @@ class DispatchInsightsTest extends TestCase
         Bus::fake();
 
         $team = Team::factory()->create();
-        $this->makeMonitor($team, 'https://webcompare.com');
+        $this->makeMonitor($team, 'https://wexample.com');
 
         (new DispatchInsights)->handle();
 
         Bus::assertDispatched(DetectHealthDrop::class, function (DetectHealthDrop $job): bool {
-            return $job->monitor->url === 'https://webcompare.com';
+            return $job->monitor->url === 'https://wexample.com';
         });
     }
 

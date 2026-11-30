@@ -11,6 +11,7 @@ use App\Models\Team;
 use App\Services\KpiCollector;
 use App\Services\StrikingDistanceService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Mockery;
 use Tests\TestCase;
 
 /**
@@ -52,12 +53,12 @@ class StrikingDistanceServiceTest extends TestCase
 
     public function test_find_for_monitor_excludes_rows_below_impression_threshold(): void
     {
-        // Default min_impressions is 100; row below threshold must be excluded.
+        // Default min_impressions is 20; row below threshold must be excluded.
         $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
 
         $rows = [
-            $this->gscRow('low-impressions', 15.0, 50),  // 50 < 100 → excluded
-            $this->gscRow('high-impressions', 14.0, 200), // 200 >= 100 → included
+            $this->gscRow('low-impressions', 15.0, 19),  // 19 < 20 → excluded
+            $this->gscRow('high-impressions', 14.0, 20), // 20 >= 20 → included
         ];
 
         $service = $this->makeServiceWithRows($monitor, $rows);
@@ -65,6 +66,20 @@ class StrikingDistanceServiceTest extends TestCase
 
         $this->assertCount(1, $results);
         $this->assertEquals('high-impressions', $results[0]['query']);
+    }
+
+    public function test_find_for_monitor_requests_the_gsc_maximum_row_limit(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        $collector = $this->mock(KpiCollector::class, function ($mock) {
+            $mock->shouldReceive('collectGscQueries')
+                ->once()
+                ->with(Mockery::type(Monitor::class), 25000)
+                ->andReturn([]);
+        });
+
+        $this->assertSame([], (new StrikingDistanceService($collector))->findForMonitor($monitor));
     }
 
     public function test_find_for_monitor_sorts_by_impact_score_descending(): void
@@ -363,7 +378,7 @@ class StrikingDistanceServiceTest extends TestCase
     {
         $collector = $this->mock(KpiCollector::class, function ($mock) use ($monitor, $rows) {
             $mock->shouldReceive('collectGscQueries')
-                ->with($monitor)
+                ->with($monitor, 25000)
                 ->andReturn($rows);
 
             $mock->shouldReceive('siteNameFromUrl')

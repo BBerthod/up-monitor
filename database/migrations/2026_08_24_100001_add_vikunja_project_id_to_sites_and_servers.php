@@ -8,7 +8,7 @@ use Illuminate\Support\Facades\Schema;
  * Routes a monitoring problem to the right Vikunja project.
  *
  * Mapping by NAME was rejected: the Vikunja board is a human artefact and its
- * project titles get renamed ("Examplestore" → "Examplestore"), which would silently send
+ * project titles get renamed ("Shopexampel" → "Shopexample"), which would silently send
  * cards to the fallback Inbox with no error anywhere. An explicit id breaks
  * loudly instead — and only when the project is actually deleted.
  *

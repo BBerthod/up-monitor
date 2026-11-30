@@ -28,18 +28,18 @@ class DokployRepoResolverTest extends TestCase
     {
         return [
             [
-                'name' => 'Examplestore',
+                'name' => 'Shopexample',
                 'environments' => [
                     [
                         'applications' => [
                             [
                                 'applicationId' => 'app1',
-                                'name' => 'examplestore-app',
-                                'customGitUrl' => 'git@github.com:BBerthod/Examplestore.git',
+                                'name' => 'shopexample-app',
+                                'customGitUrl' => 'git@github.com:BBerthod/Shopexampel.git',
                                 'branch' => 'main',
                                 'domains' => [
-                                    ['host' => 'fr.examplestore.com'],
-                                    ['host' => 'us.examplestore.com'],
+                                    ['host' => 'fr.shopexample.com'],
+                                    ['host' => 'us.shopexample.com'],
                                 ],
                             ],
                         ],
@@ -74,15 +74,15 @@ class DokployRepoResolverTest extends TestCase
         Http::fake(['*/api/project.all' => Http::response($this->projectAllResponse(), 200)]);
 
         $resolver = $this->makeResolver();
-        $result = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $result = $resolver->resolveRepoForHost('fr.shopexample.com');
 
         $this->assertNotNull($result);
-        $this->assertSame('git@github.com:BBerthod/Examplestore.git', $result['repo']);
-        $this->assertSame('Examplestore', $result['project_name']);
-        $this->assertSame('examplestore-app', $result['app_name']);
+        $this->assertSame('git@github.com:BBerthod/Shopexampel.git', $result['repo']);
+        $this->assertSame('Shopexample', $result['project_name']);
+        $this->assertSame('shopexample-app', $result['app_name']);
         $this->assertSame('app1', $result['app_id']);
         $this->assertSame('main', $result['branch']);
-        $this->assertContains('fr.examplestore.com', $result['all_domains']);
+        $this->assertContains('fr.shopexample.com', $result['all_domains']);
     }
 
     public function test_resolves_from_full_url(): void
@@ -90,11 +90,11 @@ class DokployRepoResolverTest extends TestCase
         Http::fake(['*/api/project.all' => Http::response($this->projectAllResponse(), 200)]);
 
         $resolver = $this->makeResolver();
-        $result = $resolver->resolveRepoForHost('https://us.examplestore.com/api/health');
+        $result = $resolver->resolveRepoForHost('https://us.shopexample.com/api/health');
 
         $this->assertNotNull($result);
-        $this->assertSame('git@github.com:BBerthod/Examplestore.git', $result['repo']);
-        $this->assertSame('examplestore-app', $result['app_name']);
+        $this->assertSame('git@github.com:BBerthod/Shopexampel.git', $result['repo']);
+        $this->assertSame('shopexample-app', $result['app_name']);
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -121,7 +121,24 @@ class DokployRepoResolverTest extends TestCase
             apiToken: '',
         );
 
-        $result = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $result = $resolver->resolveRepoForHost('fr.shopexample.com');
+
+        $this->assertNull($result);
+        Http::assertNothingSent();
+    }
+
+    public function test_returns_null_without_base_url(): void
+    {
+        Http::fake(['*/api/project.all' => Http::response($this->projectAllResponse(), 200)]);
+        config(['services.dokploy.base_url' => null]);
+
+        // No base URL (constructor or config) → should bail before any HTTP call.
+        $resolver = new DokployRepoResolver(
+            baseUrl: '',
+            apiToken: self::API_TOKEN,
+        );
+
+        $result = $resolver->resolveRepoForHost('fr.shopexample.com');
 
         $this->assertNull($result);
         Http::assertNothingSent();
@@ -132,7 +149,7 @@ class DokployRepoResolverTest extends TestCase
         Http::fake(['*/api/project.all' => Http::response([], 500)]);
 
         $resolver = $this->makeResolver();
-        $result = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $result = $resolver->resolveRepoForHost('fr.shopexample.com');
 
         $this->assertNull($result);
     }
@@ -145,19 +162,19 @@ class DokployRepoResolverTest extends TestCase
     {
         $payload = [
             [
-                'name' => 'Examplestore',
+                'name' => 'Shopexample',
                 'environments' => [
                     [
                         'applications' => [
                             [
                                 'applicationId' => 'app2',
-                                'name' => 'examplestore-app',
+                                'name' => 'shopexampel-app',
                                 // No customGitUrl — use owner + repository instead.
                                 'owner' => 'BBerthod',
-                                'repository' => 'Examplestore',
+                                'repository' => 'Shopexampel',
                                 'branch' => 'main',
                                 'domains' => [
-                                    ['host' => 'fr.examplestore.com'],
+                                    ['host' => 'fr.shopexample.com'],
                                 ],
                             ],
                         ],
@@ -169,10 +186,10 @@ class DokployRepoResolverTest extends TestCase
         Http::fake(['*/api/project.all' => Http::response($payload, 200)]);
 
         $resolver = $this->makeResolver();
-        $result = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $result = $resolver->resolveRepoForHost('fr.shopexample.com');
 
         $this->assertNotNull($result);
-        $this->assertSame('git@github.com:BBerthod/Examplestore.git', $result['repo']);
+        $this->assertSame('git@github.com:BBerthod/Shopexampel.git', $result['repo']);
     }
 
     // ──────────────────────────────────────────────────────────────────────
@@ -186,9 +203,9 @@ class DokployRepoResolverTest extends TestCase
         $resolver = $this->makeResolver();
 
         // First call hits the API.
-        $first = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $first = $resolver->resolveRepoForHost('fr.shopexample.com');
         // Second call should come from cache.
-        $second = $resolver->resolveRepoForHost('fr.examplestore.com');
+        $second = $resolver->resolveRepoForHost('fr.shopexample.com');
 
         $this->assertEquals($first, $second);
         // Only one outbound request should have been made.

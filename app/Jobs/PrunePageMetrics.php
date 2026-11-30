@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\PageMetric;
+use App\Models\SearchSeenPage;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -48,6 +49,34 @@ class PrunePageMetrics implements ShouldQueue
             Log::info('PrunePageMetrics: deleted old page metric snapshots', [
                 'count' => $total,
                 'retention_days' => $retentionDays,
+            ]);
+        }
+
+        $this->pruneSeenPages();
+    }
+
+    /**
+     * search_seen_pages is a current-state table, not a series: a row whose
+     * last_seen_at stopped moving means Google no longer returns the page.
+     * 90 days is well past the 30-day zombie window, so nothing the detector
+     * still reads is removed.
+     */
+    private function pruneSeenPages(): void
+    {
+        $cutoff = now()->subDays(90);
+        $total = 0;
+
+        do {
+            $deleted = SearchSeenPage::where('last_seen_at', '<', $cutoff)
+                ->limit(1000)
+                ->delete();
+
+            $total += $deleted;
+        } while ($deleted > 0);
+
+        if ($total > 0) {
+            Log::info('PrunePageMetrics: deleted stale seen pages', [
+                'count' => $total,
             ]);
         }
     }

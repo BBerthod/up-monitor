@@ -1,0 +1,495 @@
+/* Coque applicative du langage commun Ecryn et Up : cartes à encoche, menu latéral, en-tête de page,
+   bloc compte, barre d'onglets mobile et halos. Du CSS seul, sans JavaScript : l'état passe par des attributs ARIA.
+   Importable seul, mais les couleurs, rayons et verres viennent tous des jetons de `charte.css` (à charger avant).
+   Le relief topographique (`relief.css`) se place sous `.halos`, le contenu au-dessus. */
+@layer radiank {
+
+/* Matière commune : fond plein par défaut (navigateur sans backdrop-filter), verre quand il est disponible. */
+.carte, .selecteur-espace, .champ-recherche, .entete-page, .entete-tuile {
+  background-color: var(--verre-repli);
+  border: 1px solid var(--bord-verre);
+}
+.menu-lateral, .barre-onglets {
+  background-color: var(--verre-repli);
+  border: 0 solid var(--bord-verre);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .carte, .selecteur-espace, .champ-recherche, .entete-page, .entete-tuile {
+    background-color: var(--verre);
+    background-image: var(--verre-lumiere);
+    -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+  }
+  .menu-lateral, .barre-onglets {
+    background-color: var(--verre-fort);
+    background-image: var(--verre-lumiere);
+    -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+  }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .carte, .selecteur-espace, .champ-recherche, .entete-page, .entete-tuile, .menu-lateral, .barre-onglets {
+    background: var(--verre-repli);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+.champ-recherche { border-color: var(--bord-champ); }
+
+/* Carte : verre, rayon de carte, reflet et ombre. */
+.carte {
+  position: relative;
+  box-sizing: border-box;
+  padding: var(--espace-4);
+  border-radius: var(--rayon-carte);
+  box-shadow: var(--verre-reflet), var(--ombre-carte);
+}
+
+/* Carte interactive : le survol reprend l'anneau du focus, seulement avec un pointeur adapté. */
+.carte-cliquable { cursor: pointer; }
+@media (hover: hover) {
+  /* Même épaisseur, couleur et décalage que le focus commun. */
+  .carte-cliquable:hover { outline: var(--focus-epaisseur) solid var(--focus); outline-offset: var(--focus-decalage); }
+  /* Dans une liste défilante, le contour reste à l'intérieur de la carte. */
+  .carte-cliquable-interieure:hover { outline-offset: calc(var(--focus-epaisseur) * -1); }
+}
+
+/* Encoche : barre de couleur sur le bord droit d'une carte, large de 4 px et haute de 80 % de la carte, centrée (10 % libres en haut et en bas).
+   La couleur vient de `--encoche` : une catégorie ou un état ; par défaut l'or des traits (`--accent-trait`), qui prend en sombre le
+   reflet métal à la verticale (`--rk-encoche-accent`). Un état, une catégorie ou une couleur posée par l'appelant l'emportent. L'encoche
+   de ligne, trop courte pour lire un dégradé, reste à plat. */
+:root { --rk-encoche-accent: var(--accent-trait); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --rk-encoche-accent: linear-gradient(180deg, var(--accent-plein) 0%, var(--accent-reflet) 24%, var(--accent-plein) 44%, var(--accent-profond) 78%, var(--accent-plein) 100%); }
+}
+:root[data-theme='dark'] { --rk-encoche-accent: linear-gradient(180deg, var(--accent-plein) 0%, var(--accent-reflet) 24%, var(--accent-plein) 44%, var(--accent-profond) 78%, var(--accent-plein) 100%); }
+.encoche { --encoche: var(--rk-encoche-accent); position: relative; }
+.encoche::after {
+  content: '';
+  position: absolute;
+  top: calc((100% - var(--encoche-hauteur)) / 2);
+  right: -1px;
+  width: var(--encoche-largeur);
+  height: var(--encoche-hauteur);
+  border-radius: var(--rayon-pastille) 0 0 var(--rayon-pastille);
+  background: var(--encoche);
+  pointer-events: none;
+}
+/* Variante pour les lignes de listes et de tableaux : 3 px sur 20 px, à 12 px du haut. */
+.encoche-ligne { --encoche: var(--accent-trait); position: relative; }
+.encoche-ligne::after {
+  content: '';
+  position: absolute;
+  top: 12px;
+  right: 0;
+  width: var(--encoche-ligne-largeur);
+  height: var(--encoche-ligne-hauteur);
+  border-radius: var(--rayon-pastille) 0 0 var(--rayon-pastille);
+  background: var(--encoche);
+  pointer-events: none;
+}
+.encoche-ok { --encoche: var(--etat-ok); }
+.encoche-avert { --encoche: var(--etat-avert); }
+.encoche-erreur { --encoche: var(--etat-erreur); }
+.encoche-cat-1 { --encoche: var(--categorie-1); }
+.encoche-cat-2 { --encoche: var(--categorie-2); }
+.encoche-cat-3 { --encoche: var(--categorie-3); }
+.encoche-cat-4 { --encoche: var(--categorie-4); }
+.encoche-cat-5 { --encoche: var(--categorie-5); }
+
+/* Menu latéral : colonne fixe de 248 px sur ordinateur, remplacée par la barre d'onglets sur mobile. */
+.menu-lateral {
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: var(--largeur-menu);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-4);
+  padding: var(--espace-4) var(--espace-3);
+  border-right-width: 1px;
+  color: var(--texte);
+  font-size: var(--taille-s);
+}
+.menu-marque { display: flex; align-items: center; gap: var(--espace-3); height: var(--hauteur-controle); padding: 0 var(--espace-1); }
+.menu-nom { font-size: var(--taille-l); font-weight: var(--graisse-semi-grasse); letter-spacing: -0.025em; }
+.menu-etiquette {
+  margin-left: auto;
+  padding: 1px 6px;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-pastille);
+  color: var(--faible);
+  font: var(--graisse-normale) var(--taille-xs)/var(--interligne-etiquette) var(--font-mono);
+}
+.menu-groupe { display: flex; flex-direction: column; gap: 2px; }
+.menu-rubrique {
+  padding: 0 var(--espace-2) 6px;
+  color: var(--faible);
+  font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-etiquette) var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.menu-lien {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  min-height: var(--hauteur-controle);
+  padding: 0 var(--espace-2);
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  color: var(--doux);
+  font: inherit;
+  text-align: left;
+  text-decoration: none;
+  cursor: pointer;
+}
+.menu-lien svg { flex: none; }
+.menu-lien:hover { background: var(--survol); color: var(--texte); }
+/* Lien actif : fond léger et trait d'accent de 2 px à gauche. */
+.menu-lien[aria-current='page'] {
+  background: var(--survol);
+  color: var(--texte);
+  box-shadow: inset 2px 0 0 var(--accent-trait), var(--verre-reflet);
+}
+.menu-compteur {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--rayon-pastille);
+  background: var(--survol);
+  color: var(--doux);
+  font: var(--graisse-normale) var(--taille-xs)/var(--interligne-ample) var(--font-mono);
+}
+/* Compteur du lien actif : l'or du texte sur le fond teinté d'accent, et non sur le double survol (4,35:1 seulement en clair). */
+.menu-lien[aria-current='page'] .menu-compteur { background: var(--accent-fond); color: var(--accent); }
+.menu-pied { margin-top: auto; display: flex; flex-direction: column; gap: var(--espace-3); }
+
+/* Sélecteur d'espace : deux segments en verre, le segment actif souligné d'accent (`aria-current='true'`). */
+.selecteur-espace {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0;
+  padding: 3px;
+  border-radius: var(--rayon-controle);
+}
+.selecteur-espace > * {
+  padding: 5px 0;
+  border: 0;
+  border-radius: var(--rayon-pastille);
+  background: transparent;
+  color: var(--doux);
+  font: inherit;
+  font-size: var(--taille-s);
+  text-align: center;
+  cursor: pointer;
+}
+.selecteur-espace > [aria-current='true'] {
+  background: var(--survol);
+  color: var(--texte);
+  box-shadow: inset 0 -2px 0 var(--accent-trait);
+}
+
+/* Champ de recherche du menu : libellé, puis raccourci (`<kbd>`) à droite, dans la pile système de la palette, qui contient le glyphe ⌘. */
+.champ-recherche {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  box-sizing: border-box;
+  height: var(--hauteur-controle);
+  padding: 0 var(--espace-2);
+  border-radius: var(--rayon-controle);
+  color: var(--faible);
+  font-size: var(--taille-s);
+}
+.champ-recherche kbd { margin-left: auto; font: var(--graisse-normale) var(--taille-xs)/var(--interligne-serre) ui-monospace, SFMono-Regular, Menlo, system-ui, sans-serif; }
+
+/* En-tête plat de page : tuile d'icône, rubrique, titre et sous-titre sur une ligne, actions à droite. */
+.entete-page {
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  min-height: var(--hauteur-entete);
+  padding: var(--espace-3) var(--espace-5);
+  border-width: 0 0 1px;
+  color: var(--texte);
+}
+.entete-tuile {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--rayon-carte);
+  color: var(--accent-trait);
+}
+.entete-texte { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.entete-rubrique {
+  color: var(--faible);
+  font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-etiquette) var(--font-sans);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.entete-ligne { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--espace-3); }
+.entete-page h1, .entete-titre { margin: 0; font-size: var(--taille-xl); font-weight: var(--graisse-semi-grasse); letter-spacing: -0.015em; }
+.entete-sous { color: var(--doux); font-size: var(--taille-s); }
+.entete-actions { margin-left: auto; display: flex; gap: var(--espace-2); }
+/* Version compacte (mobile, 60 px) : appliquée d'office sous 768 px, ou à la demande avec `.entete-page-compacte`. */
+.entete-page-compacte { min-height: var(--hauteur-entete-compacte); padding: 0 var(--espace-4); gap: var(--espace-3); }
+.entete-page-compacte .entete-tuile { width: 32px; height: 32px; }
+.entete-page-compacte h1, .entete-page-compacte .entete-titre { font-size: var(--taille-l); }
+.entete-page-compacte .entete-sous { display: none; }
+@media (max-width: 767px) {
+  .entete-page { min-height: var(--hauteur-entete-compacte); padding: 0 var(--espace-4); gap: var(--espace-3); }
+  .entete-tuile { width: 32px; height: 32px; }
+  .entete-page h1, .entete-titre { font-size: var(--taille-l); }
+  .entete-sous { display: none; }
+}
+
+/* Compte compact : déclencheur de 44 px et menu flottant. */
+.bloc-compte { position: relative; min-width: 0; color: var(--texte); }
+.compte-declencheur {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--hauteur-controle-l);
+  padding: 0 var(--espace-2);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.compte-declencheur:hover, .compte-declencheur[aria-expanded='true'] { background: var(--survol); }
+.compte-declencheur:active { background: var(--accent-fond); }
+.compte-identite { display: flex; flex-direction: column; min-width: 0; }
+.compte-nom { font-size: var(--taille-s); font-weight: var(--graisse-semi-grasse); }
+.compte-role { color: var(--faible); font-size: var(--taille-xs); }
+.compte-declencheur .compte-nom, .compte-declencheur .compte-role { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compte-chevron { flex: none; margin-left: auto; color: var(--faible); }
+.compte-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: var(--z-flottant);
+  box-sizing: border-box;
+  width: auto;
+  max-width: calc(100dvw - var(--espace-4));
+  max-height: calc(100dvh - var(--espace-4));
+  overflow-y: auto;
+  padding: var(--espace-1);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte);
+  background: var(--surface-elevee);
+  box-shadow: var(--ombre-flottante);
+  color: var(--texte);
+  animation: compte-apparition var(--duree-rapide) var(--courbe-sortie);
+}
+.compte-menu-cote { left: calc(100% + var(--espace-2) + var(--espace-2)); right: auto; bottom: 0; width: 232px; }
+.compte-identite-complete { padding: var(--espace-2); overflow-wrap: anywhere; }
+.compte-ligne {
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: var(--espace-1) var(--espace-2);
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  color: var(--doux);
+  font: inherit;
+  font-size: var(--taille-s);
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.compte-ligne:hover, .compte-ligne:focus-visible { background: var(--survol); color: var(--texte); }
+.compte-ligne:active { background: var(--accent-fond); }
+.compte-ligne-erreur:hover, .compte-ligne-erreur:focus-visible { color: var(--danger); }
+.compte-apparence { padding: var(--espace-2); font-size: var(--taille-xs); color: var(--doux); }
+.compte-segments { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--espace-1); margin-top: var(--espace-1); }
+.compte-segments button { min-width: 0; min-height: var(--hauteur-controle-s); padding: 0; border: 0; border-radius: var(--rayon-controle); background: transparent; color: var(--doux); font: inherit; cursor: pointer; }
+.compte-segments button:hover, .compte-segments button:active { background: var(--survol); }
+.compte-segments [aria-checked='true'],
+.compte-segments [aria-checked='true']:hover,
+.compte-segments [aria-checked='true']:focus-visible,
+.compte-segments [aria-checked='true']:active { background: var(--accent-fond); color: var(--accent); }
+/* `SelecteurTheme` : les mêmes segments, seuls dans un cadre à eux ; 36 px de haut, 44 px au toucher. Le cadre prend la largeur de son contenu (trois segments égaux),
+   jamais plus que son conteneur. Pleine largeur dans la feuille « Plus » (`FeuillePlus`, `CompteAPlat`) et avec la prop `bloc` (`rk-selecteur-theme-bloc`). */
+.rk-selecteur-theme { width: fit-content; max-width: 100%; margin-top: 0; padding: var(--espace-1); border: 1px solid var(--bord-champ); border-radius: var(--rayon-carte); background: var(--surface); }
+.rk-selecteur-theme button { min-height: var(--hauteur-controle); padding-inline: var(--espace-4); }
+.rk-selecteur-theme-bloc, .rk-compte-a-plat > .rk-selecteur-theme, .rk-feuille-plus .rk-selecteur-theme { width: auto; }
+.rk-selecteur-theme.rk-tactile button { min-height: var(--hauteur-controle-l); }
+@media (pointer: coarse) { .rk-selecteur-theme button { min-height: var(--hauteur-controle-l); } }
+.compte-filet { height: 1px; margin: var(--espace-1) var(--espace-2); background: var(--bord); }
+.compte-voile { position: fixed; inset: 0; z-index: calc(var(--z-flottant) - 1); background: var(--voile); }
+.compte-menu.compte-menu-tactile { position: fixed; inset-inline: 0; bottom: 0; width: auto; max-width: none; border-radius: var(--rayon-carte) var(--rayon-carte) 0 0; padding-bottom: max(var(--espace-2), env(safe-area-inset-bottom)); }
+.compte-menu-tactile .compte-ligne, .compte-menu-tactile .compte-segments button { min-height: var(--hauteur-controle-l); }
+/* `CompteAPlat` : les lignes du compte à plat dans une feuille, hors du menu (`.compte-ligne` n'en dépend pas). */
+.rk-compte-a-plat { display: flex; flex-direction: column; gap: var(--espace-1); }
+@keyframes compte-apparition { from { opacity: 0; transform: translateY(var(--espace-1)); } to { opacity: 1; transform: translateY(0); } }
+@media (prefers-reduced-motion: reduce) { .compte-menu { animation: none; } }
+/* Photo de profil ronde de 36 px : anneau de 2 px, pastille verte « en ligne » avec `data-en-ligne`. */
+.photo-profil { position: relative; flex: none; width: 36px; height: 36px; }
+.photo-profil > img, .photo-profil > svg, .photo-profil-initiales {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 2px var(--bord-verre);
+}
+.photo-profil-initiales { display: grid; place-items: center; background: var(--accent-fond); color: var(--accent); font-size: var(--taille-xs); font-weight: var(--graisse-semi-grasse); }
+.photo-profil[data-en-ligne]::after {
+  content: '';
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--fond);
+  border-radius: 50%;
+  background: var(--etat-ok);
+}
+.photo-profil-compacte { width: 32px; height: 32px; }
+/* Interrupteur : même dimensions et même aspect que `.rk-interrupteur` (36 × 20), mais piloté par `role="switch"` et `aria-checked`.
+   Déprécié : préférer `.rk-interrupteur` (formulaires.css) ; retiré en 1.0.0. */
+.interrupteur {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 36px;
+  height: 20px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 1px solid var(--bord-champ);
+  border-radius: var(--rayon-plein);
+  background: var(--rk-fond-saisie, var(--verre-repli));
+  cursor: pointer;
+}
+.interrupteur::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--doux);
+}
+.interrupteur[aria-checked='true'] { border-color: var(--accent-trait); background: var(--accent-plein); }
+.interrupteur[aria-checked='true']::after { left: auto; right: 2px; background: var(--sur-accent-plein); }
+
+/* Barre d'onglets mobile : plate, rectangulaire, en verre fort, 5 onglets de 56 px. */
+.barre-onglets {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  padding-bottom: max(var(--espace-2), env(safe-area-inset-bottom));
+  border-top-width: 1px;
+}
+.onglet {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--espace-1);
+  min-height: var(--hauteur-onglets);
+  color: var(--faible);
+  font-size: var(--taille-xs);
+  text-decoration: none;
+}
+.onglet[aria-current='page'] { color: var(--texte); box-shadow: inset 0 2px 0 var(--accent-trait); }
+.onglet[aria-expanded='true'] { color: var(--texte); box-shadow: inset 0 2px 0 var(--accent-trait); }
+/* Feuille ouverte (l'ouvreur porte `aria-expanded="true"`) : seul l'onglet « Plus » est actif, l'onglet de la page courante perd son trait le temps de l'ouverture.
+   `aria-current` reste posé : seul le rendu change, la sémantique de la page courante est intacte. */
+.barre-onglets:has(.onglet[aria-expanded='true']) .onglet[aria-current='page']:not([aria-expanded='true']) { color: var(--faible); box-shadow: none; }
+@media (max-width: 767px) { .menu-lateral { display: none; } }
+@media (min-width: 768px) { .barre-onglets { display: none; } }
+
+/* `FeuillePlus` : le conteneur du panneau « Plus », sous 1024 px comme `BarreOnglets` et `CoqueRadiank`. Le voile (`--voile-leger`, moins dense que celui des modales) couvre la page
+   jusqu'au haut de la barre : hauteur d'onglet, bordure de 1 px et marge basse de la barre. La barre reste interactive et garde sa couleur, la feuille se pose juste au-dessus d'elle (plus `--espace-2`).
+   Fond plein `--surface-elevee` (un cran plus clair que la page en sombre) et ombres de `.verre-flottant`, comme le menu du compte : `--surface` est plus sombre que les cartes en clair. */
+.rk-feuille-plus-voile { position: fixed; inset: 0 0 calc(var(--hauteur-onglets) + 1px + max(var(--espace-2), env(safe-area-inset-bottom))); z-index: calc(var(--z-menu) - 1); background: var(--voile-leger); }
+.rk-feuille-plus {
+  position: fixed;
+  inset-inline: max(var(--espace-2), env(safe-area-inset-left)) max(var(--espace-2), env(safe-area-inset-right));
+  bottom: calc(var(--hauteur-onglets) + 1px + max(var(--espace-2), env(safe-area-inset-bottom)) + var(--espace-2));
+  z-index: var(--z-menu);
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  box-sizing: border-box;
+  max-height: 80dvh;
+  padding: var(--espace-2);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte);
+  background: var(--surface-elevee);
+  box-shadow: var(--verre-reflet), var(--ombre-flottante);
+}
+@media (min-width: 1024px) { .rk-feuille-plus-voile, .rk-feuille-plus { display: none; } }
+
+/* Halos : deux grands dégradés radiaux discrets derrière le relief, pour que le verre se voie.
+   `--accent-produit` donne la teinte du produit (par défaut le relief), `--halo-bleu` celle du bas gauche. */
+.halos {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    radial-gradient(560px 420px at 72% 18%, var(--accent-produit, var(--trait-relief)), transparent 70%),
+    radial-gradient(520px 420px at 22% 85%, var(--halo-bleu), transparent 70%);
+  opacity: var(--halos-opacite);
+}
+
+/* Couleurs forcées : la matière devient la surface opaque du système, à bordure visible (elle existe déjà, seule sa couleur change).
+   Les états portés par une ombre ou un fond teinté (lien actif, segment choisi) passent en `Highlight` ; les encoches gardent leur forme
+   en `CanvasText` ; les halos, purs dégradés, sont retirés. */
+@media (forced-colors: active) {
+  .carte, .selecteur-espace, .champ-recherche, .entete-page, .entete-tuile, .menu-lateral, .barre-onglets, .compte-menu {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  /* Lien et onglet courants, segment choisi : `forced-color-adjust: none` (enfants compris) garde le fond `Highlight` sous le texte, que la plaque
+     du navigateur recouvrirait sinon (blanc sur blanc). Focalisés, l'anneau passe en `HighlightText` et se trace à 4 px du bord : il reste de
+     l'aplat `Highlight` des deux côtés, au lieu de se fondre dans le cadre. */
+  .menu-lien[aria-current='page'], .onglet[aria-current='page'] { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
+  .menu-lien[aria-current='page'] *, .onglet[aria-current='page'] * { forced-color-adjust: none; color: HighlightText; }
+  .onglet[aria-expanded='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
+  .onglet[aria-expanded='true'] * { forced-color-adjust: none; color: HighlightText; }
+  .onglet[aria-expanded='true']:focus-visible { --focus: HighlightText; outline-offset: calc(var(--focus-epaisseur) * -2); }
+  /* Feuille ouverte : l'onglet de la page courante rend sa plaque `Highlight` à « Plus » et retrouve les couleurs du système. */
+  .barre-onglets:has(.onglet[aria-expanded='true']) .onglet[aria-current='page']:not([aria-expanded='true']),
+  .barre-onglets:has(.onglet[aria-expanded='true']) .onglet[aria-current='page']:not([aria-expanded='true']) * { forced-color-adjust: auto; background: transparent; color: CanvasText; }
+  .barre-onglets:has(.onglet[aria-expanded='true']) .onglet[aria-current='page']:not([aria-expanded='true']):focus-visible { --focus: Highlight; outline-offset: calc(var(--focus-epaisseur) * -1); }
+  .menu-compteur { border: 1px solid CanvasText; }
+  .menu-lien[aria-current='page'] .menu-compteur { border-color: HighlightText; background: transparent; color: HighlightText; }
+  .compte-segments [aria-checked='true'],
+  .compte-segments [aria-checked='true']:hover,
+  .compte-segments [aria-checked='true']:focus-visible,
+  .compte-segments [aria-checked='true']:active { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .compte-segments [aria-checked='true'] * { forced-color-adjust: none; color: HighlightText; }
+  .menu-lien[aria-current='page']:focus-visible, .onglet[aria-current='page']:focus-visible, .compte-segments [aria-checked='true']:focus-visible { --focus: HighlightText; outline-offset: calc(var(--focus-epaisseur) * -2); }
+  .rk-selecteur-theme { border-color: CanvasText; }
+  .rk-feuille-plus { border-color: CanvasText; }
+  /* Aucun voile en couleurs forcées : le fond serait remplacé par une plaque opaque. Le clic qui ferme reste capté. */
+  .rk-feuille-plus-voile { background: transparent; }
+  .encoche::after, .encoche-ligne::after { background: CanvasText; }
+  .compte-filet { background: CanvasText; }
+  .halos { display: none; }
+}
+}

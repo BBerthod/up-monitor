@@ -10,10 +10,11 @@ class Team extends Model
 {
     use HasFactory;
 
-    protected $fillable = ['name', 'sla_target'];
+    protected $fillable = ['name', 'sla_target', 'settings'];
 
     protected $casts = [
         'sla_target' => 'decimal:2',
+        'settings' => 'array',
     ];
 
     public function users(): HasMany

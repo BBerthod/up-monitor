@@ -11,4 +11,5 @@ enum ChannelType: string
     case PUSH = 'push';
     case TELEGRAM = 'telegram';
     case NTFY = 'ntfy';
+    case CLAUDE = 'claude';
 }

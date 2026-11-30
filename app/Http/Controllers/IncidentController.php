@@ -73,7 +73,7 @@ class IncidentController extends Controller
             $query->orderByDesc('monitor_incidents.started_at');
         }
 
-        $activeCount = MonitorIncident::whereNull('resolved_at')->count();
+        $activeCount = MonitorIncident::active()->count();
 
         // The frontend used to derive the label from the raw cause with a
         // str_replace, which mangled multi-word causes like failed_smoke_test.
@@ -163,12 +163,13 @@ class IncidentController extends Controller
                     $duration = $i->resolved_at
                         ? $i->started_at->diffInSeconds($i->resolved_at)
                         : '';
+                    $cause = $i->cause instanceof IncidentCause ? $i->cause->value : $i->cause;
                     echo sprintf(
                         "%s,%s,%s,%s,%s,%s,%s\n",
                         '"'.str_replace('"', '""', $i->monitor_name).'"',
                         $i->monitor_type,
                         $status,
-                        $i->cause,
+                        $cause,
                         $i->started_at,
                         $i->resolved_at ?? '',
                         $duration,

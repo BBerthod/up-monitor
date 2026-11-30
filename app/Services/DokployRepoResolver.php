@@ -43,8 +43,8 @@ class DokployRepoResolver
     /**
      * Resolve a hostname (or URL) to repository information from Dokploy.
      *
-     * @param  string  $host  Hostname or full URL, e.g. "fr.examplestore.com" or
-     *                        "https://fr.examplestore.com/api/health"
+     * @param  string  $host  Hostname or full URL, e.g. "fr.shopexample.com" or
+     *                        "https://fr.shopexample.com/api/health"
      * @return array{repo: string|null, app_name: string, app_id: string, project_name: string, branch: string|null, all_domains: string[]}|null
      *                                                                                                                                           Returns null if Dokploy is unavailable, not configured, or
      *                                                                                                                                           no matching application is found.
@@ -96,11 +96,19 @@ class DokployRepoResolver
     private function doResolve(string $host): ?array
     {
         $token = $this->apiToken ?: config('services.dokploy.api_token');
-        $baseUrl = $this->baseUrl ?: config('services.dokploy.base_url', 'https://dokploy.example.com');
+        $baseUrl = $this->baseUrl ?: config('services.dokploy.base_url');
 
         // No token configured → silently degrade (common in local dev).
         if (empty($token)) {
             Log::debug('DokployRepoResolver: no api_token configured, skipping resolution', [
+                'host' => $host,
+            ]);
+
+            return null;
+        }
+
+        if (empty($baseUrl)) {
+            Log::debug('DokployRepoResolver: no base_url configured, skipping resolution', [
                 'host' => $host,
             ]);
 
@@ -289,8 +297,8 @@ class DokployRepoResolver
     /**
      * Normalise a raw host or URL to a plain lowercase hostname.
      *
-     * "https://fr.examplestore.com/api/health" → "fr.examplestore.com"
-     * "FR.EXAMPLESTORE.COM"                    → "fr.examplestore.com"
+     * "https://fr.shopexample.com/api/health" → "fr.shopexample.com"
+     * "FR.SHOPEXAMPLE.COM"                    → "fr.shopexample.com"
      */
     private function normaliseHost(string $input): string
     {

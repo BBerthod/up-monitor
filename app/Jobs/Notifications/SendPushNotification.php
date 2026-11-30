@@ -31,13 +31,21 @@ class SendPushNotification extends BaseNotificationJob
             return;
         }
 
-        $statusText = $this->event === 'down' ? 'Down' : 'Up';
+        if ($this->isFlapEvent()) {
+            $payload = json_encode([
+                'title' => '[Up] '.$this->flapCopy(),
+                'body' => "URL: {$this->monitor->url}",
+                'data' => ['url' => config('app.url')."/monitors/{$this->monitor->id}"],
+            ]);
+        } else {
+            $statusText = $this->event === 'down' ? 'Down' : 'Up';
 
-        $payload = json_encode([
-            'title' => "[Up] {$this->monitor->name} is {$statusText}",
-            'body' => "URL: {$this->monitor->url} - Cause: ".ucfirst(str_replace('_', ' ', $this->incident->cause->value)),
-            'data' => ['url' => config('app.url')."/monitors/{$this->monitor->id}"],
-        ]);
+            $payload = json_encode([
+                'title' => "[Up] {$this->monitor->name} is {$statusText}",
+                'body' => "URL: {$this->monitor->url} - Cause: ".ucfirst(str_replace('_', ' ', $this->incident->cause->value)),
+                'data' => ['url' => config('app.url')."/monitors/{$this->monitor->id}"],
+            ]);
+        }
 
         $userIds = $this->channel->team->users()->pluck('id');
         $subscriptions = PushSubscription::whereIn('user_id', $userIds)->get();

@@ -9,6 +9,20 @@ class SendNtfyNotification extends BaseNotificationJob
     protected function send(): void
     {
         $settings = $this->channel->settings ?? [];
+
+        if ($this->isFlapEvent()) {
+            NtfyPublisher::publish(
+                $settings,
+                '[Up] '.$this->flapCopy(),
+                "URL: {$this->monitor->url}",
+                NtfyPublisher::PRIORITY_DEFAULT,
+                [$this->event === 'flapping' ? 'warning' : 'white_check_mark'],
+                config('app.url')."/monitors/{$this->monitor->id}",
+            );
+
+            return;
+        }
+
         $isDown = $this->event === 'down';
 
         NtfyPublisher::publish(

@@ -14,7 +14,8 @@ class LinkMonitorsToSitesCommand extends Command
 {
     protected $signature = 'sites:link-monitors
                             {--dry-run : Show what would be linked without persisting}
-                            {--relink : Also re-evaluate monitors that already have a site_id}';
+                            {--relink : Also re-evaluate monitors that already have a site_id}
+                            {--team= : Only process this team id (default: every team)}';
 
     protected $description = 'Link existing monitors to their Site by matching the monitor host against each site\'s resolved domains.';
 
@@ -36,7 +37,10 @@ class LinkMonitorsToSitesCommand extends Command
         // iterate per-team: for each team we only match monitors against sites
         // that belong to the same team.
         // ----------------------------------------------------------------
-        $teams = Team::all();
+        $teamId = $this->option('team');
+        $teams = $teamId !== null && $teamId !== ''
+            ? Team::whereKey((int) $teamId)->get()
+            : Team::all();
 
         if ($teams->isEmpty()) {
             $this->warn('No teams found — nothing to process.');
@@ -62,7 +66,7 @@ class LinkMonitorsToSitesCommand extends Command
             // Pre-compute the set of normalised hosts for every site so we
             // do a single pass — O(sites) build, O(1) lookup per monitor.
             //
-            // Structure: [ site_id => ['fr.examplestore.com', 'us.examplestore.com', ...] ]
+            // Structure: [ site_id => ['fr.shopexample.com', 'us.shopexample.com', ...] ]
             $siteHostSets = [];
             foreach ($sites as $site) {
                 $siteHostSets[$site->id] = $this->siteHosts($site);
@@ -169,13 +173,13 @@ class LinkMonitorsToSitesCommand extends Command
      *
      * Two cases are handled:
      *
-     * 1. Simple domain — e.g. `domains = ['webcompare.fr']`
-     *    → hosts: { 'webcompare.fr' }
+     * 1. Simple domain — e.g. `domains = ['wexample.fr']`
+     *    → hosts: { 'wexample.fr' }
      *
-     * 2. Locale template — e.g. `domains = ['{locale}.examplestore.com']`
+     * 2. Locale template — e.g. `domains = ['{locale}.shopexample.com']`
      *    with `locales = ['fr', 'us', 'uk', 'de', ...]`
      *    → each locale is substituted to produce one host per locale:
-     *      { 'fr.examplestore.com', 'us.examplestore.com', 'uk.examplestore.com', 'de.examplestore.com', ... }
+     *      { 'fr.shopexample.com', 'us.shopexample.com', 'uk.shopexample.com', 'de.shopexample.com', ... }
      *
      * Additionally, `primary_domain` is always included as a candidate (it may
      * already be covered by the expansion above, but a Set deduplicates).

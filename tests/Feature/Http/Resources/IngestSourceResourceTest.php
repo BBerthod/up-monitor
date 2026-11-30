@@ -17,7 +17,7 @@ class IngestSourceResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $secretToken = 'super-secret-ingest-token-1234567890abcdefghijklmnopqrstuvwxyz';
         IngestSource::create([
@@ -40,7 +40,7 @@ class IngestSourceResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $secretToken = 'another-secret-token-abcdefghijklmnopqrstuvwxyz1234567890';
         $source = IngestSource::create([
@@ -62,7 +62,7 @@ class IngestSourceResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson('/api/ingest-sources', [
             'name' => 'Production Webhook',
@@ -84,7 +84,7 @@ class IngestSourceResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $source = IngestSource::create([
             'team_id' => $team->id,
@@ -110,7 +110,7 @@ class IngestSourceResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $source = IngestSource::create([
             'team_id' => $team->id,

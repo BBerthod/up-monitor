@@ -1,15 +1,16 @@
 <script setup lang="ts">
+import { usePageTitle } from '@/Composables/usePageMeta'
 import { Head, Link, useForm, router } from '@inertiajs/vue3'
 import { ref, computed } from 'vue'
 import BackLink from '@/Components/BackLink.vue'
 import GlassCard from '@/Components/GlassCard.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import WarmingHitRatioChart from '@/Components/WarmingHitRatioChart.vue'
-import Tag from 'primevue/tag'
-import DataTable from 'primevue/datatable'
-import Column from 'primevue/column'
-import Button from 'primevue/button'
+import { Bouton, type ColonneTableau, Etiquette, Icone, Tableau } from '../../../theme/src/vue'
 import { useRealtimeUpdates } from '@/Composables/useRealtimeUpdates'
+import { formatDateTime, timeAgo } from '@/lib/format'
+import { emptyTableLabel } from '@/lib/radiank-labels'
+import { TONE_TEXT, hitRatioState, warmRunState, etiquetteTon } from '@/lib/state'
 
 interface Stats24h {
     runs_completed: number
@@ -24,6 +25,8 @@ interface LastSuccessfulRun {
     started_at: string
     urls_total: number
     hit_ratio: number
+    urls_bypass: number
+    cdn_not_caching: boolean
 }
 
 interface RecentRun {
@@ -89,37 +92,24 @@ const frequencyLabel = (mins: number): string => {
     return 'Every 24 hours'
 }
 
-const formatDate = (d: string) =>
-    new Date(d).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-
 const formatDuration = (seconds: number | null): string => {
     if (seconds === null) return '-'
     if (seconds < 60) return `${seconds}s`
     return `${Math.floor(seconds / 60)}m ${seconds % 60}s`
 }
 
-const runStatusSeverity = (status: string): 'success' | 'warn' | 'danger' | 'secondary' => {
-    if (status === 'completed') return 'success'
-    if (status === 'running') return 'warn'
-    if (status === 'failed') return 'danger'
-    return 'secondary'
-}
+// Hit ratio arrives here as a percentage; the thresholds live in lib/state.ts.
+const hitRatioText = (pct: number): string => TONE_TEXT[hitRatioState(pct / 100).tone]
 
-const hitRatioClass = (ratio: number): string => {
-    if (ratio >= 80) return 'text-emerald-400'
-    if (ratio >= 50) return 'text-yellow-400'
-    return 'text-red-400'
-}
-
-const relativeTime = (iso: string): string => {
-    const diff = Date.now() - new Date(iso).getTime()
-    const mins = Math.floor(diff / 60000)
-    if (mins < 1) return 'just now'
-    if (mins < 60) return `${mins}m ago`
-    const hours = Math.floor(mins / 60)
-    if (hours < 24) return `${hours}h ago`
-    return `${Math.floor(hours / 24)}d ago`
-}
+const colonnesRuns: ColonneTableau[] = [
+    { cle: 'started_at', libelle: 'Started', largeur: '140px' },
+    { cle: 'duration_seconds', libelle: 'Duration', largeur: '90px' },
+    { cle: 'urls_total', libelle: 'Total', largeur: '70px' },
+    { cle: 'hit_ratio', libelle: 'Hit %', largeur: '80px' },
+    { cle: 'urls_miss', libelle: 'Miss', largeur: '70px' },
+    { cle: 'urls_error', libelle: 'Errors', largeur: '70px' },
+    { cle: 'status', libelle: 'Status', largeur: '100px' },
+]
 
 const filteredRuns = computed(() => {
     const withUrls = props.recentRuns.filter(r => r.urls_total > 0)
@@ -128,6 +118,8 @@ const filteredRuns = computed(() => {
         .sort((a, b) => new Date(b.started_at).getTime() - new Date(a.started_at).getTime())
         .slice(0, 10)
 })
+
+usePageTitle(() => props.warmSite.name)
 </script>
 
 <template>
@@ -140,57 +132,39 @@ const filteredRuns = computed(() => {
         <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
             <div>
                 <div class="flex items-center gap-3 flex-wrap">
-                    <h1 class="text-2xl font-bold text-white tracking-tight">{{ warmSite.name }}</h1>
-                    <Tag
-                        :value="warmSite.mode_label"
-                        :severity="warmSite.mode === 'sitemap' ? 'info' : 'secondary'"
-                    />
-                    <span
-                        v-if="!warmSite.is_active"
-                        class="px-2 py-0.5 rounded text-xs font-bold uppercase bg-zinc-800 text-zinc-400"
-                    >
-                        Paused
-                    </span>
+                    <Etiquette :ton="warmSite.mode === 'sitemap' ? 'info' : 'neutre'">{{ warmSite.mode_label }}</Etiquette>
+                    <Etiquette v-if="!warmSite.is_active" ton="attenue">Paused</Etiquette>
                 </div>
-                <div class="flex items-center gap-4 mt-2 text-sm text-zinc-500">
+                <div class="flex items-center gap-4 mt-2 text-sm text-[var(--doux)]">
                     <span class="font-mono">{{ warmSite.domain }}</span>
                     <span>·</span>
                     <span>{{ frequencyLabel(warmSite.frequency_minutes) }}</span>
                     <span v-if="warmSite.last_warmed_at">
-                        · Last run {{ formatDate(warmSite.last_warmed_at) }}
+                        · Last run {{ formatDateTime(warmSite.last_warmed_at) }}
                     </span>
                 </div>
             </div>
 
             <!-- Action buttons -->
             <div class="flex items-center gap-3 shrink-0">
-                <button
-                    @click="warmNow"
-                    class="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors"
-                >
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg>
+                <Bouton variante="primaire" @click="warmNow">
+                    <template #icone-avant>
+                        <Icone nom="flamme" taille="sm" />
+                    </template>
                     Warm Now
-                </button>
-                <Link
-                    :href="route('warming.edit', warmSite.id)"
-                    class="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-white/5 text-zinc-300 border border-white/10 hover:bg-white/10 transition-colors"
-                >
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                    </svg>
+                </Bouton>
+                <Bouton :href="route('warming.edit', warmSite.id)">
+                    <template #icone-avant>
+                        <Icone nom="modifier" taille="sm" />
+                    </template>
                     Edit
-                </Link>
-                <button
-                    @click="showDeleteDialog = true"
-                    class="flex items-center gap-2 px-4 py-2 text-sm font-medium rounded-lg bg-red-500/10 text-red-400 border border-red-500/20 hover:bg-red-500/20 transition-colors"
-                >
-                    <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                        <polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>
-                    </svg>
+                </Bouton>
+                <Bouton variante="danger" @click="showDeleteDialog = true">
+                    <template #icone-avant>
+                        <Icone nom="supprimer" taille="sm" />
+                    </template>
                     Delete
-                </button>
+                </Bouton>
             </div>
         </div>
 
@@ -200,7 +174,7 @@ const filteredRuns = computed(() => {
                 <div class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></div>
                 <div>
                     <span class="text-sm text-zinc-400">Linked Monitor:</span>
-                    <Link :href="route('monitors.show', warmSite.monitor.id)" class="text-emerald-400 hover:underline ml-2 text-sm font-medium">
+                    <Link :href="route('monitors.show', warmSite.monitor.id)" class="text-accent hover:underline ml-2 text-sm font-medium">
                         {{ warmSite.monitor.name }}
                     </Link>
                     <span class="text-zinc-600 text-xs ml-2 font-mono">{{ warmSite.monitor.url }}</span>
@@ -209,41 +183,46 @@ const filteredRuns = computed(() => {
         </div>
 
         <!-- Last successful warm badge -->
-        <div v-if="lastSuccessfulRun" class="glass p-3 flex items-center gap-3 text-sm">
-            <span class="text-zinc-400">Last successful warm:</span>
-            <span class="text-white font-medium">{{ relativeTime(lastSuccessfulRun.started_at) }}</span>
-            <span class="text-zinc-500">·</span>
-            <span class="text-zinc-400">{{ lastSuccessfulRun.urls_total }} URLs</span>
-            <span class="text-zinc-500">·</span>
-            <span class="text-emerald-400">{{ Math.round(lastSuccessfulRun.hit_ratio * 100) }}% hit</span>
+        <!-- A segment never breaks: the line wraps between segments (the dots are dropped below 640px). -->
+        <div v-if="lastSuccessfulRun" class="glass p-3 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+            <span class="text-zinc-400 whitespace-nowrap">Last successful warm:</span>
+            <span class="text-white font-medium whitespace-nowrap">{{ timeAgo(lastSuccessfulRun.started_at) }}</span>
+            <span class="text-[var(--doux)] max-sm:hidden" aria-hidden="true">·</span>
+            <span class="text-zinc-400 whitespace-nowrap">{{ lastSuccessfulRun.urls_total }} URLs</span>
+            <span class="text-[var(--doux)] max-sm:hidden" aria-hidden="true">·</span>
+            <span class="text-[var(--succes)] whitespace-nowrap">{{ Math.round(lastSuccessfulRun.hit_ratio * 100) }}% hit</span>
+        </div>
+
+        <div v-if="lastSuccessfulRun?.cdn_not_caching" class="glass p-3 text-sm text-amber-400">
+            The CDN is not caching these pages: warming has no effect.
         </div>
 
         <!-- Stats cards (24h aggregated) -->
         <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <GlassCard>
-                <div class="text-2xl font-bold" :class="stats24h.hit_ratio !== null ? hitRatioClass(stats24h.hit_ratio) : 'text-zinc-600'">
+                <div class="text-2xl font-bold" :class="stats24h.hit_ratio !== null ? hitRatioText(stats24h.hit_ratio) : 'text-zinc-600'">
                     {{ stats24h.hit_ratio !== null ? `${stats24h.hit_ratio}%` : '—' }}
                 </div>
-                <div class="text-xs text-zinc-500 uppercase tracking-wider mt-1">Hit Ratio</div>
+                <div class="text-xs text-[var(--doux)] uppercase tracking-wider mt-1">Hit Ratio</div>
                 <div class="text-xs text-zinc-600 mt-0.5">24h avg</div>
             </GlassCard>
             <GlassCard>
                 <div class="text-2xl font-bold text-white">{{ stats24h.total_urls || '—' }}</div>
-                <div class="text-xs text-zinc-500 uppercase tracking-wider mt-1">URLs Warmed</div>
+                <div class="text-xs text-[var(--doux)] uppercase tracking-wider mt-1">URLs Warmed</div>
                 <div class="text-xs text-zinc-600 mt-0.5">24h total</div>
             </GlassCard>
             <GlassCard>
                 <div class="text-2xl font-bold text-white">
                     {{ stats24h.avg_response_ms ? `${stats24h.avg_response_ms}ms` : '—' }}
                 </div>
-                <div class="text-xs text-zinc-500 uppercase tracking-wider mt-1">Avg Response</div>
+                <div class="text-xs text-[var(--doux)] uppercase tracking-wider mt-1">Avg Response</div>
                 <div class="text-xs text-zinc-600 mt-0.5">24h avg</div>
             </GlassCard>
             <GlassCard>
                 <div class="text-2xl font-bold" :class="stats24h.runs_total > 0 ? 'text-white' : 'text-zinc-600'">
                     {{ stats24h.runs_total > 0 ? `${stats24h.runs_completed}/${stats24h.runs_total}` : '—' }}
                 </div>
-                <div class="text-xs text-zinc-500 uppercase tracking-wider mt-1">Success Rate</div>
+                <div class="text-xs text-[var(--doux)] uppercase tracking-wider mt-1">Success Rate</div>
                 <div class="text-xs text-zinc-600 mt-0.5">24h runs</div>
             </GlassCard>
         </div>
@@ -259,28 +238,28 @@ const filteredRuns = computed(() => {
             <div class="space-y-3 text-sm">
                 <div class="flex gap-6 flex-wrap">
                     <div>
-                        <span class="text-zinc-500 uppercase text-xs tracking-wider">Mode</span>
+                        <span class="text-[var(--doux)] uppercase text-xs tracking-wider">Mode</span>
                         <p class="text-white mt-0.5">{{ warmSite.mode_label }}</p>
                     </div>
                     <div>
-                        <span class="text-zinc-500 uppercase text-xs tracking-wider">Max URLs</span>
+                        <span class="text-[var(--doux)] uppercase text-xs tracking-wider">Max URLs</span>
                         <p class="text-white mt-0.5">{{ warmSite.max_urls }}</p>
                     </div>
                     <div>
-                        <span class="text-zinc-500 uppercase text-xs tracking-wider">Frequency</span>
+                        <span class="text-[var(--doux)] uppercase text-xs tracking-wider">Frequency</span>
                         <p class="text-white mt-0.5">{{ frequencyLabel(warmSite.frequency_minutes) }}</p>
                     </div>
                     <div>
-                        <span class="text-zinc-500 uppercase text-xs tracking-wider">Timeout</span>
+                        <span class="text-[var(--doux)] uppercase text-xs tracking-wider">Timeout</span>
                         <p class="text-white mt-0.5">{{ warmSite.timeout_seconds }}s</p>
                     </div>
                 </div>
                 <div v-if="warmSite.sitemap_url">
-                    <span class="text-zinc-500 uppercase text-xs tracking-wider">Sitemap URL</span>
+                    <span class="text-[var(--doux)] uppercase text-xs tracking-wider">Sitemap URL</span>
                     <p class="text-white font-mono mt-0.5 text-xs break-all">{{ warmSite.sitemap_url }}</p>
                 </div>
                 <div v-if="warmSite.urls && warmSite.urls.length > 0">
-                    <span class="text-zinc-500 uppercase text-xs tracking-wider">URLs ({{ warmSite.urls.length }})</span>
+                    <span class="text-[var(--doux)] uppercase text-xs tracking-wider">URLs ({{ warmSite.urls.length }})</span>
                     <div class="mt-1 max-h-36 overflow-y-auto space-y-0.5">
                         <p v-for="url in warmSite.urls" :key="url" class="text-white font-mono text-xs">{{ url }}</p>
                     </div>
@@ -291,66 +270,47 @@ const filteredRuns = computed(() => {
         <!-- Recent Runs table -->
         <GlassCard title="Recent Runs" :padding="0">
             <template #actions>
-                <span class="text-xs text-zinc-500">Last {{ filteredRuns.length }} runs</span>
+                <span class="text-xs text-[var(--doux)]">Last {{ filteredRuns.length }} run{{ filteredRuns.length === 1 ? '' : 's' }}</span>
             </template>
             <div v-if="filteredRuns.length === 0" class="flex flex-col items-center justify-center py-12 text-center">
-                <p class="text-zinc-500 text-sm">No runs yet. Click "Warm Now" to trigger the first run.</p>
+                <p class="text-[var(--doux)] text-sm">No runs yet. Click "Warm Now" to trigger the first run.</p>
             </div>
-            <DataTable
+            <Tableau
                 v-else
-                :value="filteredRuns"
-                class="w-full"
-                :pt="{
-                    root: { class: 'bg-transparent' },
-                    thead: { class: 'border-b border-white/5' },
-                    tbody: { class: 'divide-y divide-white/5' },
-                }"
+                class="tableau-nu"
+                :colonnes="colonnesRuns"
+                :lignes="filteredRuns"
+                cle-ligne="id"
+                libelle="Recent runs"
+                :vide="emptyTableLabel"
             >
-                <Column header="Started" style="min-width: 140px">
-                    <template #body="{ data }">
-                        <Link
-                            :href="route('warming.run-detail', { warming: warmSite.id, warmRun: data.id })"
-                            class="text-emerald-400 hover:underline text-sm"
-                        >
-                            {{ formatDate(data.started_at) }}
-                        </Link>
-                    </template>
-                </Column>
-                <Column header="Duration" style="min-width: 90px">
-                    <template #body="{ data }">
-                        <span class="text-sm text-zinc-400 font-mono">{{ formatDuration(data.duration_seconds) }}</span>
-                    </template>
-                </Column>
-                <Column header="Total" style="min-width: 70px">
-                    <template #body="{ data }">
-                        <span class="text-sm text-zinc-300">{{ data.urls_total }}</span>
-                    </template>
-                </Column>
-                <Column header="Hit %" style="min-width: 80px">
-                    <template #body="{ data }">
-                        <span class="text-sm font-medium" :class="hitRatioClass(data.hit_ratio)">{{ data.hit_ratio }}%</span>
-                    </template>
-                </Column>
-                <Column header="Miss" style="min-width: 70px">
-                    <template #body="{ data }">
-                        <span class="text-sm text-zinc-400">{{ data.urls_miss }}</span>
-                    </template>
-                </Column>
-                <Column header="Errors" style="min-width: 70px">
-                    <template #body="{ data }">
-                        <span class="text-sm" :class="data.urls_error > 0 ? 'text-red-400' : 'text-zinc-600'">{{ data.urls_error }}</span>
-                    </template>
-                </Column>
-                <Column header="Status" style="min-width: 100px">
-                    <template #body="{ data }">
-                        <Tag
-                            :value="data.status"
-                            :severity="runStatusSeverity(data.status)"
-                            class="text-xs capitalize"
-                        />
-                    </template>
-                </Column>
-            </DataTable>
+                <template #cellule-started_at="{ ligne: run }">
+                    <Link
+                        :href="route('warming.run-detail', { warming: warmSite.id, warmRun: run.id })"
+                        class="text-accent hover:underline text-sm"
+                    >
+                        {{ formatDateTime(run.started_at) }}
+                    </Link>
+                </template>
+                <template #cellule-duration_seconds="{ ligne: run }">
+                    <span class="text-sm text-zinc-400 font-mono">{{ formatDuration(run.duration_seconds) }}</span>
+                </template>
+                <template #cellule-urls_total="{ ligne: run }">
+                    <span class="text-sm text-zinc-300">{{ run.urls_total }}</span>
+                </template>
+                <template #cellule-hit_ratio="{ ligne: run }">
+                    <span class="text-sm font-medium" :class="hitRatioText(run.hit_ratio)">{{ run.hit_ratio }}%</span>
+                </template>
+                <template #cellule-urls_miss="{ ligne: run }">
+                    <span class="text-sm text-zinc-400">{{ run.urls_miss }}</span>
+                </template>
+                <template #cellule-urls_error="{ ligne: run }">
+                    <span class="text-sm" :class="run.urls_error > 0 ? 'text-[var(--danger)]' : 'text-zinc-600'">{{ run.urls_error }}</span>
+                </template>
+                <template #cellule-status="{ ligne: run }">
+                    <Etiquette :ton="etiquetteTon(warmRunState(run.status).tone)" point>{{ warmRunState(run.status).label }}</Etiquette>
+                </template>
+            </Tableau>
         </GlassCard>
     </div>
 

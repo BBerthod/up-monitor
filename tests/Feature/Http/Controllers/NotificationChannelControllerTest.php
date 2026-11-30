@@ -6,7 +6,11 @@ use App\Enums\ChannelType;
 use App\Models\NotificationChannel;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\NotificationService;
+use App\Support\SecretRedactor;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Tests\TestCase;
 
 class NotificationChannelControllerTest extends TestCase
@@ -85,5 +89,36 @@ class NotificationChannelControllerTest extends TestCase
         NotificationChannel::factory()->ntfy(oncall: true)->for($user->team)->create();
 
         $this->actingAs($user)->get(route('channels.index'))->assertStatus(200);
+    }
+
+    public function test_failed_channel_test_does_not_echo_the_exception_message(): void
+    {
+        $team = \App\Models\Team::factory()->create();
+        $user = \App\Models\User::factory()->create(['team_id' => $team->id]);
+        $channel = NotificationChannel::factory()->webhook()->create([
+            'team_id' => $team->id,
+            'settings' => ['url' => 'https://hooks.example.com/x'],
+        ]);
+        \Illuminate\Support\Facades\Http::fake(['*' => \Illuminate\Support\Facades\Http::response('LEAKED-RESPONSE-BODY', 500)]);
+
+        $response = $this->actingAs($user)->post("/channels/{$channel->id}/test");
+
+        $response->assertSessionHas('error');
+        $this->assertStringNotContainsString('LEAKED-RESPONSE-BODY', session('error'));
+    }
+
+    public function test_failed_channel_test_redacts_secrets_from_the_log(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $channel = NotificationChannel::factory()->webhook()->create(['team_id' => $user->team_id]);
+        $this->mock(NotificationService::class)->shouldReceive('sendTestNotification')
+            ->andThrow(new RuntimeException('POST https://hook:example-webhook-secret@hooks.example.com/x failed'));
+        Log::spy();
+
+        $this->actingAs($user)->post("/channels/{$channel->id}/test")->assertSessionHas('error');
+
+        Log::shouldHaveReceived('warning')->once()->withArgs(fn (string $message, array $context): bool => $message === 'Channel test notification failed'
+            && ! str_contains($context['error'], 'example-webhook-secret')
+            && str_contains($context['error'], 'hook:'.SecretRedactor::MASK.'@hooks.example.com'));
     }
 }

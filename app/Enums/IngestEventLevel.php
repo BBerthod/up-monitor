@@ -31,12 +31,4 @@ enum IngestEventLevel: string
             self::CRITICAL, self::EMERGENCY => 'dark-red',
         };
     }
-
-    public function notificationCooldownMinutes(): int
-    {
-        return match ($this) {
-            self::CRITICAL, self::EMERGENCY => 5,
-            default => 15,
-        };
-    }
 }

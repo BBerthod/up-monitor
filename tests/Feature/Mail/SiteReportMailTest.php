@@ -4,12 +4,15 @@ namespace Tests\Feature\Mail;
 
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Enums\KpiSource;
 use App\Enums\ReportFrequency;
 use App\Mail\SiteReportMail;
 use App\Models\Insight;
+use App\Models\KpiSnapshot;
 use App\Models\Monitor;
 use App\Models\MonitorCheck;
 use App\Models\MonitorLighthouseScore;
+use App\Models\SeoDaily;
 use App\Models\Site;
 use App\Models\Team;
 use App\Services\SiteReportPdf;
@@ -62,6 +65,19 @@ class SiteReportMailTest extends TestCase
         // gauges — the gauges section carries the explanation now.
         $mailable->assertSeeInHtml('En bref :');
         $mailable->assertSeeInHtml('Où se situe votre site');
+    }
+
+    public function test_main_table_is_fluid_up_to_600px_so_it_does_not_overflow_phones(): void
+    {
+        $team = Team::factory()->create();
+        $site = Site::factory()->for($team)->create();
+
+        $report = app(SiteReportService::class)->generate($site, ReportFrequency::WEEKLY);
+
+        $html = (new SiteReportMail($report))->render();
+
+        $this->assertStringContainsString('width:100%; max-width:600px;', $html);
+        $this->assertDoesNotMatchRegularExpression('/(?<!max-)width:600px/', $html);
     }
 
     public function test_subject_mentions_frequency_and_period(): void
@@ -231,5 +247,44 @@ class SiteReportMailTest extends TestCase
         $this->assertStringContainsString($frenchSentence, $pdfHtml);
         $this->assertStringNotContainsString($englishTitle, $mailHtml);
         $this->assertStringNotContainsString($englishTitle, $pdfHtml);
+    }
+
+    public function test_mail_and_pdf_show_the_google_plus_bing_clicks_with_their_change(): void
+    {
+        $site = Site::factory()->for(Team::factory()->create())->create(['primary_domain' => 'example.com', 'domains' => ['example.com']]);
+        KpiSnapshot::factory()->create([
+            'site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::GSC->value,
+            'metric' => 'clicks_28d', 'value' => 100, 'captured_at' => '2026-09-16 00:00:00',
+        ]);
+        for ($day = Carbon::parse('2026-07-01'); $day->lte(Carbon::parse('2026-09-20')); $day->addDay()) {
+            SeoDaily::factory()->create(['site_id' => $site->id, 'engine' => 'google', 'day' => $day->toDateString(), 'clicks' => 10]);
+            SeoDaily::factory()->bing()->create(['site_id' => $site->id, 'day' => $day->toDateString(), 'clicks' => 2]);
+        }
+
+        $report = app(SiteReportService::class)->generate($site, ReportFrequency::WEEKLY);
+
+        $html = View::make('reports.site-report-pdf', ['report' => $report])->render();
+        $this->assertStringContainsString('Clics (Google + Bing)', $html);
+        $this->assertStringContainsString('Google 280', $html);
+        $this->assertStringContainsString('Bing 56', $html);
+
+        $mailable = new SiteReportMail($report);
+        $mailable->assertSeeInHtml('Clics (Google + Bing)');
+        $mailable->assertSeeInHtml('Bing 56');
+    }
+
+    public function test_clicks_label_falls_back_to_google_only_without_seo_daily(): void
+    {
+        $site = Site::factory()->for(Team::factory()->create())->create(['primary_domain' => 'example.com', 'domains' => ['example.com']]);
+        KpiSnapshot::factory()->create([
+            'site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::GSC->value,
+            'metric' => 'clicks_28d', 'value' => 100, 'captured_at' => '2026-09-16 00:00:00',
+        ]);
+
+        $report = app(SiteReportService::class)->generate($site, ReportFrequency::WEEKLY);
+
+        $html = View::make('reports.site-report-pdf', ['report' => $report])->render();
+        $this->assertStringNotContainsString('Google + Bing', $html);
+        $this->assertStringContainsString('Clics', $html);
     }
 }

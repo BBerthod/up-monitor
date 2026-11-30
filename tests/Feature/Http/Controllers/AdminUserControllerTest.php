@@ -12,9 +12,9 @@ class AdminUserControllerTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function createUser(UserRole $role = UserRole::MEMBER): User
+    private function createUser(UserRole $role = UserRole::MEMBER, ?Team $team = null): User
     {
-        $team = Team::factory()->create();
+        $team ??= Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
         $user->role = $role;
         $user->save();
@@ -113,7 +113,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_can_update_member(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $member = $this->createUser(UserRole::MEMBER);
+        $member = $this->createUser(UserRole::MEMBER, $admin->team);
 
         $response = $this->actingAs($admin)->put(route('admin.users.update', $member), [
             'name' => 'Updated Name',
@@ -133,7 +133,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_cannot_update_another_admin(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $otherAdmin = $this->createUser(UserRole::ADMIN);
+        $otherAdmin = $this->createUser(UserRole::ADMIN, $admin->team);
 
         $response = $this->actingAs($admin)->put(route('admin.users.update', $otherAdmin), [
             'name' => 'Hacked Name',
@@ -146,7 +146,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_cannot_update_super_admin(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $superAdmin = $this->createUser(UserRole::SUPER_ADMIN);
+        $superAdmin = $this->createUser(UserRole::SUPER_ADMIN, $admin->team);
 
         $response = $this->actingAs($admin)->put(route('admin.users.update', $superAdmin), [
             'name' => 'Hacked Name',
@@ -176,7 +176,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_can_delete_member(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $member = $this->createUser(UserRole::MEMBER);
+        $member = $this->createUser(UserRole::MEMBER, $admin->team);
 
         $response = $this->actingAs($admin)->delete(route('admin.users.destroy', $member));
 
@@ -189,7 +189,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_cannot_delete_another_admin(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $otherAdmin = $this->createUser(UserRole::ADMIN);
+        $otherAdmin = $this->createUser(UserRole::ADMIN, $admin->team);
 
         $response = $this->actingAs($admin)->delete(route('admin.users.destroy', $otherAdmin));
 
@@ -202,7 +202,7 @@ class AdminUserControllerTest extends TestCase
     public function test_admin_cannot_delete_super_admin(): void
     {
         $admin = $this->createUser(UserRole::ADMIN);
-        $superAdmin = $this->createUser(UserRole::SUPER_ADMIN);
+        $superAdmin = $this->createUser(UserRole::SUPER_ADMIN, $admin->team);
 
         $response = $this->actingAs($admin)->delete(route('admin.users.destroy', $superAdmin));
 
@@ -274,5 +274,84 @@ class AdminUserControllerTest extends TestCase
 
         $user = User::where('email', 'default@example.com')->first();
         $this->assertEquals(UserRole::MEMBER, $user->role);
+    }
+
+    public function test_admin_only_lists_their_own_team(): void
+    {
+        $admin = $this->createUser(UserRole::ADMIN);
+        $colleague = $this->createUser(UserRole::MEMBER, $admin->team);
+        $stranger = $this->createUser(UserRole::MEMBER);
+
+        $response = $this->actingAs($admin)->get(route('admin.users.index'));
+
+        $emails = collect($response->viewData('page')['props']['users']['data'])->pluck('email');
+        $this->assertTrue($emails->contains($colleague->email));
+        $this->assertFalse($emails->contains($stranger->email));
+    }
+
+    public function test_super_admin_lists_every_team(): void
+    {
+        $superAdmin = $this->createUser(UserRole::SUPER_ADMIN);
+        $other = $this->createUser(UserRole::MEMBER);
+
+        $response = $this->actingAs($superAdmin)->get(route('admin.users.index'));
+
+        $emails = collect($response->viewData('page')['props']['users']['data'])->pluck('email');
+        $this->assertTrue($emails->contains($other->email));
+    }
+
+    public function test_admin_cannot_edit_update_or_delete_a_user_of_another_team(): void
+    {
+        $admin = $this->createUser(UserRole::ADMIN);
+        $stranger = $this->createUser(UserRole::MEMBER);
+
+        $this->actingAs($admin)->get(route('admin.users.edit', $stranger))->assertNotFound();
+        $this->actingAs($admin)->put(route('admin.users.update', $stranger), [
+            'name' => 'Takeover',
+            'email' => 'takeover@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+        ])->assertForbidden();
+        $this->actingAs($admin)->delete(route('admin.users.destroy', $stranger))->assertNotFound();
+
+        $this->assertDatabaseHas('users', ['id' => $stranger->id, 'name' => $stranger->name, 'email' => $stranger->email]);
+        $this->assertSame($stranger->password, $stranger->fresh()->password);
+    }
+
+    public function test_admin_creates_users_inside_their_own_team(): void
+    {
+        $admin = $this->createUser(UserRole::ADMIN);
+
+        $this->actingAs($admin)->post(route('admin.users.store'), [
+            'name' => 'Colleague',
+            'email' => 'colleague@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'member',
+        ])->assertRedirect(route('admin.users.index'));
+
+        $this->assertSame($admin->team_id, User::where('email', 'colleague@example.com')->first()->team_id);
+    }
+
+    public function test_show_route_is_not_exposed(): void
+    {
+        $admin = $this->createUser(UserRole::ADMIN);
+
+        $this->actingAs($admin)->get('/admin/users/'.$admin->id)->assertStatus(405);
+    }
+
+    public function test_admin_without_a_team_gets_403_instead_of_a_500_on_create(): void
+    {
+        $admin = User::factory()->admin()->create(['team_id' => null]);
+
+        $this->actingAs($admin)->post(route('admin.users.store'), [
+            'name' => 'Orphan Maker',
+            'email' => 'orphan@example.com',
+            'password' => 'password123',
+            'password_confirmation' => 'password123',
+            'role' => 'member',
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('users', ['email' => 'orphan@example.com']);
     }
 }

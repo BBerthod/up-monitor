@@ -14,8 +14,10 @@ use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Sleep;
 use Throwable;
 
 class RunWarmSite implements ShouldBeUnique, ShouldQueue
@@ -27,6 +29,13 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
     public int $timeout = 600; // 10 min — covers sitemap index fetch + URL warming
 
     public array $backoff = [300, 3600];
+
+    /**
+     * Seconds kept in reserve before $timeout: the loop stops this early so the run is
+     * finalised with what was measured instead of being killed mid-flight (a 429 sleep
+     * plus a slow URL must still fit in the margin).
+     */
+    private const TIME_BUDGET_MARGIN_SECONDS = 30;
 
     public int $uniqueFor = 660; // Prevent duplicate jobs for same site (slightly > timeout)
 
@@ -51,6 +60,15 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         return now()->addSeconds($seconds);
     }
 
+    /**
+     * Wall clock in float seconds, read through Carbon so a frozen test clock (and
+     * Sleep::fake(syncWithCarbon: true)) drives the time budget.
+     */
+    private function clock(): float
+    {
+        return Carbon::now()->getPreciseTimestamp(6) / 1_000_000;
+    }
+
     public function handle(WarmingService $warmingService): void
     {
         $lock = Cache::lock("warming:{$this->warmSite->id}", 660); // Match timeout + buffer
@@ -60,6 +78,7 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         }
 
         $warmRun = null;
+        $startedAt = $this->clock();
 
         try {
             $warmRun = WarmRun::create([
@@ -96,15 +115,34 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
             $errorMessage = null;
             $urlBatch = [];
             $urlCount = count($urls);
+            $budgetNote = null;
+            $warmedOk = [];
+            $deadline = $startedAt + max(1, $this->timeout - self::TIME_BUDGET_MARGIN_SECONDS);
 
             foreach ($urls as $index => $url) {
+                // usleep(1s) per URL + sleep(5) on 429 push big sitemaps (300-500 URLs)
+                // past $timeout: stop cleanly before it and keep the partial results.
+                if ($this->clock() >= $deadline) {
+                    $budgetNote = "Stopped at time budget: warmed {$index} of {$urlCount} URLs.";
+                    Log::warning('RunWarmSite: time budget reached, finalising partial run', [
+                        'warm_site_id' => $this->warmSite->id,
+                        'warmed' => $index,
+                        'total' => $urlCount,
+                    ]);
+                    break;
+                }
+
                 if ($index > 0) {
-                    usleep(1_000_000);
+                    Sleep::usleep(1_000_000);
                 }
 
                 $result = $warmingService->warmUrl($url, $customHeaders, $timeoutSeconds);
 
                 $totalResponseMs += $result->responseTimeMs;
+
+                if (! $result->isError()) {
+                    $warmedOk[] = $url;
+                }
 
                 if ($result->isError()) {
                     $errors++;
@@ -129,7 +167,7 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
                 ];
 
                 if ($result->statusCode === 429) {
-                    sleep(5);
+                    Sleep::sleep(5);
                 }
 
                 if ($consecutiveErrors >= 3) {
@@ -155,6 +193,12 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
                 WarmRunUrl::insert($urlBatch);
             }
 
+            // A run stopped for consecutive errors means the site is failing: a cache
+            // verification would only add noise.
+            [$verifyTotal, $verifyHit] = $errorMessage === null
+                ? $this->verifyCache($warmingService, $warmedOk, $customHeaders, $timeoutSeconds, $deadline)
+                : [null, null];
+
             $total = $hits + $misses + $errors;
             $avgResponseMs = $total > 0 ? (int) round($totalResponseMs / $total) : 0;
 
@@ -164,8 +208,10 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
                 'urls_miss' => $misses,
                 'urls_error' => $errors,
                 'avg_response_ms' => $avgResponseMs,
+                'verify_total' => $verifyTotal,
+                'verify_hit' => $verifyHit,
                 'status' => $errorMessage ? WarmRunStatus::FAILED : WarmRunStatus::COMPLETED,
-                'error_message' => $errorMessage,
+                'error_message' => $errorMessage ?? $budgetNote,
                 'completed_at' => now(),
             ]);
 
@@ -209,6 +255,56 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         } finally {
             $lock->release();
         }
+    }
+
+    /**
+     * Verification pass: re-request a random sample (min(10, warmed URLs)) of the URLs
+     * warmed without error in this run and classify each response with the same
+     * detectCacheStatus(). The first access of a URL is EXPIRED/MISS by construction,
+     * so only this second access says whether the CDN really serves the page from cache.
+     *
+     * Stops at $deadline (the time budget shared with the main loop): the pass is then
+     * partial, or skipped when no time is left. Responses in error are not counted.
+     *
+     * @param  list<string>  $warmedOk
+     * @param  array<string, string>  $customHeaders
+     * @return array{0: int|null, 1: int|null} [verify_total, verify_hit], nulls when nothing was verified
+     */
+    private function verifyCache(WarmingService $warmingService, array $warmedOk, array $customHeaders, int $timeoutSeconds, float $deadline): array
+    {
+        if ($warmedOk === []) {
+            return [null, null];
+        }
+
+        shuffle($warmedOk);
+        $sample = array_slice($warmedOk, 0, min(10, count($warmedOk)));
+
+        $total = 0;
+        $hit = 0;
+
+        foreach ($sample as $i => $url) {
+            if ($this->clock() >= $deadline) {
+                break;
+            }
+
+            if ($i > 0) {
+                Sleep::usleep(1_000_000);
+            }
+
+            $result = $warmingService->warmUrl($url, $customHeaders, $timeoutSeconds);
+
+            if ($result->isError()) {
+                continue;
+            }
+
+            $total++;
+
+            if ($result->isHit()) {
+                $hit++;
+            }
+        }
+
+        return $total > 0 ? [$total, $hit] : [null, null];
     }
 
     public function failed(Throwable $e): void

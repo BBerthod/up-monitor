@@ -6,8 +6,11 @@ use App\Enums\ChannelType;
 use App\Models\NotificationChannel;
 use App\Services\NotificationService;
 use App\Services\Telegram\TelegramValidator;
+use App\Support\SecretRedactor;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Arr;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -57,6 +60,10 @@ class NotificationChannelController extends Controller
             }
         }
 
+        if ($validated['type'] === 'claude') {
+            $validated['settings'] = NotificationChannel::prepareClaudeSettings($validated['settings']);
+        }
+
         NotificationChannel::create(array_merge($validated, [
             'team_id' => $request->user()->team_id,
         ]));
@@ -74,7 +81,9 @@ class NotificationChannelController extends Controller
                 'name' => $channel->name,
                 'type' => $channel->type->value,
                 'is_active' => $channel->is_active,
-                'settings' => $channel->settings,
+                'settings' => $channel->type === ChannelType::CLAUDE
+                    ? Arr::except($channel->settings ?? [], ['token'])
+                    : $channel->settings,
             ],
         ]);
     }
@@ -83,7 +92,7 @@ class NotificationChannelController extends Controller
     {
         $this->authorize('update', $channel);
 
-        $validated = $this->validateChannel($request);
+        $validated = $this->validateChannel($request, $channel);
 
         if ($validated['type'] === 'telegram') {
             $validation = $this->telegramValidator->validateChat(
@@ -94,6 +103,13 @@ class NotificationChannelController extends Controller
             if (! $validation['ok']) {
                 return back()->withInput()->withErrors(['settings.chat_id' => $validation['error']]);
             }
+        }
+
+        if ($validated['type'] === 'claude') {
+            $validated['settings'] = NotificationChannel::prepareClaudeSettings(
+                $validated['settings'],
+                $channel->type === ChannelType::CLAUDE ? $channel->settings : null,
+            );
         }
 
         $channel->update($validated);
@@ -119,7 +135,11 @@ class NotificationChannelController extends Controller
 
             return back()->with('success', "Test notification sent to {$channel->name}.");
         } catch (\Throwable $e) {
-            return back()->with('error', "Test notification failed: {$e->getMessage()}");
+            // The raw message can carry part of the target's response body: log it, do not show it.
+            // It can also carry the target URL and its credentials: redact before logging.
+            Log::warning('Channel test notification failed', ['channel_id' => $channel->id, 'error' => SecretRedactor::redact($e->getMessage())]);
+
+            return back()->with('error', 'Test notification failed. Check the channel settings and that the target is reachable.');
         }
     }
 
@@ -136,6 +156,7 @@ class NotificationChannelController extends Controller
             ChannelType::DISCORD,
             ChannelType::TELEGRAM,
             ChannelType::NTFY,
+            ChannelType::CLAUDE,
             ChannelType::PUSH => 'Configured',
         };
     }
@@ -149,8 +170,17 @@ class NotificationChannelController extends Controller
         return count(array_filter(array_map('trim', explode(',', (string) $recipients))));
     }
 
-    private function validateChannel(Request $request): array
+    /**
+     * @param  NotificationChannel|null  $existing  the channel being updated, null on creation
+     */
+    private function validateChannel(Request $request, ?NotificationChannel $existing = null): array
     {
+        $isUpdate = $existing !== null;
+        $keepsToken = $existing?->canKeepClaudeToken($request->input('settings.routine_id')) ?? false;
+        $messages = $existing?->hasReadableClaudeToken() && ! $keepsToken
+            ? ['settings.token.required' => 'A new token is required when the routine changes.']
+            : [];
+
         $rules = [
             'name' => ['required', 'string', 'max:255'],
             'type' => ['required', Rule::in(array_column(ChannelType::cases(), 'value'))],
@@ -176,9 +206,14 @@ class NotificationChannelController extends Controller
                 'settings.token' => ['nullable', 'string', 'max:255'],
                 'settings.oncall' => ['nullable', 'boolean'],
             ],
+            'claude' => [
+                'settings.routine_id' => ['required', 'string', 'regex:/^trig_[A-Za-z0-9]+$/', 'max:64'],
+                'settings.token' => [$isUpdate && $keepsToken ? 'nullable' : 'required', 'string', 'max:512'],
+                'settings.max_per_hour' => ['nullable', 'integer', 'min:1', 'max:25'],
+            ],
             default => [],
         });
 
-        return $request->validate($rules);
+        return $request->validate($rules, $messages);
     }
 }

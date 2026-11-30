@@ -12,6 +12,7 @@ use App\Models\Monitor;
 use App\Models\MonitorCheck;
 use App\Models\MonitorIncident;
 use App\Models\MonitorLighthouseScore;
+use App\Models\SeoDaily;
 use App\Models\Site;
 use App\Models\Team;
 use App\Services\SiteReportService;
@@ -198,6 +199,7 @@ class SiteReportServiceTest extends TestCase
 
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'clicks_28d',
             'value' => 100,
@@ -205,6 +207,7 @@ class SiteReportServiceTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'clicks_28d',
             'value' => 50,
@@ -212,6 +215,7 @@ class SiteReportServiceTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GA4->value,
             'metric' => 'users_28d',
             'value' => 300,
@@ -227,6 +231,74 @@ class SiteReportServiceTest extends TestCase
         $this->assertNull($report['ga4']['users_delta']);
     }
 
+    /**
+     * @param  float|null  $engagement  null = no engagement snapshot at all
+     */
+    private function ga4Report(float $usersCurrent, float $usersPrevious, ?float $engagement): array
+    {
+        $team = Team::factory()->create();
+        $site = Site::factory()->for($team)->create(['primary_domain' => 'example.com']);
+
+        $snapshots = [
+            ['users_28d', $usersCurrent, '2026-09-16 00:00:00'],
+            ['users_28d', $usersPrevious, '2026-09-09 00:00:00'],
+        ];
+        if ($engagement !== null) {
+            $snapshots[] = ['engagement_rate_28d', $engagement, '2026-09-16 00:00:00'];
+        }
+
+        foreach ($snapshots as [$metric, $value, $at]) {
+            KpiSnapshot::factory()->create([
+                'site' => 'example.com',
+                'site_id' => $site->id,
+                'source' => KpiSource::GA4->value,
+                'metric' => $metric,
+                'value' => $value,
+                'captured_at' => $at,
+            ]);
+        }
+
+        return $this->service()->generate($site, ReportFrequency::WEEKLY);
+    }
+
+    public function test_users_rise_with_bot_like_engagement_is_flagged_not_growth(): void
+    {
+        $report = $this->ga4Report(1300, 1000, 0.84);
+
+        $this->assertTrue($report['ga4']['likely_non_human']);
+        $this->assertSame(0.84, $report['ga4']['engagement_rate']);
+        $this->assertSame('neutral', $report['ga4']['users_delta']['tone']);
+        $this->assertStringContainsString('trafic non humain', $report['summary']);
+        $this->assertStringNotContainsString('Visiteurs', $report['summary']);
+    }
+
+    public function test_users_rise_with_normal_engagement_is_not_flagged(): void
+    {
+        $report = $this->ga4Report(1300, 1000, 54.2);
+
+        $this->assertFalse($report['ga4']['likely_non_human']);
+        $this->assertNull($report['ga4']['engagement_rate']);
+        $this->assertSame('good', $report['ga4']['users_delta']['tone']);
+        $this->assertStringNotContainsString('non humain', $report['summary']);
+    }
+
+    public function test_users_drop_with_bot_like_engagement_is_not_flagged(): void
+    {
+        $report = $this->ga4Report(700, 1000, 0.84);
+
+        $this->assertFalse($report['ga4']['likely_non_human']);
+        $this->assertSame('bad', $report['ga4']['users_delta']['tone']);
+    }
+
+    public function test_users_rise_without_engagement_data_is_not_flagged(): void
+    {
+        $report = $this->ga4Report(1300, 1000, null);
+
+        $this->assertFalse($report['ga4']['likely_non_human']);
+        $this->assertNull($report['ga4']['engagement_rate']);
+        $this->assertSame('good', $report['ga4']['users_delta']['tone']);
+    }
+
     public function test_gsc_uses_the_latest_rolling_28d_snapshot_not_an_average(): void
     {
         $team = Team::factory()->create();
@@ -237,6 +309,7 @@ class SiteReportServiceTest extends TestCase
         // Only the most recent one is "the current figure".
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'clicks_28d',
             'value' => 900,
@@ -244,6 +317,7 @@ class SiteReportServiceTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'clicks_28d',
             'value' => 1000,
@@ -264,6 +338,7 @@ class SiteReportServiceTest extends TestCase
         // Position improved from 20 to 10 (a lower rank number is better).
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'position_28d',
             'value' => 10,
@@ -271,6 +346,7 @@ class SiteReportServiceTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'position_28d',
             'value' => 20,
@@ -437,8 +513,8 @@ class SiteReportServiceTest extends TestCase
 
         // GSC position: 12 current vs 10 previous → worse by 2, +20% relative
         // (bad, and the largest relative move on the "bad" side).
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 12, 'captured_at' => '2026-09-16 00:00:00']);
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 10, 'captured_at' => '2026-09-09 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 12, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 10, 'captured_at' => '2026-09-09 00:00:00']);
 
         $report = $this->service()->generate($site, ReportFrequency::WEEKLY);
 
@@ -508,5 +584,35 @@ class SiteReportServiceTest extends TestCase
         $this->assertSame([], $report['incidents']);
         $this->assertSame([], $report['insights']);
         $this->assertNull($report['uptime']['uptime_pct']);
+    }
+
+    public function test_search_clicks_section_adds_google_and_bing_ending_with_the_report_period(): void
+    {
+        $site = Site::factory()->for(Team::factory()->create())->create(['primary_domain' => 'example.com', 'domains' => ['example.com']]);
+
+        // Weekly report of 2026-09-14 .. 2026-09-20: figures read up to Sunday 2026-09-20.
+        for ($day = Carbon::parse('2026-07-01'); $day->lte(Carbon::parse('2026-09-20')); $day->addDay()) {
+            SeoDaily::factory()->create(['site_id' => $site->id, 'engine' => 'google', 'day' => $day->toDateString(), 'clicks' => $day->lte(Carbon::parse('2026-08-23')) ? 5 : 10]);
+            SeoDaily::factory()->bing()->create(['site_id' => $site->id, 'day' => $day->toDateString(), 'clicks' => 1]);
+        }
+        // After the period: must not leak into the report.
+        SeoDaily::factory()->create(['site_id' => $site->id, 'engine' => 'google', 'day' => '2026-09-21', 'clicks' => 9999]);
+
+        $report = $this->service()->generate($site, ReportFrequency::WEEKLY);
+
+        $this->assertSame(308, $report['search_clicks']['total']);
+        $this->assertSame('2026-09-20', $report['search_clicks']['google']['to']);
+        $this->assertSame(168, $report['search_clicks']['previous']);
+        $this->assertSame(83.3, $report['search_clicks']['change_pct']);
+        $this->assertSame(140.0, $report['search_clicks']['delta']['diff']);
+        $this->assertSame('good', $report['search_clicks']['delta']['tone']);
+        $this->assertStringContainsString('Clics Google + Bing', $report['summary']);
+    }
+
+    public function test_search_clicks_section_is_null_without_seo_daily_rows(): void
+    {
+        $site = Site::factory()->for(Team::factory()->create())->create();
+
+        $this->assertNull($this->service()->generate($site, ReportFrequency::WEEKLY)['search_clicks']);
     }
 }

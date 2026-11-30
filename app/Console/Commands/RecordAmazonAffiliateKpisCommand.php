@@ -7,13 +7,14 @@ use App\Models\KpiSnapshot;
 use App\Models\Site;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Throwable;
 
 class RecordAmazonAffiliateKpisCommand extends Command
 {
     protected $signature = 'affiliate:kpi-record
-                            {site : Site alias or primary domain}
+                            {site : Site ID, alias or primary domain}
                             {--tracking-id= : Exact Amazon Associates tracking ID used to filter the report}
                             {--clicks= : Clicks for the selected tracking ID and period}
                             {--orders=unknown : Ordered items, or unknown when Amazon masks low-volume data}
@@ -27,10 +28,18 @@ class RecordAmazonAffiliateKpisCommand extends Command
 
     public function handle(): int
     {
-        $site = $this->resolveSite((string) $this->argument('site'));
+        $sites = $this->matchingSites((string) $this->argument('site'));
+
+        if ($sites->count() > 1) {
+            $this->error('Site name is ambiguous: sites '.$sites->pluck('id')->implode(', ').' match it. Pass the site ID instead.');
+
+            return self::FAILURE;
+        }
+
+        $site = $sites->first();
 
         if ($site === null) {
-            $this->error('Unknown site. Use its exact alias or primary domain.');
+            $this->error('Unknown site. Use its ID, exact alias or primary domain.');
 
             return self::FAILURE;
         }
@@ -43,13 +52,15 @@ class RecordAmazonAffiliateKpisCommand extends Command
             return self::FAILURE;
         }
 
-        if (empty($site->amazon_tag)) {
+        $amazonTags = $site->amazonTags();
+
+        if ($amazonTags === []) {
             $this->error("Site {$site->alias} has no configured amazon_tag; configure it before importing revenue.");
 
             return self::FAILURE;
         }
 
-        if (! hash_equals(trim((string) $site->amazon_tag), $trackingId)) {
+        if (! in_array($trackingId, $amazonTags, true)) {
             $this->error("Tracking ID {$trackingId} does not match the configured tag for {$site->alias}.");
 
             return self::FAILURE;
@@ -111,6 +122,7 @@ class RecordAmazonAffiliateKpisCommand extends Command
             foreach ($metrics as $metric => $value) {
                 KpiSnapshot::create([
                     'site' => $site->primary_domain,
+                    'site_id' => $site->id,
                     'source' => KpiSource::AMAZON->value,
                     'metric' => $metric,
                     'value' => $value,
@@ -136,11 +148,22 @@ class RecordAmazonAffiliateKpisCommand extends Command
         return self::SUCCESS;
     }
 
-    private function resolveSite(string $value): ?Site
+    /**
+     * Every site the argument names. A command runs without a team: an alias is
+     * only unique within a team and a primary domain is free text, so a name can
+     * match the sites of several teams. Only the id names exactly one.
+     *
+     * @return Collection<int, Site>
+     */
+    private function matchingSites(string $value): Collection
     {
+        if (ctype_digit($value)) {
+            return Site::withoutGlobalScopes()->whereKey((int) $value)->get();
+        }
+
         return Site::withoutGlobalScopes()
             ->where(fn ($query) => $query->where('alias', $value)->orWhere('primary_domain', $value))
-            ->first();
+            ->get();
     }
 
     private function nonNegativeNumber(string $option): ?float

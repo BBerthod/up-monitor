@@ -5,7 +5,9 @@ namespace App\Services;
 use App\Models\KeywordMetric;
 use App\Models\Monitor;
 use App\Models\PageMetric;
+use App\Models\SearchSeenPage;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * Collects per-page GSC metrics for a monitor and persists them as PageMetric rows.
@@ -42,6 +44,12 @@ class PageMetricsCollector
      */
     public function collectForMonitor(Monitor $monitor): int
     {
+        $site = $this->kpiCollector->siteNameFromUrl($monitor->url);
+
+        // Runs first and on its own: it must neither depend on, nor break, the
+        // page_metrics collection below (see persistSeenPages()).
+        $this->persistSeenPages($monitor, $site);
+
         // Reuse the existing GSC query+page rows — no additional API call.
         $rows = $this->kpiCollector->collectGscQueries($monitor);
 
@@ -51,7 +59,6 @@ class PageMetricsCollector
         }
 
         $minImpressions = (int) config('monitoring.content_decay.min_impressions', 50);
-        $site = $this->kpiCollector->siteNameFromUrl($monitor->url);
         $capturedAt = now();
 
         // Persist the raw keyword rows before collapsing them by page. These
@@ -113,6 +120,78 @@ class PageMetricsCollector
         ]);
 
         return $persisted;
+    }
+
+    /**
+     * Record every page Google returned, with no impressions floor.
+     *
+     * WHY A SEPARATE REQUEST AND TABLE
+     * ────────────────────────────────
+     * page_metrics drops pages under the content-decay floor (50 impressions)
+     * and its source request is capped at 1000 query x page rows, so it cannot
+     * tell "a few impressions" from "never seen". ZombiePageService needs
+     * exactly that distinction. The page-only request returns one row per page;
+     * each one with at least one impression is upserted into search_seen_pages
+     * (first_seen_at kept, last_seen_at refreshed).
+     *
+     * Failure is isolated: any error is logged and swallowed so the page_metrics
+     * collection that follows (which ContentDecay depends on) always runs.
+     */
+    private function persistSeenPages(Monitor $monitor, string $site): void
+    {
+        try {
+            $rows = $this->kpiCollector->collectGscPages($monitor);
+
+            $now = now();
+            $payload = [];
+
+            foreach ($rows as $row) {
+                if ($row['page'] === '' || $row['impressions'] < 1) {
+                    continue;
+                }
+
+                $page = $this->truncatePage($row['page']);
+                $hash = hash('sha256', $page);
+
+                // Keyed by hash: two URLs that collide after truncation would
+                // otherwise hit the same row twice in one upsert statement,
+                // which PostgreSQL rejects.
+                $payload[$hash] = [
+                    'site' => $site,
+                    'page' => $page,
+                    'page_hash' => $hash,
+                    'impressions' => round($row['impressions'], 2),
+                    'clicks' => round($row['clicks'], 2),
+                    'first_seen_at' => $now,
+                    'last_seen_at' => $now,
+                    'created_at' => $now,
+                    'updated_at' => $now,
+                ];
+            }
+
+            foreach (array_chunk(array_values($payload), 500) as $chunk) {
+                // first_seen_at / created_at are absent from the update list so
+                // an existing row keeps them.
+                SearchSeenPage::upsert(
+                    $chunk,
+                    ['site', 'page_hash'],
+                    ['impressions', 'clicks', 'last_seen_at', 'updated_at'],
+                );
+            }
+
+            if ($payload !== []) {
+                Log::info('PageMetricsCollector: upserted seen pages', [
+                    'monitor_id' => $monitor->id,
+                    'site' => $site,
+                    'pages' => count($payload),
+                ]);
+            }
+        } catch (Throwable $e) {
+            Log::warning('PageMetricsCollector: seen pages collection failed', [
+                'monitor_id' => $monitor->id,
+                'error' => $e->getMessage(),
+            ]);
+        }
     }
 
     /**

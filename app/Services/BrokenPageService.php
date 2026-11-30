@@ -8,9 +8,9 @@ use App\Models\Insight;
 use App\Models\Monitor;
 use App\Models\PageAuditState;
 use App\Models\PageMetric;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -166,7 +166,7 @@ class BrokenPageService
                     // Laravel Http facade follows redirects by default.
                     // We check the FINAL status — a redirect chain ending in 4xx/5xx
                     // is a broken page; one ending in 2xx is healthy.
-                    $response = Http::timeout($httpTimeout)
+                    $response = SafeHttp::client()->timeout($httpTimeout)
                         ->connectTimeout($connectTimeout)
                         ->withHeaders(['User-Agent' => self::USER_AGENT])
                         ->get($page);

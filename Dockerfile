@@ -30,7 +30,7 @@ COPY --from=php-deps /var/www/html/vendor ./vendor
 RUN npm run build
 
 # Stage 3: Production image
-FROM php:8.4-fpm-alpine AS production
+FROM php:8.4.28-fpm-alpine AS production
 
 RUN apk add --no-cache \
     nginx \
@@ -68,7 +68,8 @@ COPY docker/supervisor/app.conf /etc/supervisor/conf.d/app.conf
 COPY docker/php/php.ini /usr/local/etc/php/conf.d/custom.ini
 COPY docker/php/php-fpm.conf /usr/local/etc/php-fpm.d/zz-custom.conf
 COPY docker/entrypoint/start.sh /usr/local/bin/start.sh
-RUN chmod +x /usr/local/bin/start.sh
+COPY docker/entrypoint/wait-for-dependencies.sh /usr/local/bin/wait-for-dependencies.sh
+RUN chmod +x /usr/local/bin/start.sh /usr/local/bin/wait-for-dependencies.sh
 
 COPY . .
 COPY --from=php-deps /var/www/html/vendor ./vendor

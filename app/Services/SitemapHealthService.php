@@ -6,10 +6,10 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Site;
+use App\Support\SafeHttp;
 use App\Support\SitemapChildSelector;
 use App\Support\UrlSafetyValidator;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -384,7 +384,7 @@ class SitemapHealthService
     private function probeStatus(string $url): ?int
     {
         try {
-            $status = Http::withoutRedirecting()
+            $status = SafeHttp::client()->withoutRedirecting()
                 ->timeout(10)
                 ->connectTimeout(5)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
@@ -392,7 +392,7 @@ class SitemapHealthService
                 ->status();
 
             if ($status === 405 || $status === 501) {
-                $status = Http::withoutRedirecting()
+                $status = SafeHttp::client()->withoutRedirecting()
                     ->timeout(10)
                     ->connectTimeout(5)
                     ->withHeaders(['User-Agent' => self::USER_AGENT])
@@ -449,7 +449,7 @@ class SitemapHealthService
         }
 
         try {
-            $response = Http::timeout(30)
+            $response = SafeHttp::client()->timeout(30)
                 ->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($sitemapUrl);

@@ -64,11 +64,18 @@ return [
             'after_commit' => false,
         ],
 
+        // retry_after is applied by the WORKER's connection, not the dispatcher's. Every
+        // production worker (docker/supervisor/app.conf, docker-compose.yml `worker`)
+        // runs `queue:work redis`, including for `monitors` jobs with a 600s timeout
+        // (DispatchKpiCollection, DispatchServerMetrics) and the warming/lighthouse
+        // queues. With the old 90s a still-running job was released and re-reserved,
+        // then failed with MaxAttemptsExceeded. It must exceed the longest job timeout
+        // (600s) plus a 60s margin; tests/Unit/QueueRetryAfterTest enforces it.
         'redis' => [
             'driver' => 'redis',
             'connection' => env('REDIS_QUEUE_CONNECTION', 'queue'),
             'queue' => env('REDIS_QUEUE', 'default'),
-            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 90),
+            'retry_after' => (int) env('REDIS_QUEUE_RETRY_AFTER', 660),
             'block_for' => null,
             'after_commit' => false,
         ],

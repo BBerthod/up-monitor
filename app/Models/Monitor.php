@@ -36,6 +36,7 @@ class Monitor extends Model
         'dns_expected_value',
         'interval',
         'is_active',
+        'paused_by_site_tracking',
         'is_priority',
         'badge_secret',
         'last_checked_at',
@@ -52,6 +53,7 @@ class Monitor extends Model
         'type' => MonitorType::class,
         'method' => MonitorMethod::class,
         'is_active' => 'boolean',
+        'paused_by_site_tracking' => 'boolean',
         'is_priority' => 'boolean',
         'verify_tls' => 'boolean',
         'follow_redirects' => 'boolean',
@@ -137,10 +139,15 @@ class Monitor extends Model
             ->where(function ($q) {
                 $q->whereNull('last_checked_at');
 
+                // Truncate to the minute so a 1-min monitor checked at 12:00:10
+                // is due at 12:01:00, without a second dispatch in the same minute.
+                // The current minute comes from the app clock, like last_checked_at.
+                $currentMinute = now()->startOfMinute()->toDateTimeString();
+
                 if ($q->getConnection()->getDriverName() === 'pgsql') {
-                    $q->orWhereRaw('last_checked_at <= now() - make_interval(mins => "interval")');
+                    $q->orWhereRaw('date_trunc(\'minute\', last_checked_at) + make_interval(mins => "interval") <= ?::timestamp', [$currentMinute]);
                 } else {
-                    $q->orWhereRaw("last_checked_at <= datetime('now', '-' || \"interval\" || ' minutes')");
+                    $q->orWhereRaw("datetime(strftime('%Y-%m-%d %H:%M:00', last_checked_at), '+' || \"interval\" || ' minutes') <= ?", [$currentMinute]);
                 }
             });
     }

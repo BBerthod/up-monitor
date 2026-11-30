@@ -1,12 +1,14 @@
 #!/usr/bin/env node
 
 import { program } from 'commander'
-import { login } from '../src/commands/login.js'
-import { add } from '../src/commands/add.js'
-import { list } from '../src/commands/list.js'
-import { status } from '../src/commands/status.js'
-import { rm } from '../src/commands/rm.js'
-import { pause } from '../src/commands/pause.js'
+const login = async (...args) => (await import('../src/commands/login.js')).login(...args)
+const add = async (...args) => (await import('../src/commands/add.js')).add(...args)
+const list = async (...args) => (await import('../src/commands/list.js')).list(...args)
+const status = async (...args) => (await import('../src/commands/status.js')).status(...args)
+const rm = async (...args) => (await import('../src/commands/rm.js')).rm(...args)
+const pause = async (...args) => (await import('../src/commands/pause.js')).pause(...args)
+import { registerSeo } from '../src/commands/seo.js'
+const getClient = async () => (await import('../src/api.js')).getClient()
 
 program
     .name('up')
@@ -16,6 +18,7 @@ program
 program
     .command('login <token>')
     .description('Store API token for authentication')
+    .option('--url <baseUrl>', 'API base URL (without /api)')
     .action(login)
 
 program
@@ -50,4 +53,11 @@ program
     .description('Resume a paused monitor')
     .action((id) => pause(id, true))
 
-program.parse()
+registerSeo(program, {
+    getClient,
+    stdout: message => console.log(message),
+    stderr: message => console.error(message),
+    fail: () => { process.exitCode = 1 },
+})
+
+await program.parseAsync()

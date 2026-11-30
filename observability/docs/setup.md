@@ -152,7 +152,7 @@ After this, Grafana is at `https://obs.example.com` with TLS from Let's Encrypt 
 
 ## 9. Prometheus Remote Hosts
 
-By default the scrape config targets `${UP_RADIANK_HOST}:9100` (node_exporter) and `:8081` (cAdvisor). These must be running on each production host. See `docs/promtail-on-existing-hosts.md` for the rollout script.
+By default the scrape config targets `${UP_HOST}:9100` (node_exporter) and `:8081` (cAdvisor). These must be running on each production host. See `docs/promtail-on-existing-hosts.md` for the rollout script.
 
 ---
 

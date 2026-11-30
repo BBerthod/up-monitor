@@ -6,8 +6,8 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Site;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -163,7 +163,7 @@ class HreflangAuditService
         }
 
         try {
-            $response = Http::timeout(20)
+            $response = SafeHttp::client()->timeout(20)
                 ->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($url);
@@ -313,8 +313,8 @@ class HreflangAuditService
      * Lowercase host without a www. prefix.
      *
      * NOTE: uses str_starts_with + substr rather than ltrim — ltrim strips a
-     * character SET, so ltrim($host, 'www.') turns "webcompare.com" into
-     * "ebcompare.com". This exact trap is documented elsewhere in Up.
+     * character SET, so ltrim($host, 'www.') turns "wexample.com" into
+     * "example.com". This exact trap is documented elsewhere in Up.
      */
     private function normalisedHost(string $url): string
     {

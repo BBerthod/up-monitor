@@ -1,12 +1,12 @@
 import axios from 'axios'
 import Conf from 'conf'
 import chalk from 'chalk'
+import { connectionSettings } from './configuration.js'
 
 const config = new Conf({ projectName: 'up-cli' })
 
 export function getClient() {
-    const token = config.get('token')
-    const baseUrl = config.get('baseUrl', 'http://localhost:8000')
+    const { token, baseUrl } = connectionSettings(config)
 
     if (!token) {
         console.error(chalk.red('Not authenticated. Run: up login <token>'))

@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Team;
+use Illuminate\Database\Eloquent\Builder;
 
 /**
  * Builds a prioritised SEO action plan for a team by aggregating all
@@ -74,6 +75,28 @@ class ActionPlanService
     ];
 
     /**
+     * The insights the action plan lists: unacknowledged, of an actionable type.
+     * Single definition shared by forTeam() and the navigation badge.
+     *
+     * @return Builder<Insight>
+     */
+    public function actionableQuery(Team $team): Builder
+    {
+        return Insight::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->whereNull('acknowledged_at')
+            ->whereIn('type', self::ACTIONABLE_TYPES);
+    }
+
+    /**
+     * Number of actions the plan holds (its `total_actionable`), in one COUNT.
+     */
+    public function countActionable(Team $team): int
+    {
+        return $this->actionableQuery($team)->count();
+    }
+
+    /**
      * Build the prioritised action plan for a team.
      *
      * @return array{
@@ -96,11 +119,7 @@ class ActionPlanService
     {
         // Fetch all unacknowledged, actionable insights for the team.
         // withoutGlobalScopes() is mandatory in job/CLI contexts where auth() is null.
-        $insights = Insight::withoutGlobalScopes()
-            ->where('team_id', $team->id)
-            ->whereNull('acknowledged_at')
-            ->whereIn('type', self::ACTIONABLE_TYPES)
-            ->get();
+        $insights = $this->actionableQuery($team)->get();
 
         $totalActionable = $insights->count();
 
@@ -157,6 +176,18 @@ class ActionPlanService
      */
     private function normaliseImpact(string $type, float $impactScore, array $payload): int
     {
+        // A traffic rise flagged as probable bot traffic is not a gain: its delta_pct
+        // must not be read as magnitude.
+        // A decline diluted by robots (engaged_delta_pct set) is the exception: its
+        // impact_score already holds the engaged-sessions loss (0 when it stays INFO).
+        if (! empty($payload['likely_non_human'])) {
+            if (! isset($payload['engaged_delta_pct'])) {
+                return 0;
+            }
+
+            return (int) round(max(0.0, min(100.0, $impactScore * 2)));
+        }
+
         $raw = match ($type) {
             InsightType::STRIKING_DISTANCE->value => $impactScore,
             InsightType::TRAFFIC_CHANGE->value,
@@ -206,11 +237,25 @@ class ActionPlanService
                 ? sprintf('Investigate ranking drop on %s', $site)
                 : sprintf('Reinforce ranking gains on %s', $site),
 
-            InsightType::TRAFFIC_CHANGE->value => sprintf(
-                'Review traffic change on %s (%s%%)',
-                $site,
-                round((float) ($payload['delta_pct'] ?? 0), 1),
-            ),
+            InsightType::TRAFFIC_CHANGE->value => isset($payload['engaged_delta_pct'])
+                ? sprintf(
+                    'Investigate traffic drop on %s (users %s%%, engaged sessions %s%%, rest likely bots)',
+                    $site,
+                    round((float) ($payload['delta_pct'] ?? 0), 1),
+                    round((float) $payload['engaged_delta_pct'], 1),
+                )
+                : (! empty($payload['likely_non_human'])
+                ? sprintf(
+                    'Check for bot traffic on %s (users %s, engagement %s%%)',
+                    $site,
+                    ($payload['direction'] ?? 'improvement') === 'decline' ? 'down, likely bots leaving the window' : 'up',
+                    round((float) ($payload['engagement_rate'] ?? 0), 1),
+                )
+                : sprintf(
+                    'Review traffic change on %s (%s%%)',
+                    $site,
+                    round((float) ($payload['delta_pct'] ?? 0), 1),
+                )),
 
             InsightType::PERF_REGRESSION->value => sprintf(
                 'Fix performance regression on %s',

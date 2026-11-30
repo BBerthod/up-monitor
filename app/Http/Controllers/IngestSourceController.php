@@ -6,6 +6,7 @@ use App\Models\IngestSource;
 use App\Models\NotificationChannel;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -50,7 +51,11 @@ class IngestSourceController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'is_active' => ['boolean'],
             'notification_channel_ids' => ['nullable', 'array'],
-            'notification_channel_ids.*' => ['integer', 'exists:notification_channels,id'],
+            'notification_channel_ids.*' => [
+                'integer',
+                Rule::exists('notification_channels', 'id')
+                    ->where('team_id', $request->user()->team_id),
+            ],
         ]);
 
         $token = IngestSource::generateToken();
@@ -79,7 +84,11 @@ class IngestSourceController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'is_active' => ['boolean'],
             'notification_channel_ids' => ['nullable', 'array'],
-            'notification_channel_ids.*' => ['integer', 'exists:notification_channels,id'],
+            'notification_channel_ids.*' => [
+                'integer',
+                Rule::exists('notification_channels', 'id')
+                    ->where('team_id', $request->user()->team_id),
+            ],
         ]);
 
         $source->update([

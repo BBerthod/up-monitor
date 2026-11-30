@@ -6,7 +6,6 @@ use App\Enums\InsightType;
 use App\Http\Presenters\InsightTriagePresenter;
 use App\Http\Traits\FiltersBySiteScope;
 use App\Models\Insight;
-use App\Services\TriageService;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,8 +25,9 @@ use Inertia\Response;
  * • The site-scope lens (FiltersBySiteScope) is honoured: when a site is
  *   selected in the topbar we filter insights to that site_id.
  *
- * • counts() uses the TriageService standard badge counts (WARNING/CRITICAL only)
- *   so the badge in the nav stays consistent with the rest of the inbox.
+ * • counts.total is the size of the list shown (same filters, site lens included).
+ *   TriageService::counts() is the inbox-wide badge (every type, WARNING/CRITICAL
+ *   only) and must not label this page: it announced two opportunities for one card.
  *
  * • withoutGlobalScopes() is not needed here because we are in an authenticated
  *   web request (auth() is valid). ScopedByTeam therefore applies automatically.
@@ -39,7 +39,7 @@ class StrikingDistanceController extends Controller
 {
     use FiltersBySiteScope;
 
-    public function index(TriageService $triage): Response
+    public function index(): Response
     {
         $team = auth()->user()->team;
 
@@ -81,7 +81,7 @@ class StrikingDistanceController extends Controller
 
         return Inertia::render('StrikingDistance', [
             'items' => $paginator,
-            'counts' => $triage->counts($team),
+            'counts' => ['total' => $paginator->total()],
         ]);
     }
 }

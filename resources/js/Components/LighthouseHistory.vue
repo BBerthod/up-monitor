@@ -1,7 +1,12 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
+import { Bouton, Tableau, type ColonneTableau } from '../../theme/src/vue'
 import SegmentedControl from '@/Components/SegmentedControl.vue'
+import { formatDateTimeYear } from '@/lib/format'
+import { emptyTableLabel } from '@/lib/radiank-labels'
+import { evenIndices, fitLabelCount } from '@/lib/chartAxis'
+import { useMeasuredWidth } from '@/Composables/useMeasuredWidth'
 
 const props = defineProps<{
     history: Array<{
@@ -30,11 +35,18 @@ const setPeriod = (period: string) => {
     })
 }
 
-const viewBoxWidth = 800
-const viewBoxHeight = 300
-const padding = { left: 60, right: 20, top: 20, bottom: 40 }
-const chartWidth = viewBoxWidth - padding.left - padding.right
-const chartHeight = viewBoxHeight - padding.top - padding.bottom
+// The viewBox is as wide as the chart really is (1 unit = 1 px), so the 11 px labels stay 11 px on a phone;
+// below COMPACT_W the margins, the height and the number of x labels shrink to fit.
+const COMPACT_W = 560
+const X_LABEL_PX = 64
+const { el: chartBox, width: viewBoxWidth } = useMeasuredWidth(800)
+const compact = computed(() => viewBoxWidth.value < COMPACT_W)
+const viewBoxHeight = computed(() => (compact.value ? 240 : 300))
+const padding = computed(() => (compact.value
+    ? { left: 40, right: 24, top: 20, bottom: 40 }
+    : { left: 60, right: 20, top: 20, bottom: 40 }))
+const chartWidth = computed(() => viewBoxWidth.value - padding.value.left - padding.value.right)
+const chartHeight = computed(() => viewBoxHeight.value - padding.value.top - padding.value.bottom)
 
 const chartData = computed(() => {
     if (!props.history || props.history.length === 0) return []
@@ -45,10 +57,10 @@ const chartData = computed(() => {
 
 const gridLines = [0, 25, 50, 75, 100]
 
-const getY = (value: number) => padding.top + chartHeight - (value / 100) * chartHeight
+const getY = (value: number) => padding.value.top + chartHeight.value - (value / 100) * chartHeight.value
 const getX = (index: number) => {
-    if (chartData.value.length <= 1) return padding.left + chartWidth / 2
-    return padding.left + (index / (chartData.value.length - 1)) * chartWidth
+    if (chartData.value.length <= 1) return padding.value.left + chartWidth.value / 2
+    return padding.value.left + (index / (chartData.value.length - 1)) * chartWidth.value
 }
 
 const generatePath = (key: 'performance' | 'accessibility' | 'best_practices' | 'seo') => {
@@ -69,21 +81,14 @@ const formatXLabel = (dateStr: string) => {
 }
 
 const xLabelIndices = computed(() => {
-    const len = chartData.value.length
-    if (len === 0) return []
-    if (len <= 7) return chartData.value.map((_, i) => i)
-    const step = Math.ceil(len / 7)
-    const indices: number[] = []
-    for (let i = 0; i < len; i += step) indices.push(i)
-    if (indices[indices.length - 1] !== len - 1) indices.push(len - 1)
-    return indices
+    return evenIndices(chartData.value.length, fitLabelCount(chartWidth.value, X_LABEL_PX, 7))
 })
 
 const lineColors = {
-    performance: '#10b981',
-    accessibility: '#8b5cf6',
-    best_practices: '#f59e0b',
-    seo: '#10b981',
+    performance: 'var(--categorie-1)',
+    accessibility: 'var(--categorie-4)',
+    best_practices: 'var(--categorie-2)',
+    seo: 'var(--categorie-5)',
 }
 
 const tooltipData = ref<{
@@ -98,8 +103,6 @@ const showTooltip = (event: MouseEvent, index: number) => {
     tooltipData.value = { x: event.clientX, y: event.clientY, ...point, date: point.scored_at }
 }
 const hideTooltip = () => { tooltipData.value = null }
-
-const formatTooltipDate = (dateStr: string) => new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
 
 const formatVital = (value: number | null, unit: string = '', decimals: number = 0) => {
     if (value === null) return '—'
@@ -116,9 +119,27 @@ const paginatedHistory = computed(() => {
     return props.history.slice(start, start + itemsPerPage)
 })
 
-const getScoreColor = (score: number) => score >= 90 ? 'text-emerald-400' : score >= 50 ? 'text-amber-400' : 'text-red-400'
+const colonnes: ColonneTableau[] = [
+    { cle: 'scored_at', libelle: 'Date', principale: true },
+    { cle: 'performance', libelle: 'Perf', numerique: true },
+    { cle: 'accessibility', libelle: 'A11y', numerique: true },
+    { cle: 'best_practices', libelle: 'BP', numerique: true },
+    { cle: 'seo', libelle: 'SEO', numerique: true },
+    { cle: 'lcp', libelle: 'LCP', numerique: true },
+    { cle: 'fcp', libelle: 'FCP', numerique: true },
+    { cle: 'cls', libelle: 'CLS', numerique: true },
+    { cle: 'tbt', libelle: 'TBT', numerique: true },
+    { cle: 'speed_index', libelle: 'SI', numerique: true },
+]
 
-const formatTableDate = (dateStr: string) => new Date(dateStr).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const getScoreColor = (score: number) => score >= 90 ? 'text-[var(--succes)]' : score >= 50 ? 'text-amber-400' : 'text-[var(--danger)]'
+
+const ariaLabel = computed(() => {
+    const data = chartData.value
+    if (data.length === 0) return `Lighthouse score history, last ${currentPeriod.value}: no data.`
+    const last = data[data.length - 1]
+    return `Lighthouse score history, last ${currentPeriod.value}: ${data.length} audits. Latest scores: performance ${last.performance}, accessibility ${last.accessibility}, best practices ${last.best_practices}, SEO ${last.seo}.`
+})
 </script>
 
 <template>
@@ -133,13 +154,13 @@ const formatTableDate = (dateStr: string) => new Date(dateStr).toLocaleDateStrin
         </div>
 
         <div v-else class="space-y-4">
-            <div class="bg-white/5 border border-white/10 rounded-lg p-4">
-                <svg :viewBox="`0 0 ${viewBoxWidth} ${viewBoxHeight}`" class="w-full h-auto" preserveAspectRatio="xMidYMid meet">
-                    <line v-for="y in gridLines" :key="'g-' + y" :x1="padding.left" :x2="viewBoxWidth - padding.right" :y1="getY(y)" :y2="getY(y)" stroke="rgba(255,255,255,0.1)" stroke-dasharray="4,4" />
+            <div :ref="(e) => (chartBox = e as HTMLElement | null)" class="bg-white/5 border border-white/10 rounded-lg p-4">
+                <svg :viewBox="`0 0 ${viewBoxWidth} ${viewBoxHeight}`" class="w-full h-auto" preserveAspectRatio="xMidYMid meet" role="img" :aria-label="ariaLabel">
+                    <line v-for="y in gridLines" :key="'g-' + y" :x1="padding.left" :x2="viewBoxWidth - padding.right" :y1="getY(y)" :y2="getY(y)" stroke="var(--bord)" stroke-dasharray="4,4" />
 
-                    <text v-for="y in gridLines" :key="'yt-' + y" :x="padding.left - 10" :y="getY(y) + 4" text-anchor="end" style="font-size: 11px; fill: #64748b">{{ y }}</text>
+                    <text v-for="y in gridLines" :key="'yt-' + y" :x="padding.left - 10" :y="getY(y) + 4" text-anchor="end" style="font-size: 11px; fill: var(--faible)">{{ y }}</text>
 
-                    <text v-for="i in xLabelIndices" :key="'xl-' + i" :x="getX(i)" :y="viewBoxHeight - 10" text-anchor="middle" style="font-size: 11px; fill: #64748b">{{ formatXLabel(chartData[i].scored_at) }}</text>
+                    <text v-for="i in xLabelIndices" :key="'xl-' + i" :x="getX(i)" :y="viewBoxHeight - 10" text-anchor="middle" style="font-size: 11px; fill: var(--faible)">{{ formatXLabel(chartData[i].scored_at) }}</text>
 
                     <path :d="generatePath('performance')" fill="none" :stroke="lineColors.performance" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
                     <path :d="generatePath('accessibility')" fill="none" :stroke="lineColors.accessibility" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
@@ -174,61 +195,41 @@ const formatTableDate = (dateStr: string) => new Date(dateStr).toLocaleDateStrin
                 </div>
             </div>
 
-            <div class="bg-white/5 border border-white/10 rounded-lg overflow-hidden">
-                <div class="overflow-x-auto">
-                    <table class="w-full text-sm">
-                        <thead>
-                            <tr class="border-b border-white/10">
-                                <th class="text-left px-4 py-3 text-slate-400 font-medium">Date</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">Perf</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">A11y</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">BP</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">SEO</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">LCP</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">FCP</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">CLS</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">TBT</th>
-                                <th class="text-center px-4 py-3 text-slate-400 font-medium">SI</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            <tr v-for="(row, i) in paginatedHistory" :key="i" class="border-b border-white/5 hover:bg-white/5 transition-colors">
-                                <td class="px-4 py-3 text-slate-300 whitespace-nowrap">{{ formatTableDate(row.scored_at) }}</td>
-                                <td class="px-4 py-3 text-center font-mono" :class="getScoreColor(row.performance)">{{ row.performance }}</td>
-                                <td class="px-4 py-3 text-center font-mono" :class="getScoreColor(row.accessibility)">{{ row.accessibility }}</td>
-                                <td class="px-4 py-3 text-center font-mono" :class="getScoreColor(row.best_practices)">{{ row.best_practices }}</td>
-                                <td class="px-4 py-3 text-center font-mono" :class="getScoreColor(row.seo)">{{ row.seo }}</td>
-                                <td class="px-4 py-3 text-center font-mono text-slate-300">{{ formatVital(row.lcp, 'ms') }}</td>
-                                <td class="px-4 py-3 text-center font-mono text-slate-300">{{ formatVital(row.fcp, 'ms') }}</td>
-                                <td class="px-4 py-3 text-center font-mono text-slate-300">{{ formatVital(row.cls, '', 4) }}</td>
-                                <td class="px-4 py-3 text-center font-mono text-slate-300">{{ formatVital(row.tbt, 'ms') }}</td>
-                                <td class="px-4 py-3 text-center font-mono text-slate-300">{{ formatVital(row.speed_index, 'ms') }}</td>
-                            </tr>
-                        </tbody>
-                    </table>
-                </div>
+            <Tableau
+                :colonnes="colonnes"
+                :lignes="paginatedHistory"
+                :cle-ligne="(row) => row.scored_at"
+                libelle="Lighthouse audit history"
+                :vide="emptyTableLabel"
+            >
+                <template #cellule-scored_at="{ ligne }"><span class="whitespace-nowrap">{{ formatDateTimeYear(ligne.scored_at) }}</span></template>
+                <template #cellule-performance="{ ligne }"><span :class="getScoreColor(ligne.performance)">{{ ligne.performance }}</span></template>
+                <template #cellule-accessibility="{ ligne }"><span :class="getScoreColor(ligne.accessibility)">{{ ligne.accessibility }}</span></template>
+                <template #cellule-best_practices="{ ligne }"><span :class="getScoreColor(ligne.best_practices)">{{ ligne.best_practices }}</span></template>
+                <template #cellule-seo="{ ligne }"><span :class="getScoreColor(ligne.seo)">{{ ligne.seo }}</span></template>
+                <template #cellule-lcp="{ ligne }">{{ formatVital(ligne.lcp, 'ms') }}</template>
+                <template #cellule-fcp="{ ligne }">{{ formatVital(ligne.fcp, 'ms') }}</template>
+                <template #cellule-cls="{ ligne }">{{ formatVital(ligne.cls, '', 4) }}</template>
+                <template #cellule-tbt="{ ligne }">{{ formatVital(ligne.tbt, 'ms') }}</template>
+                <template #cellule-speed_index="{ ligne }">{{ formatVital(ligne.speed_index, 'ms') }}</template>
 
-                <div v-if="totalPages > 1" class="flex items-center justify-between px-4 py-3 border-t border-white/10">
-                    <button @click="currentPage--" :disabled="currentPage === 1"
-                        class="px-3 py-1.5 text-sm font-medium rounded border transition-colors"
-                        :class="currentPage === 1 ? 'bg-white/5 text-slate-500 border-white/5 cursor-not-allowed' : 'bg-white/5 text-slate-400 border-white/10 hover:bg-white/10 hover:text-white'">
+                <template v-if="totalPages > 1" #pied>
+                    <Bouton :desactive="currentPage === 1" @click="currentPage--">
                         Prev
-                    </button>
+                    </Bouton>
                     <span class="text-sm text-slate-400">Page {{ currentPage }} of {{ totalPages }}</span>
-                    <button @click="currentPage++" :disabled="currentPage === totalPages"
-                        class="px-3 py-1.5 text-sm font-medium rounded border transition-colors"
-                        :class="currentPage === totalPages ? 'bg-white/5 text-slate-500 border-white/5 cursor-not-allowed' : 'bg-white/5 text-slate-400 border-white/10 hover:bg-white/10 hover:text-white'">
+                    <Bouton :desactive="currentPage === totalPages" @click="currentPage++">
                         Next
-                    </button>
-                </div>
-            </div>
+                    </Bouton>
+                </template>
+            </Tableau>
         </div>
 
         <Teleport to="body">
             <div v-if="tooltipData"
-                class="fixed z-50 bg-slate-800 border border-white/10 rounded-lg px-3 py-2 text-xs shadow-xl pointer-events-none"
+                class="fixed z-50 bg-surface-2 border border-bord-verre rounded-lg px-3 py-2 text-xs shadow-xl pointer-events-none"
                 :style="{ left: tooltipData.x + 15 + 'px', top: tooltipData.y + 15 + 'px' }">
-                <div class="text-slate-300 mb-2 font-medium">{{ formatTooltipDate(tooltipData.date) }}</div>
+                <div class="text-slate-300 mb-2 font-medium">{{ formatDateTimeYear(tooltipData.date) }}</div>
                 <div class="space-y-1">
                     <div class="flex justify-between gap-4"><span :style="{ color: lineColors.performance }">Performance</span><span class="font-mono text-white">{{ tooltipData.performance }}</span></div>
                     <div class="flex justify-between gap-4"><span :style="{ color: lineColors.accessibility }">Accessibility</span><span class="font-mono text-white">{{ tooltipData.accessibility }}</span></div>

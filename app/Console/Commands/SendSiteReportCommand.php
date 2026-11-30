@@ -10,6 +10,7 @@ use App\Models\Site;
 use App\Services\SiteReportPdf;
 use App\Services\SiteReportService;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\Mail;
 
 /**
@@ -28,7 +29,15 @@ class SendSiteReportCommand extends Command
 
     public function handle(SiteReportService $reportService, SiteReportPdf $pdf): int
     {
-        $site = $this->resolveSite((string) $this->argument('site'));
+        $sites = $this->matchingSites((string) $this->argument('site'));
+
+        if ($sites->count() > 1) {
+            $this->error('Site alias is ambiguous: sites '.$sites->pluck('id')->implode(', ').' match it. Pass the site ID instead.');
+
+            return self::FAILURE;
+        }
+
+        $site = $sites->first();
 
         if ($site === null) {
             $this->error('Site not found.');
@@ -77,12 +86,19 @@ class SendSiteReportCommand extends Command
         return self::SUCCESS;
     }
 
-    private function resolveSite(string $identifier): ?Site
+    /**
+     * Every site the argument names. A command runs without a team and an alias is
+     * only unique within a team, so an alias can match the sites of several teams.
+     * Only the id names exactly one.
+     *
+     * @return Collection<int, Site>
+     */
+    private function matchingSites(string $identifier): Collection
     {
         if (ctype_digit($identifier)) {
-            return Site::withoutGlobalScopes()->find((int) $identifier);
+            return Site::withoutGlobalScopes()->whereKey((int) $identifier)->get();
         }
 
-        return Site::withoutGlobalScopes()->where('alias', $identifier)->first();
+        return Site::withoutGlobalScopes()->where('alias', $identifier)->get();
     }
 }

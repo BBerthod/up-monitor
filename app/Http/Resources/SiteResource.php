@@ -5,6 +5,7 @@ namespace App\Http\Resources;
 use App\Enums\KpiSource;
 use App\Models\KpiSnapshot;
 use App\Services\KpiCollector;
+use App\Services\SearchClicksService;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -34,6 +35,12 @@ class SiteResource extends JsonResource
             'dokploy_app_id' => $this->dokploy_app_id,
             'dokploy_resource_type' => $this->dokploy_resource_type,
             'is_active' => $this->is_active,
+            'tracking_status' => $this->tracking_status->value,
+            'tracking_reason' => $this->tracking_reason,
+            'tracking_changed_at' => $this->tracking_changed_at?->toIso8601String(),
+            'domain_auto_renew' => $this->domain_auto_renew,
+            'seo_alert_min_impressions' => $this->seo_alert_min_impressions,
+            'seo_alert_min_users' => $this->seo_alert_min_users,
             'report_frequency' => $this->report_frequency?->value,
             'report_recipients' => $this->report_recipients,
             'last_report_sent_at' => $this->last_report_sent_at?->toIso8601String(),
@@ -49,7 +56,8 @@ class SiteResource extends JsonResource
     /**
      * Read the most recent KPI snapshots for this site's canonical hostname.
      * The snapshot key is siteNameFromUrl(resolvedPrimaryDomain) — the same key
-     * KpiCollector writes and HealthScore/WhatChanged read.
+     * KpiCollector writes and HealthScore/WhatChanged read — restricted to this
+     * site's own rows.
      *
      * @return array<string, float|null>
      */
@@ -59,12 +67,19 @@ class SiteResource extends JsonResource
             ->siteNameFromUrl('https://'.$this->resolvedPrimaryDomain());
 
         $val = function (KpiSource $source, string $metric) use ($siteKey): ?float {
-            $snapshot = KpiSnapshot::latestFor($siteKey, $source, $metric);
+            $snapshot = KpiSnapshot::latestFor($siteKey, $source, $metric, $this->id);
 
             return $snapshot?->value !== null ? (float) $snapshot->value : null;
         };
 
+        // A list endpoint can set `search_clicks` on each model from one grouped query.
+        $search = $this->resource->getAttribute('search_clicks')
+            ?? app(SearchClicksService::class)->forSite($this->resource);
+
         return [
+            'search_clicks_28d' => $search['total'],
+            'search_clicks_prev_28d' => $search['previous'],
+            'search_clicks_change_pct' => $search['change_pct'],
             'gsc_clicks_28d' => $val(KpiSource::GSC, 'clicks_28d'),
             'gsc_impressions_28d' => $val(KpiSource::GSC, 'impressions_28d'),
             'gsc_ctr_28d' => $val(KpiSource::GSC, 'ctr_28d'),

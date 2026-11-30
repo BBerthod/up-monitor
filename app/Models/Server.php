@@ -53,6 +53,11 @@ class Server extends Model
         return $this->hasMany(ServerMetric::class);
     }
 
+    public function containers(): HasMany
+    {
+        return $this->hasMany(ServerContainer::class);
+    }
+
     public function sites(): HasMany
     {
         return $this->hasMany(Site::class);

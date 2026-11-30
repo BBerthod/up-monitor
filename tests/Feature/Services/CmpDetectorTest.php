@@ -63,6 +63,11 @@ class CmpDetectorTest extends TestCase
         return '<html><head>'.$body.'</head><body>content</body></html>';
     }
 
+    private function adsScript(): string
+    {
+        return '<script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>';
+    }
+
     // ──────────────────────────────────────────────────────────────────────
     // 1. The production case: AdSense running with no CMP at all
     // ──────────────────────────────────────────────────────────────────────
@@ -72,9 +77,7 @@ class CmpDetectorTest extends TestCase
         $site = $this->makeSite();
 
         Http::fake([
-            'https://example.com/' => Http::response($this->page(
-                '<script src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"></script>',
-            ), 200),
+            'https://example.com/' => Http::response($this->page($this->adsScript()), 200),
         ]);
 
         $count = (new CmpDetector)->detectForSite($site);
@@ -94,7 +97,7 @@ class CmpDetectorTest extends TestCase
 
     public function test_consent_mode_v2_is_reported_as_a_warning_not_as_nothing_at_all(): void
     {
-        // garden-site-a.fr and garden-site-b.fr gate adsbygoogle.js behind an
+        // garden-example.fr and plants-example.fr gate adsbygoogle.js behind an
         // explicit choice and push gtag('consent', …). Verified in a browser with
         // cleared storage: no ad script loads until the visitor accepts. Calling
         // that "no consent platform, ads can only be non-personalised" was wrong
@@ -104,7 +107,8 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script>window.dataLayer=window.dataLayer||[];'
+                $this->adsScript()
+                .'<script>window.dataLayer=window.dataLayer||[];'
                 ."function gtag(){dataLayer.push(arguments);}gtag('consent','default',{ad_storage:'denied'});"
                 .'</script>',
             ), 200),
@@ -129,7 +133,8 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://fundingchoicesmessages.google.com/i/pub-1?ers=1"></script>'
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-1?ers=1"></script>'
                 ."<script>gtag('consent','default',{ad_storage:'denied'});</script>",
             ), 200),
         ]);
@@ -147,7 +152,8 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://fundingchoicesmessages.google.com/i/pub-123?ers=1"></script>',
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-123?ers=1"></script>',
             ), 200),
         ]);
 
@@ -168,7 +174,8 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>'
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>'
                 .'<script src="https://cdn.cookielaw.org/scripttemplates/otSDKStub.js"></script>',
             ), 200),
         ]);
@@ -207,7 +214,8 @@ class CmpDetectorTest extends TestCase
         // Funding Choices has two fingerprints; a real page contains both.
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>'
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>'
                 .'<script>window.googlefc = window.googlefc || {};</script>',
             ), 200),
         ]);
@@ -228,6 +236,29 @@ class CmpDetectorTest extends TestCase
         ]);
 
         $this->assertSame(0, (new CmpDetector)->detectForSite($site));
+        $this->assertDatabaseMissing('insights', [
+            'site_id' => $site->id,
+            'type' => InsightType::CMP_MISSING->value,
+        ]);
+    }
+
+    public function test_redirect_to_internal_address_is_not_followed(): void
+    {
+        $site = $this->makeSite();
+
+        $reached = false;
+        Http::fake(function ($request) use (&$reached) {
+            if (str_contains($request->url(), '169.254.169.254')) {
+                $reached = true;
+
+                return Http::response($this->page($this->adsScript()), 200);
+            }
+
+            return Http::response('', 302, ['Location' => 'http://169.254.169.254/latest/meta-data/']);
+        });
+
+        $this->assertSame(0, (new CmpDetector)->detectForSite($site));
+        $this->assertFalse($reached);
         $this->assertDatabaseMissing('insights', [
             'site_id' => $site->id,
             'type' => InsightType::CMP_MISSING->value,
@@ -256,7 +287,8 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>',
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-123"></script>',
             ), 200),
         ]);
 
@@ -278,10 +310,115 @@ class CmpDetectorTest extends TestCase
 
         Http::fake([
             'https://example.com/' => Http::response($this->page(
-                '<script src="https://consent.cookiebot.com/uc.js" data-cbid="abc"></script>',
+                $this->adsScript()
+                .'<script src="https://consent.cookiebot.com/uc.js" data-cbid="abc"></script>',
             ), 200),
         ]);
 
         $this->assertSame(0, (new CmpDetector)->detectForSite($site));
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // 9. Only audit a page that actually loads ads
+    // ──────────────────────────────────────────────────────────────────────
+
+    public function test_homepage_without_ads_is_audited_when_no_probe_paths_are_configured(): void
+    {
+        $site = $this->makeSite();
+
+        Http::fake([
+            'https://example.com/' => Http::response($this->page('<p>marketing home, no ads</p>'), 200),
+        ]);
+
+        $this->assertSame(1, (new CmpDetector)->detectForSite($site));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('site_id', $site->id)
+            ->where('type', InsightType::CMP_MISSING->value)
+            ->first();
+
+        $this->assertNotNull($insight);
+        $this->assertSame('no_cmp_detected', $insight->payload['reason']);
+        $this->assertSame('https://example.com/', $insight->payload['url']);
+    }
+
+    public function test_stays_silent_when_probe_paths_are_configured_but_no_page_loads_ads(): void
+    {
+        config(['monitoring.cmp.probe_paths' => ['brand-example.com' => ['/outils/']]]);
+
+        $site = Site::factory()->create([
+            'team_id' => Team::factory()->create()->id,
+            'primary_domain' => 'brand-example.com',
+            'domains' => ['brand-example.com'],
+            'ad_networks' => ['adsense'],
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://brand-example.com/' => Http::response($this->page('<p>marketing home</p>'), 200),
+            'https://brand-example.com/outils/' => Http::response($this->page('<p>tools, no ad script</p>'), 200),
+        ]);
+
+        $this->assertSame(0, (new CmpDetector)->detectForSite($site));
+        $this->assertDatabaseMissing('insights', [
+            'site_id' => $site->id,
+            'type' => InsightType::CMP_MISSING->value,
+        ]);
+    }
+
+    public function test_audits_configured_probe_path_when_homepage_has_no_ads(): void
+    {
+        config(['monitoring.cmp.probe_paths' => ['brand-example.com' => ['/outils/']]]);
+
+        $site = Site::factory()->create([
+            'team_id' => Team::factory()->create()->id,
+            'primary_domain' => 'brand-example.com',
+            'domains' => ['brand-example.com'],
+            'ad_networks' => ['adsense'],
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://brand-example.com/' => Http::response($this->page('<p>marketing home</p>'), 200),
+            'https://brand-example.com/outils/' => Http::response($this->page($this->adsScript()), 200),
+        ]);
+
+        $this->assertSame(1, (new CmpDetector)->detectForSite($site));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('site_id', $site->id)
+            ->where('type', InsightType::CMP_MISSING->value)
+            ->first();
+
+        $this->assertNotNull($insight);
+        $this->assertSame('no_cmp_detected', $insight->payload['reason']);
+        $this->assertSame('https://brand-example.com/outils/', $insight->payload['url']);
+    }
+
+    public function test_probe_path_with_ads_and_cmp_creates_no_insight(): void
+    {
+        config(['monitoring.cmp.probe_paths' => ['brand-example.com' => ['/outils/']]]);
+
+        $site = Site::factory()->create([
+            'team_id' => Team::factory()->create()->id,
+            'primary_domain' => 'brand-example.com',
+            'domains' => ['brand-example.com'],
+            'ad_networks' => ['adsense'],
+            'is_active' => true,
+        ]);
+
+        Http::fake([
+            'https://brand-example.com/' => Http::response($this->page('<p>marketing home</p>'), 200),
+            'https://brand-example.com/outils/' => Http::response($this->page(
+                $this->adsScript()
+                .'<script src="https://fundingchoicesmessages.google.com/i/pub-123?ers=1"></script>',
+            ), 200),
+        ]);
+
+        $this->assertSame(0, (new CmpDetector)->detectForSite($site));
+        $this->assertDatabaseMissing('insights', [
+            'site_id' => $site->id,
+            'type' => InsightType::CMP_MISSING->value,
+        ]);
     }
 }

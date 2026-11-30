@@ -36,6 +36,7 @@ class VikunjaTaskLink extends Model
         'severity',
         'vikunja_task_id',
         'vikunja_project_id',
+        'tascinx_item_id',
         'first_seen_at',
         'last_seen_at',
         'promoted_at',

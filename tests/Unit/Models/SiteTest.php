@@ -30,12 +30,12 @@ class SiteTest extends TestCase
     public function test_resolved_primary_domain_substitutes_locale_placeholder(): void
     {
         $site = Site::factory()->create([
-            'primary_domain' => 'fr.examplestore.com',
-            'domains' => ['{locale}.examplestore.com'],
+            'primary_domain' => 'fr.shopexample.com',
+            'domains' => ['{locale}.shopexample.com'],
             'primary_locale' => 'fr',
         ]);
 
-        $this->assertSame('fr.examplestore.com', $site->resolvedPrimaryDomain());
+        $this->assertSame('fr.shopexample.com', $site->resolvedPrimaryDomain());
     }
 
     public function test_resolved_primary_domain_falls_back_to_first_domain_when_no_primary_domain(): void
@@ -53,13 +53,36 @@ class SiteTest extends TestCase
     {
         // Domain is a plain string — locale must not be injected.
         $site = Site::factory()->create([
-            'primary_domain' => 'fr.examplestore.com',
-            'domains' => ['fr.examplestore.com'],
+            'primary_domain' => 'fr.shopexample.com',
+            'domains' => ['fr.shopexample.com'],
             'primary_locale' => 'us',
         ]);
 
         // primary_domain wins because no placeholder in template.
-        $this->assertSame('fr.examplestore.com', $site->resolvedPrimaryDomain());
+        $this->assertSame('fr.shopexample.com', $site->resolvedPrimaryDomain());
+    }
+
+    // -----------------------------------------------------------------------
+    // amazonTags
+    // -----------------------------------------------------------------------
+
+    public function test_amazon_tags_splits_trims_dedupes_and_keeps_order(): void
+    {
+        $site = new Site(['amazon_tag' => ' example-20 ,example-21,, example-20 , ']);
+
+        $this->assertSame(['example-20', 'example-21'], $site->amazonTags());
+    }
+
+    public function test_amazon_tags_single_tag(): void
+    {
+        $this->assertSame(['example-20'], (new Site(['amazon_tag' => 'example-20']))->amazonTags());
+    }
+
+    public function test_amazon_tags_is_empty_for_blank_or_null(): void
+    {
+        $this->assertSame([], (new Site(['amazon_tag' => '']))->amazonTags());
+        $this->assertSame([], (new Site(['amazon_tag' => ' , ']))->amazonTags());
+        $this->assertSame([], (new Site(['amazon_tag' => null]))->amazonTags());
     }
 
     // -----------------------------------------------------------------------
@@ -158,15 +181,15 @@ class SiteTest extends TestCase
         $team = Team::factory()->create();
         $site = Site::factory()->create([
             'team_id' => $team->id,
-            'primary_domain' => 'fr.examplestore.com',
-            'domains' => ['{locale}.examplestore.com'],
+            'primary_domain' => 'fr.shopexample.com',
+            'domains' => ['{locale}.shopexample.com'],
             'locales' => ['fr', 'us', 'uk'],
             'primary_locale' => 'fr',
         ]);
 
-        // The primary_domain is "fr.examplestore.com" so that matches directly.
+        // The primary_domain is "fr.shopexample.com" so that matches directly.
         // We test a secondary locale to confirm template expansion works.
-        $found = Site::findByHostname('us.examplestore.com', $team->id);
+        $found = Site::findByHostname('us.shopexample.com', $team->id);
 
         $this->assertNotNull($found);
         $this->assertTrue($found->is($site));

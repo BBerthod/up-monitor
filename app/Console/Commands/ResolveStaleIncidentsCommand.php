@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace App\Console\Commands;
 
+use App\Enums\IncidentCause;
 use App\Events\IncidentResolved;
 use App\Models\MonitorIncident;
 use Illuminate\Console\Command;
@@ -86,6 +87,14 @@ class ResolveStaleIncidentsCommand extends Command
             $monitorInactive = ! $monitor->is_active;
 
             if (! $monitorRecovered && ! $monitorInactive) {
+                continue;
+            }
+
+            // A successful HTTP status does not mean an active latency incident recovered.
+            if (! $monitorInactive
+                && $incident->cause === IncidentCause::TIMEOUT
+                && $monitor->critical_threshold_ms
+                && $latestCheck->response_time_ms >= $monitor->critical_threshold_ms) {
                 continue;
             }
 

@@ -7,6 +7,7 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Monitor;
+use App\Models\MonitorIncident;
 use App\Models\Server;
 use App\Models\Site;
 use App\Models\Team;
@@ -190,6 +191,38 @@ class TriageService
             'total' => $total,
             'critical' => $critical,
             'domains' => $domainCounts,
+        ];
+    }
+
+    /**
+     * Badge counts for the navigation entries whose page lists items to handle.
+     *
+     * Each number is the page's own criterion, not a triage domain total:
+     *   incidents   → /incidents "active" filter (MonitorIncident::active())
+     *   action_plan → ActionPlanService::countActionable() (the plan's total_actionable)
+     *   containers  → open, unsnoozed WARNING/CRITICAL container-health insights
+     * Inbox uses counts() (its own page); other entries have no notion of
+     * "to handle" on their page and carry no badge.
+     *
+     * Not cached: these cheap aggregates must follow incident and insight
+     * changes immediately.
+     *
+     * @return array{incidents: int, action_plan: int, containers: array{total: int, critical: int}}
+     */
+    public function pageCounts(Team $team): array
+    {
+        $containers = $this->open($team)->ofType(InsightType::CONTAINER_HEALTH)
+            ->whereIn('severity', self::BADGE_SEVERITIES)->reorder()
+            ->selectRaw("COUNT(*) as total, COUNT(*) FILTER (WHERE severity = 'critical') as critical")
+            ->toBase()->first();
+
+        return [
+            'incidents' => MonitorIncident::withoutGlobalScopes()
+                ->active()
+                ->whereHas('monitor', fn (Builder $q) => $q->where('monitors.team_id', $team->id))
+                ->count(),
+            'action_plan' => app(ActionPlanService::class)->countActionable($team),
+            'containers' => ['total' => (int) $containers->total, 'critical' => (int) $containers->critical],
         ];
     }
 

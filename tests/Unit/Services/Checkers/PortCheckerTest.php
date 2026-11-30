@@ -90,4 +90,23 @@ class PortCheckerTest extends TestCase
 
         $this->assertGreaterThanOrEqual(0, $result->responseTimeMs);
     }
+
+    public function test_connection_uses_the_validated_address_not_a_second_dns_lookup(): void
+    {
+        // The hostname only exists in the injected resolver: the system resolver
+        // would answer "getaddrinfo failed". Reaching the connect attempt on the
+        // validated IP proves no second lookup happens.
+        \App\Support\UrlSafetyValidator::setResolver(static fn (string $h, int $t): array => $t === DNS_A ? [['ip' => '93.184.216.34']] : []);
+
+        $checker = new class extends PortChecker
+        {
+            protected int $connectTimeoutS = 1;
+        };
+        $monitor = Monitor::factory()->port(9)->for(Team::factory()->create())->create(['url' => 'pinned-only-in-resolver.invalid']);
+
+        $result = $checker->check($monitor);
+
+        $this->assertEquals(CheckStatus::DOWN, $result->status);
+        $this->assertStringNotContainsString('getaddrinfo', (string) $result->errorMessage);
+    }
 }

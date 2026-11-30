@@ -25,6 +25,8 @@ class MonetizationHealthDimensionTest extends TestCase
 {
     use RefreshDatabase;
 
+    private ?int $siteId = null;
+
     private function service(): HealthScoreService
     {
         return app(HealthScoreService::class);
@@ -47,6 +49,8 @@ class MonetizationHealthDimensionTest extends TestCase
             'merchant_domains' => $merchants,
         ]);
 
+        $this->siteId = $site->id;
+
         return Monitor::factory()->create([
             'url' => 'https://example.com',
             'team_id' => $team->id,
@@ -58,6 +62,7 @@ class MonetizationHealthDimensionTest extends TestCase
     {
         KpiSnapshot::create([
             'site' => 'example.com',
+            'site_id' => $this->siteId,
             'source' => KpiSource::ADSENSE->value,
             'metric' => 'earnings_28d',
             'value' => $value,
@@ -70,6 +75,7 @@ class MonetizationHealthDimensionTest extends TestCase
     {
         KpiSnapshot::create([
             'site' => 'example.com',
+            'site_id' => $this->siteId,
             'source' => KpiSource::ADSENSE->value,
             'metric' => 'ad_fill_rate_28d',
             'value' => $value,

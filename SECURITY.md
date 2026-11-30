@@ -4,9 +4,7 @@
 
 **Please do not open public issues for security vulnerabilities.**
 
-If you discover a security vulnerability, please report it responsibly by emailing:
-
-**security@radiank.com**
+If you discover a security vulnerability, please report it responsibly through GitHub's private vulnerability reporting: open the **Security** tab of this repository and click **Report a vulnerability**.
 
 You will receive a response within 48 hours. Please include:
 

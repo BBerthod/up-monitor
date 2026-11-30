@@ -1,0 +1,120 @@
+{
+  "version": "0.1.20261114",
+  "status_code": 20000,
+  "status_message": "Ok.",
+  "time": "0.1234 sec.",
+  "cost": 0,
+  "tasks_count": 1,
+  "tasks_error": 0,
+  "tasks": [
+    {
+      "id": "11141200-1535-0066-0000-000000000001",
+      "status_code": 20000,
+      "status_message": "Ok.",
+      "time": "0.0010 sec.",
+      "cost": 0,
+      "result_count": 1,
+      "path": [
+        "v3",
+        "serp",
+        "google",
+        "organic",
+        "task_get",
+        "advanced",
+        "11141200-1535-0066-0000-000000000001"
+      ],
+      "data": {
+        "api": "serp",
+        "function": "task_get",
+        "se": "google",
+        "se_type": "organic"
+      },
+      "result": [
+        {
+          "keyword": "standing desk",
+          "datetime": "2026-11-14 10:01:00 +00:00",
+          "location_code": 2840,
+          "language_code": "en",
+          "device": "desktop",
+          "se_domain": "google.com",
+          "check_url": "https://www.google.com/search?q=standing+desk",
+          "items_count": 6,
+          "item_types": [
+            "ai_overview",
+            "organic",
+            "people_also_ask",
+            "related_searches"
+          ],
+          "items": [
+            {
+              "type": "ai_overview",
+              "rank_group": 1,
+              "rank_absolute": 1,
+              "items": [
+                {
+                  "type": "ai_overview_element",
+                  "text": "Standing desks support an adjustable working height.",
+                  "references": [
+                    {
+                      "domain": "blog.example.com",
+                      "url": "https://blog.example.com/desks",
+                      "title": "Desk guide"
+                    },
+                    {
+                      "domain": "other.test",
+                      "url": "https://other.test/desk",
+                      "title": "Another guide"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "organic",
+              "rank_group": 1,
+              "rank_absolute": 2,
+              "domain": "competitor.test",
+              "url": "https://competitor.test/desk",
+              "title": "Standing desks"
+            },
+            {
+              "type": "people_also_ask",
+              "rank_group": 1,
+              "rank_absolute": 3,
+              "items": [
+                {
+                  "type": "people_also_ask_element",
+                  "title": "Are standing desks useful?"
+                }
+              ]
+            },
+            {
+              "type": "organic",
+              "rank_group": 3,
+              "rank_absolute": 4,
+              "domain": "www.EXAMPLE.com",
+              "url": "https://www.example.com/desks/",
+              "title": "Our desks"
+            },
+            {
+              "type": "organic",
+              "rank_group": 2,
+              "rank_absolute": 5,
+              "domain": "shop.example.com",
+              "url": "https://shop.example.com/desks/",
+              "title": "Our shop"
+            },
+            {
+              "type": "related_searches",
+              "rank_group": 1,
+              "rank_absolute": 6,
+              "items": [
+                "adjustable desks"
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

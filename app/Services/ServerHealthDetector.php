@@ -7,7 +7,9 @@ use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Server;
 use App\Models\ServerMetric;
+use App\Support\AlertDuration;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Detects resource-pressure thresholds on a server and persists SERVER_HEALTH
@@ -300,16 +302,41 @@ class ServerHealthDetector
      */
     private function resolveAlerts(Server $server, string $metricName): void
     {
-        // Mass update bypasses Eloquent model events, so we explicitly forget
-        // the triage cache here. This ensures the badge updates immediately
-        // when an alert auto-resolves, without waiting for the 30 s TTL.
-        $affected = Insight::withoutGlobalScopes()
-            ->where('type', InsightType::SERVER_HEALTH->value)
-            ->whereNull('acknowledged_at')
-            ->where('payload->server_id', $server->id)
-            ->where('payload->metric', $metricName)
-            ->update(['acknowledged_at' => now()]);
+        $affected = DB::transaction(function () use ($server, $metricName): int {
+            // Fetch before the mass update, locking so concurrent metric ingests
+            // cannot both enqueue a recovery for the same open insight.
+            $alerts = $this->openAlerts($server, $metricName)->lockForUpdate()->get();
+            if ($alerts->isEmpty()) {
+                return 0;
+            }
 
+            $resolvedAt = now();
+            Insight::withoutGlobalScopes()->whereIn('id', $alerts->modelKeys())
+                ->update(['acknowledged_at' => $resolvedAt]);
+
+            foreach ($alerts as $alert) {
+                if ($alert->notified_at === null) {
+                    continue;
+                }
+
+                $alert->acknowledged_at = $resolvedAt;
+                $metricLabel = match ($metricName) {
+                    'cpu' => 'CPU',
+                    'ram' => 'RAM',
+                    default => $metricName,
+                };
+                $duration = AlertDuration::format($alert->detected_at ?? $resolvedAt, $resolvedAt);
+
+                app(SeoAlertService::class)->dispatchRecovery($alert, sprintf(
+                    'Server %s: %s back to normal (alert open for %s)',
+                    $server->name, $metricLabel, $duration,
+                ));
+            }
+
+            return $alerts->count();
+        });
+
+        // Mass updates bypass Eloquent model events, including triage cache busting.
         if ($affected > 0) {
             Cache::forget(\App\Services\TriageService::cacheKey($server->team_id));
         }

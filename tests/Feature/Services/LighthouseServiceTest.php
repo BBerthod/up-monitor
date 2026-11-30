@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Exceptions\GooglePSI429Exception;
 use App\Models\Monitor;
 use App\Models\MonitorLighthouseScore;
 use App\Models\Team;
@@ -41,6 +42,7 @@ class LighthouseServiceTest extends TestCase
         // helpers) so this suite stays order-independent.
         Cache::forget('psi:quota:0:'.now()->format('Y-m-d'));
         Cache::forget('psi:disabled:0');
+        Cache::forget('psi:cooldown:0');
 
         parent::tearDown();
     }
@@ -123,6 +125,64 @@ class LighthouseServiceTest extends TestCase
         ]);
     }
 
+    public function test_persists_lcp_element_from_lighthouse_13_breakdown_insight(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory())->create(['url' => 'https://example.com']);
+
+        // Lighthouse 13 shape: the LCP node sits in lcp-breakdown-insight, next to
+        // the subparts table.
+        $data = $this->fixtureData;
+        data_set($data, 'lighthouseResult.audits.lcp-breakdown-insight.details', [
+            'type' => 'list',
+            'items' => [
+                ['type' => 'table', 'items' => [['subpart' => 'timeToFirstByte', 'duration' => 319.8]]],
+                [
+                    'type' => 'node',
+                    'selector' => 'body > div.fc-consent-root > div.fc-dialog-container',
+                    'nodeLabel' => 'This site asks for consent to use your data',
+                ],
+            ],
+        ]);
+
+        Http::fake(['googleapis.com*' => Http::response($data, 200)]);
+
+        $score = $this->service->audit($monitor);
+
+        $this->assertSame('body > div.fc-consent-root > div.fc-dialog-container', $score->lcp_element);
+        $this->assertDatabaseHas('monitor_lighthouse_scores', [
+            'monitor_id' => $monitor->id,
+            'lcp_element' => 'body > div.fc-consent-root > div.fc-dialog-container',
+        ]);
+    }
+
+    public function test_persists_lcp_element_from_legacy_lcp_element_audit(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory())->create(['url' => 'https://example.com']);
+
+        // Lighthouse 12 and older: largest-contentful-paint-element, node nested in
+        // a table item; no selector here, so the label is kept.
+        $data = $this->fixtureData;
+        data_set($data, 'lighthouseResult.audits.largest-contentful-paint-element.details', [
+            'type' => 'list',
+            'items' => [
+                ['type' => 'table', 'items' => [['node' => ['type' => 'node', 'nodeLabel' => 'Hero image']]]],
+            ],
+        ]);
+
+        Http::fake(['googleapis.com*' => Http::response($data, 200)]);
+
+        $this->assertSame('Hero image', $this->service->audit($monitor)->lcp_element);
+    }
+
+    public function test_lcp_element_is_null_when_lighthouse_reports_none(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory())->create(['url' => 'https://example.com']);
+
+        Http::fake(['googleapis.com*' => Http::response($this->fixtureData, 200)]);
+
+        $this->assertNull($this->service->audit($monitor)->lcp_element);
+    }
+
     public function test_missing_audit_metrics_stored_as_null(): void
     {
         $team = Team::factory()->create();
@@ -199,6 +259,59 @@ class LighthouseServiceTest extends TestCase
         $this->expectExceptionMessageMatches('/429/');
 
         $this->service->audit($monitor);
+    }
+
+    public function test_429_puts_key_in_cooldown_without_touching_daily_counter(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create(['url' => 'https://example.com']);
+
+        Http::fake(['googleapis.com*' => Http::response(['error' => 'rate limited'], 429)]);
+
+        try {
+            $this->service->audit($monitor);
+            $this->fail('Expected GooglePSI429Exception');
+        } catch (GooglePSI429Exception) {
+            // expected
+        }
+
+        $this->assertTrue(Cache::has('psi:cooldown:0'));
+        $this->assertNull(Cache::get('psi:quota:0:'.now()->format('Y-m-d')));
+    }
+
+    public function test_key_is_used_again_after_cooldown_expires(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create(['url' => 'https://example.com']);
+
+        Http::fake(['googleapis.com*' => Http::sequence()
+            ->push(['error' => 'rate limited'], 429)
+            ->push($this->fixtureData, 200)]);
+
+        try {
+            $this->service->audit($monitor);
+        } catch (GooglePSI429Exception) {
+            // expected
+        }
+
+        $this->travel(16)->minutes();
+
+        $score = $this->service->audit($monitor);
+
+        $this->assertEquals(92, $score->performance);
+    }
+
+    public function test_all_keys_in_cooldown_throws_429_without_calling_psi(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create(['url' => 'https://example.com']);
+
+        Cache::put('psi:cooldown:0', true, now()->addMinutes(10));
+        Http::fake(['googleapis.com*' => Http::response($this->fixtureData, 200)]);
+
+        try {
+            $this->service->audit($monitor);
+            $this->fail('Expected GooglePSI429Exception');
+        } catch (GooglePSI429Exception) {
+            Http::assertNothingSent();
+        }
     }
 
     public function test_handles_403_invalid_key_throws_runtime_exception(): void

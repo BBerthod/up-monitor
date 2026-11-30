@@ -66,11 +66,19 @@ class ServerMetricsCollector
         }
 
         $token = $this->apiToken ?: config('services.dokploy.api_token');
-        $baseUrl = $this->baseUrl ?: config('services.dokploy.base_url', 'https://dokploy.example.com');
+        $baseUrl = $this->baseUrl ?: config('services.dokploy.base_url');
 
         // No global Dokploy API token → silently degrade (common in local dev).
         if (empty($token)) {
             Log::debug('ServerMetricsCollector: no api_token configured, skipping', [
+                'server_id' => $server->id,
+            ]);
+
+            return null;
+        }
+
+        if (empty($baseUrl)) {
+            Log::debug('ServerMetricsCollector: no base_url configured, skipping', [
                 'server_id' => $server->id,
             ]);
 

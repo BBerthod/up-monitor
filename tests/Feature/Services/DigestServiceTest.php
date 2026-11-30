@@ -5,10 +5,13 @@ namespace Tests\Feature\Services;
 use App\Enums\CheckStatus;
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Enums\KpiSource;
 use App\Models\Insight;
+use App\Models\KpiSnapshot;
 use App\Models\Monitor;
 use App\Models\MonitorCheck;
 use App\Models\Team;
+use App\Services\Ai\AiProvider;
 use App\Services\DigestService;
 use Carbon\Carbon;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -85,6 +88,47 @@ class DigestServiceTest extends TestCase
         $this->assertArrayHasKey('alerts', $digest);
     }
 
+    public function test_digest_exposes_seo_trend(): void
+    {
+        $team = Team::factory()->create();
+        Monitor::factory()->create(['url' => 'https://example.com', 'team_id' => $team->id]);
+
+        foreach ([[120, 0], [100, 28]] as [$value, $daysAgo]) {
+            KpiSnapshot::create([
+                'site' => 'example.com',
+                'source' => KpiSource::GSC->value,
+                'metric' => 'clicks_28d',
+                'value' => $value,
+                'period_days' => 28,
+                'captured_at' => now()->subDays($daysAgo)->subMinutes(5),
+            ]);
+        }
+
+        // Capture the facts handed to the narrator.
+        $narrator = new class implements AiProvider
+        {
+            public array $facts = [];
+
+            public function narrate(string $systemPrompt, array $facts): string
+            {
+                $this->facts = $facts;
+
+                return 'narrated';
+            }
+
+            public function isAvailable(): bool
+            {
+                return true;
+            }
+        };
+        $this->app->instance(AiProvider::class, $narrator);
+
+        $digest = app(DigestService::class)->generateForTeam($team);
+
+        $this->assertSame('up', $digest['health'][0]['seo_trend']['level']);
+        $this->assertSame('up', $narrator->facts['health_scores'][0]['seo_trend']['level']);
+    }
+
     public function test_period_start_and_end_are_carbon_instances(): void
     {
         $team = Team::factory()->create();
@@ -153,6 +197,34 @@ class DigestServiceTest extends TestCase
         $this->assertArrayHasKey('ga4_broken_sites', $digest['alerts']);
         $this->assertIsBool($digest['alerts']['core_update_suspected']);
         $this->assertIsArray($digest['alerts']['ga4_broken_sites']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // what_changed — likely non-human traffic
+    // ──────────────────────────────────────────────────────────────────────
+
+    public function test_what_changed_carries_the_non_human_flag_and_engagement_rate(): void
+    {
+        $team = Team::factory()->create();
+        Monitor::factory()->create(['url' => 'https://bots.example.com', 'team_id' => $team->id]);
+
+        foreach ([['users_28d', 1300.0, 2], ['users_28d', 1000.0, 10], ['engagement_rate_28d', 0.84, 1]] as [$metric, $value, $daysAgo]) {
+            KpiSnapshot::create([
+                'site' => 'bots.example.com',
+                'source' => KpiSource::GA4->value,
+                'metric' => $metric,
+                'value' => $value,
+                'period_days' => 28,
+                'captured_at' => now()->subDays($daysAgo),
+            ]);
+        }
+
+        $digest = $this->service->generateForTeam($team);
+
+        $change = collect($digest['what_changed'])->firstWhere('metric', 'users_28d');
+        $this->assertNotNull($change);
+        $this->assertTrue($change['likely_non_human']);
+        $this->assertEquals(0.84, $change['engagement_rate']);
     }
 
     // ──────────────────────────────────────────────────────────────────────

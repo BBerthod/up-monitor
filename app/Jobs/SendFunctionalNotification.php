@@ -8,6 +8,7 @@ use App\Models\FunctionalCheck;
 use App\Models\NotificationChannel;
 use App\Models\PushSubscription;
 use App\Support\NtfyPublisher;
+use App\Support\SafeHttp;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -44,6 +45,9 @@ class SendFunctionalNotification implements ShouldQueue
             ChannelType::TELEGRAM => $this->sendTelegram(),
             ChannelType::PUSH => $this->sendPush(),
             ChannelType::NTFY => $this->sendNtfy(),
+            ChannelType::CLAUDE => Log::debug('Functional notification skipped — Claude channels do not receive functional check results', [
+                'channel_id' => $this->channel->id,
+            ]),
         };
     }
 
@@ -95,7 +99,7 @@ class SendFunctionalNotification implements ShouldQueue
     {
         $monitor = $this->check->monitor;
 
-        Http::timeout(10)->post($this->channel->settings['url'], [
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['url'], [
             'event' => 'functional.failed',
             'monitor' => ['id' => $monitor->id, 'name' => $monitor->name, 'url' => $monitor->url],
             'check' => ['id' => $this->check->id, 'name' => $this->check->name, 'url' => $this->check->resolveUrl(), 'type' => $this->check->type->value],
@@ -108,7 +112,7 @@ class SendFunctionalNotification implements ShouldQueue
     {
         $monitor = $this->check->monitor;
 
-        Http::timeout(10)->post($this->channel->settings['webhook_url'], [
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['webhook_url'], [
             'attachments' => [[
                 'color' => '#DC2626',
                 'blocks' => [
@@ -145,7 +149,7 @@ class SendFunctionalNotification implements ShouldQueue
             $fields[] = ['name' => $rule['rule'], 'value' => $rule['message'], 'inline' => false];
         }
 
-        Http::timeout(10)->post($this->channel->settings['webhook_url'], [
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['webhook_url'], [
             'embeds' => [[
                 'title' => "[Up] Functional check failed: {$this->check->name}",
                 'color' => 15158332,

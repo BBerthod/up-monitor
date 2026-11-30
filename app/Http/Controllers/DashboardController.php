@@ -157,7 +157,7 @@ class DashboardController extends Controller
         $sites = $healthScoreService->scoreForTeam($team)['sites'] ?? [];
 
         if (empty($sites)) {
-            return ['health_avg' => null, 'quick_wins' => 0, 'worst_site' => null];
+            return ['health_avg' => null, 'quick_wins' => 0, 'worst_site' => null, 'seo_trend_counts' => []];
         }
 
         $healthAvg = (int) round(array_sum(array_column($sites, 'score')) / count($sites));
@@ -169,14 +169,61 @@ class DashboardController extends Controller
             ->where('type', InsightType::STRIKING_DISTANCE->value)
             ->count();
 
-        // Worst site is first entry (sorted asc by score in scoreForTeam).
-        $worst = $sites[0];
-        $worstSite = ['id' => $worst['monitor_id'], 'name' => $worst['name'], 'score' => $worst['score']];
+        // $sites holds one entry per monitor, including auxiliary ones (affiliate
+        // guard, functional checks) that share a site's hostname. Only the entry
+        // of a monitor linked to a Site whose URL is the root of that Site's
+        // primary domain stands for the site. Sorted asc by score in
+        // scoreForTeam, so the first match is the worst site. The same entries
+        // feed the SEO trend counts, each site counted once.
+        $monitorsById = Monitor::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->whereIn('id', array_column($sites, 'monitor_id'))
+            ->whereNotNull('site_id')
+            ->with(['site' => fn ($q) => $q->withoutGlobalScopes()])
+            ->get()
+            ->keyBy('id');
+
+        $bareHost = static fn (?string $host): string => strtolower(preg_replace('/^www\./i', '', (string) $host));
+
+        $worstSite = null;
+        $countedSites = [];
+        $seoTrendCounts = array_fill_keys(
+            ['strong_up', 'up', 'stable', 'down', 'strong_down', 'insufficient_data'],
+            0,
+        );
+
+        foreach ($sites as $entry) {
+            $monitor = $monitorsById->get($entry['monitor_id']);
+            $site = $monitor?->site;
+            if ($site === null) {
+                continue;
+            }
+
+            $primary = $bareHost(parse_url($site->resolvedPrimaryDomain(), PHP_URL_HOST) ?: $site->resolvedPrimaryDomain());
+            $url = parse_url((string) $monitor->url);
+            $isRoot = in_array($url['path'] ?? '', ['', '/'], true) && ! isset($url['query']);
+
+            if ($primary === '' || ! $isRoot || $bareHost($url['host'] ?? null) !== $primary
+                || isset($countedSites[$site->id])) {
+                continue;
+            }
+
+            $countedSites[$site->id] = true;
+            $worstSite ??= ['id' => $site->id, 'name' => $site->alias ?: $primary, 'score' => $entry['score']];
+
+            // A score cached by the previous release has no seo_trend: skip it
+            // rather than report a trend that was never computed.
+            $level = $entry['seo_trend']['level'] ?? null;
+            if (isset($seoTrendCounts[$level])) {
+                $seoTrendCounts[$level]++;
+            }
+        }
 
         return [
             'health_avg' => $healthAvg,
             'quick_wins' => $quickWins,
             'worst_site' => $worstSite,
+            'seo_trend_counts' => $seoTrendCounts,
         ];
     }
 
@@ -314,7 +361,7 @@ class DashboardController extends Controller
         return [
             'availability' => ['monitors_total' => 0, 'monitors_up' => 0,
                 'incidents_open' => 0, 'uptime_30d' => 100.0, 'worst_monitor' => null],
-            'seo_business' => ['health_avg' => null, 'quick_wins' => 0, 'worst_site' => null],
+            'seo_business' => ['health_avg' => null, 'quick_wins' => 0, 'worst_site' => null, 'seo_trend_counts' => []],
             'infrastructure' => ['servers_total' => 0, 'servers_silent' => 0, 'worst_server' => null],
             'alerting' => ['channels_active' => 0, 'last_notification_at' => null, 'failures_24h' => 0],
         ];

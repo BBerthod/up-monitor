@@ -1,75 +1,140 @@
+/* Declared before Tailwind's own `@layer theme, base, components, utilities;` so that `radiank` sits
+   between base and components (the first declaration of a layer fixes its rank). */
+@layer theme, base, radiank, components, utilities;
 @import "tailwindcss";
 
+/* Radiank design system (copied by scripts/synchroniser.sh into resources/theme). Each file wraps its
+   rules in `@layer radiank` itself, so they are not imported with `layer(...)`: a sub-layer of `base`
+   or `components` would lose to the unlayered rules of `base` (the preflight). The layer order puts the
+   design system after the preflight and before components and utilities, so utilities such as
+   `focus-visible:outline-none` still win over it. */
+@import "../theme/src/css/charte.css";
+@import "../theme/src/css/theme.css";
+@import "../theme/src/css/police.css";
+@import "../theme/src/css/verre.css";
+@import "../theme/src/css/relief.css";
+@import "../theme/src/css/coque.css";
+@import "../theme/src/css/composants.css";
+@import "../theme/src/css/formulaires.css";
+@import "../theme/src/css/tableau.css";
+@import "../theme/src/css/surcouches.css";
+
+/* `dark:` follows the theme class set on <html>, not the OS preference. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Accent colours (`--accent` text, `--accent-trait` strokes, `--accent-plein` fills, `--sur-accent-plein`,
+   `--accent-fond`, `--focus`, `--trait-relief`) come straight from the design system's charte.css, for both
+   themes and the "follow the system" case: Up has no accent of its own, it wears the theme's gold. */
+
+/* Pages write `text-white`, `bg-white/5` and `border-white/10` for "the text
+   colour" and its soft overlays. Point white at the text token so those read
+   on both themes. */
+:root { --color-white: var(--texte); }
+
 @theme {
-    /* ── Instrument console palette ─────────────────────────────────────
+    /* ── Instrument console palette, mapped onto the design system tokens ──
        Colour signals a problem: normal state is calm grey, amber = degraded,
-       red = down. Emerald is the brand and primary-action colour only. */
-    --color-page: #0b0c0e;
-    --color-surface-0: #131417;
-    --color-surface-1: #1a1b1f;
-    --color-surface-2: #202126;
+       red = down. The design system gold is the brand and primary-action colour only.
+       Every value is a token from charte.css, so the light theme follows. */
+    --color-page: var(--fond);
+    --color-surface-0: var(--surface);
+    --color-surface-1: var(--surface-2);
+    --color-surface-2: color-mix(in srgb, var(--surface-2) 88%, var(--texte));
 
-    --color-primary-400: #34d399;
-    --color-primary-500: #10b981;
-    --color-primary-600: #059669;
+    --color-primary-400: var(--accent);
+    --color-primary-500: var(--accent);
+    --color-primary-600: color-mix(in srgb, var(--accent) 88%, var(--texte));
 
-    --color-success: #9a9aa1;
-    --color-danger: #ef4444;
-    --color-warning: #f59e0b;
-    --color-info: #60a5fa;
-    --color-muted: #6b6b72;
+    --color-success: var(--doux);
+    --color-danger: var(--etat-erreur);
+    --color-warning: var(--etat-avert);
+    --color-info: var(--info);
+    --color-muted: var(--faible);
 
-    --color-text-primary: #e8e8ea;
-    --color-text-secondary: #9a9aa1;
-    /* Tertiary text is lifted from #6b6b72 to keep >= 4.5:1 on every surface;
-       #6b6b72 stays available as --color-text-faint for icons and dividers. */
-    --color-text-muted: #85858c;
-    --color-text-faint: #6b6b72;
+    --color-text-primary: var(--texte);
+    --color-text-secondary: var(--doux);
+    --color-text-muted: var(--faible);
+    --color-text-faint: var(--faible);
 
-    --color-border: #26272c;
-    --color-border-hover: #34353b;
-    --color-border-strong: #34353b;
+    --color-border: var(--bord);
+    --color-border-hover: var(--bord-verre);
+    --color-border-strong: var(--bord-champ);
 
-    /* Pages style text with Tailwind's zinc/slate scales: remap both onto the
-       console greys so 400-600 stay readable (>= 4.5:1) and 700-950 match the
-       surfaces, without touching every page. */
-    --color-zinc-50: #f4f4f5;
-    --color-zinc-100: #e8e8ea;
-    --color-zinc-200: #d4d4d8;
-    --color-zinc-300: #bdbdc3;
-    --color-zinc-400: #9a9aa1;
-    --color-zinc-500: #8e8e95;
-    --color-zinc-600: #85858c;
-    /* zinc-700 is mostly used for faint timestamps and "—" placeholders:
-       tertiary grey rather than a near-invisible one. */
-    --color-zinc-700: #808087;
-    --color-zinc-800: #26272c;
-    --color-zinc-900: #1a1b1f;
-    --color-zinc-950: #131417;
+    /* Pages style text and surfaces with Tailwind's zinc/slate scales. They
+       are remapped by role, bright to dark in dark mode and the other way
+       round in light mode: 50-200 text, 300-400 soft text, 500-700 faint
+       text, 800 hairline, 900-950 surfaces. */
+    --color-zinc-50: var(--texte);
+    --color-zinc-100: var(--texte);
+    --color-zinc-200: color-mix(in srgb, var(--texte) 70%, var(--doux));
+    --color-zinc-300: color-mix(in srgb, var(--texte) 35%, var(--doux));
+    --color-zinc-400: var(--doux);
+    --color-zinc-500: var(--doux);
+    --color-zinc-600: var(--faible);
+    --color-zinc-700: var(--faible);
+    --color-zinc-800: var(--bord);
+    --color-zinc-900: var(--surface-2);
+    --color-zinc-950: var(--surface);
 
-    --color-slate-50: #f4f4f5;
-    --color-slate-100: #e8e8ea;
-    --color-slate-200: #d4d4d8;
-    --color-slate-300: #bdbdc3;
-    --color-slate-400: #9a9aa1;
-    --color-slate-500: #8e8e95;
-    --color-slate-600: #85858c;
-    --color-slate-700: #3a3b41;
-    --color-slate-800: #26272c;
-    --color-slate-900: #1a1b1f;
-    --color-slate-950: #131417;
+    --color-slate-50: var(--texte);
+    --color-slate-100: var(--texte);
+    --color-slate-200: color-mix(in srgb, var(--texte) 70%, var(--doux));
+    --color-slate-300: color-mix(in srgb, var(--texte) 35%, var(--doux));
+    --color-slate-400: var(--doux);
+    --color-slate-500: var(--doux);
+    --color-slate-600: var(--faible);
+    --color-slate-700: var(--bord-champ);
+    --color-slate-800: var(--bord);
+    --color-slate-900: var(--surface-2);
+    --color-slate-950: var(--surface);
+
+    /* Status and brand hues: the light shades carry text, the 500 shades
+       carry dots, bars and borders. `emerald-*` is a legacy class name: since the accent turned gold it
+       reads the success green again (`--succes` text, `--etat-ok` dots and fills). Accent roles (links,
+       focus, selected controls) use `text-accent`, `*-accent-trait`, `bg-accent-plein`, `bg-accent-fond`. */
+    --color-emerald-200: var(--succes);
+    --color-emerald-300: var(--succes);
+    --color-emerald-400: var(--succes);
+    --color-emerald-500: var(--etat-ok);
+    --color-accent-plein: var(--accent-plein);
+    --color-red-200: var(--danger);
+    --color-red-300: var(--danger);
+    --color-red-400: var(--danger);
+    --color-red-500: var(--etat-erreur);
+    --color-amber-200: var(--alerte);
+    --color-amber-300: var(--alerte);
+    --color-amber-400: var(--alerte);
+    --color-amber-500: var(--etat-avert);
+    --color-yellow-400: var(--alerte);
+    --color-yellow-500: var(--etat-avert);
+    --color-orange-400: var(--alerte);
+    --color-orange-500: var(--etat-avert);
+    --color-blue-400: var(--info);
+    --color-blue-500: var(--info);
+    --color-sky-400: var(--info);
+    --color-sky-500: var(--info);
+    --color-cyan-400: var(--info);
+    --color-cyan-500: var(--info);
+    --color-indigo-400: var(--info);
+    --color-indigo-500: var(--info);
+    --color-purple-400: var(--violet);
+    --color-purple-500: var(--violet);
+    --color-violet-400: var(--violet);
+    --color-violet-500: var(--violet);
 
     --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif;
     --font-mono: 'IBM Plex Mono', ui-monospace, monospace;
 
-    /* Radii: 4px for badges, 6px for buttons, fields and panels. The larger
-       steps are clamped so legacy rounded-xl/2xl panels render flat too. */
-    --radius-sm: 4px;
-    --radius-md: 6px;
-    --radius-lg: 6px;
-    --radius-xl: 6px;
-    --radius-2xl: 6px;
-    --radius-3xl: 6px;
+    /* Radii from the design system: 4px badges and counters, 6px buttons,
+       fields and menu links, 8px cards. The larger steps are clamped to the
+       card radius so legacy rounded-xl/2xl/3xl panels render like cards;
+       fully round shapes (status dots, switches, photos) use rounded-full. */
+    --radius-sm: var(--rayon-pastille);
+    --radius-md: var(--rayon-controle);
+    --radius-lg: var(--rayon-controle);
+    --radius-xl: var(--rayon-carte);
+    --radius-2xl: var(--rayon-carte);
+    --radius-3xl: var(--rayon-carte);
 
     /* No decorative blur: modal scrims stay a plain dim layer. */
     --blur-xs: 0px;
@@ -80,26 +145,21 @@
 
     /* Flat surfaces: glow tokens kept as 'none' for any leftover usage;
        popups keep one discreet drop shadow to separate from the page. */
-    --shadow-popup: 0 4px 16px rgba(0, 0, 0, 0.45);
+    --shadow-popup: var(--ombre-flottante);
     --shadow-glow-emerald: none;
     --shadow-glow-success: none;
     --shadow-glow-danger: none;
 
     /* Backward-compat aliases */
-    --color-navy: #0b0c0e;
-    --color-surface: #131417;
-    --color-surface-hover: #1a1b1f;
-}
-
-html {
-    scroll-behavior: smooth;
+    --color-navy: var(--fond);
+    --color-surface: var(--surface);
+    --color-surface-hover: var(--surface-2);
 }
 
 body {
-    background-color: var(--color-page);
-    color: var(--color-text-primary);
+    background-color: var(--fond);
+    color: var(--texte);
     font-family: var(--font-sans);
-    font-size: 14px;
     /* Figures line up in columns everywhere (uptime %, ms, counts). */
     font-variant-numeric: tabular-nums;
 }
@@ -107,29 +167,52 @@ body {
 /* Scrollbar */
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #26272c; border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: #34353b; }
-* { scrollbar-width: thin; scrollbar-color: #26272c transparent; }
+::-webkit-scrollbar-thumb { background: color-mix(in srgb, var(--texte) 16%, transparent); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: color-mix(in srgb, var(--texte) 28%, transparent); }
+* { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--texte) 16%, transparent) transparent; }
 
-/* Surfaces — `.glass` is the historical name of the flat panel. */
-.glass {
-    background: var(--color-surface-0);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
+/* Surfaces. `.glass` is the historical name of the panel: it is now real
+   glass (tokens from verre.css). The solid fill is also the fallback for
+   browsers without backdrop-filter and for prefers-reduced-transparency. */
+.glass, .glass-intense {
+    background-color: var(--verre-repli);
+    border: 1px solid var(--bord-verre);
+    border-radius: var(--rayon-carte);
+    box-shadow: var(--verre-reflet), var(--ombre-carte);
+}
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+    .glass, .glass-intense {
+        background-color: var(--verre);
+        background-image: var(--verre-lumiere);
+        -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+        backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    }
+    .glass-intense { background-color: var(--verre-fort); }
+}
+@media (prefers-reduced-transparency: reduce) {
+    .glass, .glass-intense {
+        background: var(--verre-repli);
+        -webkit-backdrop-filter: none;
+        backdrop-filter: none;
+    }
 }
 
 .glass-hover {
     transition: background-color 150ms, border-color 150ms;
 }
 .glass-hover:hover {
-    background: var(--color-surface-1);
-    border-color: var(--color-border-hover);
+    background-color: color-mix(in srgb, var(--texte) 6%, var(--verre-repli));
+    border-color: var(--bord-champ);
 }
 
-.glass-intense {
-    background: var(--color-surface-0);
-    border: 1px solid var(--color-border);
-    border-radius: 6px;
+/* Solid surface for page furniture the background relief runs under: page headers, toolbars, filter
+   rows, back links, the alert banner. The card's glass lets the pattern show through, which is fine
+   behind a block of content but not behind a line of text or a control. Same border and radius as
+   the card, with the glass's opaque fallback fill. Unlayered, so it wins over utilities. */
+.surface-pleine {
+    background-color: var(--verre-repli);
+    border: 1px solid var(--bord-verre);
+    border-radius: var(--rayon-carte);
 }
 
 /* Section label: discreet small caps above a block. */
@@ -139,124 +222,85 @@ body {
     line-height: 16px;
     letter-spacing: 0.08em;
     text-transform: uppercase;
-    color: var(--color-text-muted);
+    color: var(--faible);
 }
 
-/* Status dots — calm when up, only a failure pulses. */
-.status-dot {
-    width: 8px; height: 8px;
-    border-radius: 50%;
-    position: relative;
-    background: var(--color-muted);
-}
-.status-dot.online {
-    background: var(--color-success);
-}
-.status-dot.offline {
-    background: var(--color-danger);
-}
-.status-dot.offline::before {
-    content: ''; position: absolute; inset: -2px;
-    border-radius: 50%;
-    background: var(--color-danger);
-    animation: pulse-dot 1.5s ease-in-out infinite;
-}
+/* State dots live in Components/StateDot.vue (tones in lib/state.ts). */
 
-@keyframes pulse-dot {
-    0%, 100% { transform: scale(1); opacity: 0.35; }
-    50% { transform: scale(1.6); opacity: 0; }
-}
-
-/* Nav */
-.nav-item {
-    display: flex; align-items: center; gap: 8px;
-    padding: 6px 12px; border-radius: 6px;
-    color: var(--color-text-secondary);
-    font-weight: 500; font-size: 13px;
-    transition: background-color 150ms, color 150ms; text-decoration: none;
-}
-.nav-item:hover { background: var(--color-surface-1); color: var(--color-text-primary); }
-.nav-item.active {
-    background: var(--color-surface-1);
-    color: var(--color-text-primary);
-}
-
-/* Form inputs */
+/* Form inputs: glass fields, grey field border from the design system. 8px + 18px + 8px + the
+   borders = the theme's 36px control height, so a field lines up with a `Bouton` on one row. The
+   focus ring is the theme's single `:focus-visible` outline (police.css): the field only changes
+   its border colour. */
 .form-input {
     width: 100%; padding: 8px 12px;
-    background: var(--color-page);
-    border: 1px solid var(--color-border);
-    border-radius: 6px; color: var(--color-text-primary);
-    font-size: 14px; line-height: 20px;
-    transition: border-color 150ms, box-shadow 150ms; outline: none;
+    background: var(--verre-repli);
+    border: 1px solid var(--bord-champ);
+    border-radius: var(--rayon-controle); color: var(--texte);
+    font-size: 14px; line-height: 18px;
+    transition: border-color 150ms;
 }
-.form-input::placeholder { color: var(--color-text-faint); }
-.form-input:hover { border-color: var(--color-border-hover); }
-.form-input:focus {
-    border-color: var(--color-primary-500);
-    box-shadow: 0 0 0 1px var(--color-primary-500);
+/* A field followed by the show/hide eye (`bouton-oeil`) keeps room on the right for it; the
+   `pr-10` utility alone loses to the unlayered `padding` shorthand above. */
+.form-input:has(+ .bouton-oeil) { padding-right: 40px; }
+/* A field with a search icon inside on the left. */
+.form-input.form-input-icone { padding-left: 36px; }
+/* A native `<select>` ignores the 18px line and grows to 38px; pin it to the field height. */
+select.form-input { height: 36px; }
+.form-input::placeholder { color: var(--faible); }
+.form-input:hover { border-color: var(--doux); }
+.form-input:focus { border-color: var(--accent); }
+
+/* Buttons come from the theme (`Bouton`, `.rk-bouton*`). The theme only raises them to 44px
+   on coarse pointers; below 640px the floor is width-based, so it is set here (unlayered, it
+   wins over the theme's `components` layer and over size utilities). */
+@media (max-width: 639.98px) {
+    .rk-bouton { min-height: 44px; }
 }
 
-/* Buttons — rectangular, 6px radius. Dark text on emerald keeps >= 4.5:1. */
-.btn-primary,
-.btn-secondary,
-.btn-danger {
-    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
-    padding: 8px 16px; min-height: 36px;
-    font-weight: 500; font-size: 14px; line-height: 20px;
-    border-radius: 6px; border: 1px solid transparent;
-    cursor: pointer; transition: background-color 150ms, border-color 150ms, color 150ms;
-}
-.btn-primary:disabled,
-.btn-secondary:disabled,
-.btn-danger:disabled { opacity: 0.5; cursor: not-allowed; }
+/* The theme sets `overflow-wrap: anywhere` + `min-width: 0` on buttons, which lets a flex row
+   squeeze a label to one letter per line. Keep wrapping between words, never inside one: a
+   button no longer shrinks below its longest word. */
+.rk-bouton { min-width: min-content; overflow-wrap: normal; }
 
-.btn-primary { background: var(--color-primary-500); border-color: var(--color-primary-500); color: #0b0c0e; }
-.btn-primary:hover { background: var(--color-primary-400); border-color: var(--color-primary-400); }
-
-.btn-secondary {
-    background: var(--color-surface-1); border-color: var(--color-border);
-    color: var(--color-text-primary);
+/* Touch targets below 640px, for what is not a `Bouton`: filter and period chips
+   (`puce-tactile`) and the show/hide-password eye (`bouton-oeil`). Unlayered, so these win over
+   the size utilities. From 640px up nothing changes. */
+@media (max-width: 639.98px) {
+    /* A `.form-input` shares rows with `Bouton`s, which are 44px here: same height, same row. */
+    .form-input { min-height: 44px; }
+    .puce-tactile {
+        display: inline-flex; align-items: center; justify-content: center;
+        min-height: 44px; min-width: 44px;
+    }
+    /* The eye sits inside a relative field wrapper (`absolute inset-y-0 right-0 pr-3`). It
+       grows to 44x44, stays centred on the field and keeps the icon where it was. */
+    .bouton-oeil {
+        top: 50%; bottom: auto; transform: translateY(-50%);
+        min-width: 44px; min-height: 44px; justify-content: flex-end;
+    }
 }
-.btn-secondary:hover { background: var(--color-surface-2); border-color: var(--color-border-hover); }
 
-.btn-danger {
-    background: transparent; border-color: rgba(239, 68, 68, 0.4);
-    color: #f87171;
+/* A `Tableau` inside a card (`GlassCard`) would draw a second frame. `tableau-nu`, set on the
+   `<Tableau>` (its root `<div>` receives the class), strips the frame's border, background and
+   radius and the footer's frame, keeping its top rule. The theme's edge fade goes with the
+   background: its covers are painted in the opaque `--verre-repli`, which shows as a tinted patch
+   on the translucent card. Unlayered, so it wins over the theme's `components` layer. */
+.tableau-nu .rk-tableau-cadre {
+    --tableau-entete-fond: transparent;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
 }
-.btn-danger:hover { background: rgba(239, 68, 68, 0.1); border-color: rgba(239, 68, 68, 0.6); }
+.tableau-nu .rk-tableau-pied {
+    border: 0;
+    border-top: 1px solid var(--bord);
+    border-radius: 0;
+    background: transparent;
+}
 
 /* Retired decorations: kept as no-ops so existing markup renders plain. */
 .bg-grid { background-image: none; }
 .text-gradient { color: inherit; }
-
-/* PrimeVue hard-codes 1rem on buttons and fields; the console scale uses 14px. */
-:root .p-button:not(.p-button-sm):not(.p-button-lg),
-:root .p-inputtext:not(.p-inputtext-sm):not(.p-inputtext-lg),
-:root .p-select-label,
-:root .p-togglebutton { font-size: 14px; }
-
-/* PrimeVue popup menus: the focused item is highlighted, the list itself
-   does not need the global focus ring around the whole panel. */
-.p-menu-list:focus-visible { outline: none; }
-
-/* Light mode (status pages) */
-html.light {
-    --color-page: #f8fafc;
-    --color-navy: #f8fafc;
-    --color-surface-0: #ffffff;
-    --color-surface: #ffffff;
-    --color-surface-1: #f3f4f6;
-    --color-text-primary: #0f172a;
-    --color-text-secondary: #475569;
-    --color-text-muted: #9ca3af;
-    --color-border: rgba(0, 0, 0, 0.06);
-    --color-border-hover: rgba(0, 0, 0, 0.10);
-    --color-border-strong: rgba(0, 0, 0, 0.15);
-}
-html.light .glass {
-    background: rgba(255, 255, 255, 0.8);
-}
 
 /* ================================
    Vue Transition Utilities
@@ -316,15 +360,135 @@ html.light .glass {
     transition: transform 300ms ease;
 }
 
-/* ================================
-   Focus Visible
-   ================================ */
-button:focus-visible,
-a:focus-visible,
-input:focus-visible,
-select:focus-visible,
-textarea:focus-visible,
-[tabindex]:focus-visible {
-    outline: 2px solid var(--color-primary-500);
-    outline-offset: 2px;
+/* Focus: the ring is the theme's single `:focus-visible` rule (police.css, `--focus-epaisseur`,
+   `--focus-decalage`, colour `--focus` set above). It also keeps the ring inside the sidebar links,
+   the tab bar, account menu and table frame, which an outline written here would push outside. */
+
+/* Sidebar nav region: fade the edge that still hides items (see AppLayout).
+   The scroll padding keeps a keyboard-focused item (and its ring) clear of the fade.
+   `--rk-menu-coupe` is the bottom edge of the last row shown whole (set by AppLayout): the row the
+   viewport cuts through is hidden instead of left half drawn and unreadable under the fade. */
+.rk-menu-defilement {
+    scroll-padding-block: 32px;
+}
+/* Top edge: an empty 22px band (the chevron sits centred in it) then a short fade, so the cue is not
+   read as belonging to the first visible row. */
+.rk-menu-defilement[data-fade-top] {
+    mask-image: linear-gradient(to bottom, transparent 22px, #000 30px);
+}
+.rk-menu-defilement[data-fade-bottom] {
+    mask-image: linear-gradient(to bottom, #000 calc(var(--rk-menu-coupe, 100%) - 20px), transparent var(--rk-menu-coupe, 100%));
+}
+.rk-menu-defilement[data-fade-top][data-fade-bottom] {
+    mask-image: linear-gradient(to bottom, transparent 22px, #000 30px, #000 calc(var(--rk-menu-coupe, 100%) - 20px), transparent var(--rk-menu-coupe, 100%));
+}
+/* "More" chevrons (set by AppLayout): the fade alone is too faint to read as a cue, and the strip
+   under the last whole row is empty. Drawn on the rail, outside the masked scroller. Static, so
+   nothing to tone down for prefers-reduced-motion. */
+.menu-lateral[data-indice-haut]::before,
+.menu-lateral[data-indice-bas]::after {
+    content: '';
+    position: absolute;
+    left: 50%;
+    width: 7px;
+    height: 7px;
+    border: solid var(--doux);
+    border-width: 0 1.5px 1.5px 0;
+    pointer-events: none;
+}
+.menu-lateral[data-indice-bas]::after {
+    top: calc(var(--rk-indice-bas) + 8px);
+    transform: translateX(-50%) rotate(45deg);
+}
+.menu-lateral[data-indice-haut]::before {
+    top: calc(var(--rk-indice-haut) + 7.5px);
+    transform: translateX(-50%) rotate(-135deg);
+}
+
+/* Desktop page header with the search in the middle (from 1024px). The theme's grid grows its search
+   track (`minmax(0,420px)`) to 420px before the `1fr` title track is sized: titles are cut while the
+   space exists. A grid cannot fix it alone: a `min-content` title
+   track never shrinks, so a long title next to wide actions would overflow instead of ending in "…".
+   So it is a flex row where:
+   - each side keeps the same reserve, `--rk-entete-cote`: half of what a 420px search leaves, and at
+     least 12rem. While the title and the actions fit in it, the search has the same place and width on
+     every page (centred once the window is wide enough);
+   - when a side is wider, the search shrinks first (huge flex-shrink, down to 12rem), then the title
+     block (its unused reserve, then the title, with an ellipsis). The actions never shrink;
+   - the title block is a small grid whose empty second row (the `::after`) is as wide as the reserve:
+     the block asks for the larger of the reserve and its title, and `max-width: 100%` lets it give it
+     back as a last resort;
+   - the surtitle is size-contained, so it never widens the block. The page subtitle is no longer in
+     this header: PageHeader shows it in full at the top of the content.
+   Unlayered, so it wins over the theme. */
+.rk-entete .entete-page-centre {
+    --rk-entete-cote: max(12rem, 50cqi - 210px - var(--espace-3));
+    container-type: inline-size;
+    display: flex;
+}
+.rk-entete .entete-page-centre .entete-gauche {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: 0;
+    flex: 0 1 auto;
+}
+.rk-entete .entete-page-centre .entete-gauche::after {
+    content: '';
+    grid-column: 1 / -1;
+    width: var(--rk-entete-cote);
+    max-width: 100%;
+}
+.rk-entete .entete-page-centre .entete-centre {
+    flex: 0 100000 420px;
+    min-width: 12rem;
+}
+.rk-entete .entete-page-centre .entete-actions {
+    flex: none;
+    justify-content: flex-end;
+    min-width: var(--rk-entete-cote);
+}
+.rk-entete .entete-page-centre .entete-rubrique {
+    contain: inline-size;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.rk-entete .entete-page-centre .entete-ligne {
+    flex-wrap: wrap;
+    column-gap: 0;
+    max-height: 1lh;
+    overflow: clip;
+    font-size: var(--taille-xl);
+}
+
+/* The mobile tab bar sits over scrolling content: the theme's frosted glass lets the text behind it
+   show through, so it is a plain opaque bar (the glass fallback colour). Unlayered, so it wins. */
+.barre-onglets {
+    background: var(--verre-repli);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+}
+
+/* The collapsed rail (64px) opens the site list beside it, outside the column:
+   the design system's `overflow: hidden` on the sidebar would clip it. */
+.menu-lateral.rk-menu {
+    overflow: visible;
+}
+
+/* The account block in the "More" side panel keeps its menu inside the panel (no `tactile`, which
+   teleports the menu to <body>, under the top layer of a modal <dialog>). Same 44px rows as the
+   tactile menu. */
+.rk-panneau-lateral .compte-ligne,
+.rk-panneau-lateral .compte-segments button {
+    min-height: var(--hauteur-controle-l);
+}
+
+/* Chart tooltips sit over busy plots: opaque, not frosted.
+   Search palette: a scrolling list inside a backdrop-filter element drops rows when Chrome composites it. */
+.verre-flottant.infobulle-opaque,
+.verre-flottant.palette-opaque {
+    background: var(--verre-repli);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+    box-shadow: var(--verre-reflet), var(--ombre-flottante);
 }

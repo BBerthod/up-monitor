@@ -26,6 +26,7 @@ class MonitorLighthouseScore extends Model
         'cls',
         'tbt',
         'benchmark_index',
+        'lcp_element',
         'speed_index',
         'field_lcp_ms',
         'field_lcp_category',

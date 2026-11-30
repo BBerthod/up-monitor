@@ -1,0 +1,69 @@
+/* Le fond plein sert aussi aux navigateurs sans backdrop-filter. */
+@layer radiank {
+.verre, .verre-flottant {
+  background-color: var(--verre-repli);
+}
+.verre { box-shadow: var(--verre-reflet), var(--ombre-carte); }
+.verre-flottant { box-shadow: var(--verre-reflet), var(--ombre-flottante); }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .verre {
+    background-color: var(--verre);
+    background-image: var(--verre-lumiere);
+    -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+  }
+  .verre-flottant {
+    background-color: var(--verre-flottant);
+    background-image: var(--verre-lumiere);
+    -webkit-backdrop-filter: blur(var(--flou-flottant)) saturate(var(--saturation-flottant));
+    backdrop-filter: blur(var(--flou-flottant)) saturate(var(--saturation-flottant));
+  }
+}
+/* Verre fort : menu latéral et barre d'onglets, plus dense que les cartes ; les menus flottants conservent leur voile opaque. */
+.navigation-verre {
+  --verre-flottant: var(--verre-fort);
+  --flou-flottant: var(--flou-verre);
+  --saturation-flottant: var(--saturation-verre);
+}
+/* Une feuille porte un formulaire : fond plein, pour que le contenu du dessous ne se lise pas au travers. */
+.panneau-feuille.verre-flottant {
+  background: var(--verre-repli);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+/* Une préférence de lisibilité prime sur la matière, même avec le flou disponible. */
+@media (prefers-reduced-transparency: reduce) {
+  .verre, .verre-flottant {
+    background: var(--verre-repli);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+
+/* Carte dans un conteneur .verre : reflet sans flou propre, bordure et rayon fournis par l'élément. */
+.verre-carte {
+  background-color: var(--verre);
+  background-image: var(--verre-lumiere);
+  border-color: var(--bord);
+  box-shadow: var(--verre-reflet);
+}
+/* La transparence réduite remplace le voile et son dégradé par une surface pleine. */
+@media (prefers-reduced-transparency: reduce) {
+  /* Repli opaque des cartes sans flou propre. */
+  .verre-carte { background: var(--surface-2); }
+}
+
+/* Couleurs forcées : le voile, son dégradé et ses ombres disparaissent ; le verre devient la surface opaque du système, bordée pour se
+   détacher du fond. Les couleurs système écrites ici sont respectées telles quelles, sans `forced-color-adjust`. */
+@media (forced-colors: active) {
+  .verre, .verre-flottant, .verre-carte {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+}

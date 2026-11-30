@@ -14,18 +14,13 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Daily fan-out: picks every active Site due for its periodic report today and
+ * Daily fan-out: picks every active Site due for its periodic report and
  * dispatches one SendSiteReport job per site.
  *
- * Due today means:
- *   - report_frequency = weekly  AND today is Monday, OR
- *   - report_frequency = monthly AND today is the 1st of the month,
- *   AND last_report_sent_at is null or was before today (idempotency guard —
- *   a re-run of this job on the same day, or a scheduler overlap, does not
- *   re-send a report that already went out today).
- *
- * A single site failing to dispatch does not stop the rest — errors are caught
- * and logged per site, same pattern as SendWeeklyReports.
+ * Due means last_report_sent_at is null or earlier than the current period
+ * start (Monday 00:00 for weekly, 1st of month for monthly). A missed Monday
+ * is therefore caught up on the next daily run. SendSiteReport is unique per
+ * site+frequency so a retry or overlapping dispatch does not double-send.
  */
 class DispatchSiteReports implements ShouldQueue
 {
@@ -44,27 +39,25 @@ class DispatchSiteReports implements ShouldQueue
 
     public function handle(): void
     {
-        $today = Carbon::now();
-        $startOfToday = $today->copy()->startOfDay();
-
-        $dueFrequencies = [];
-        if ($today->isMonday()) {
-            $dueFrequencies[] = ReportFrequency::WEEKLY->value;
-        }
-        if ($today->day === 1) {
-            $dueFrequencies[] = ReportFrequency::MONTHLY->value;
-        }
-
-        if ($dueFrequencies === []) {
-            return;
-        }
+        $now = Carbon::now();
+        $startOfWeek = $now->copy()->startOfWeek(Carbon::MONDAY)->startOfDay();
+        $startOfMonth = $now->copy()->startOfMonth()->startOfDay();
 
         Site::withoutGlobalScopes()
             ->active()
-            ->whereIn('report_frequency', $dueFrequencies)
-            ->where(fn ($q) => $q
-                ->whereNull('last_report_sent_at')
-                ->orWhere('last_report_sent_at', '<', $startOfToday))
+            ->where(function ($q) use ($startOfWeek, $startOfMonth) {
+                $q->where(function ($q) use ($startOfWeek) {
+                    $q->where('report_frequency', ReportFrequency::WEEKLY->value)
+                        ->where(fn ($q) => $q
+                            ->whereNull('last_report_sent_at')
+                            ->orWhere('last_report_sent_at', '<', $startOfWeek));
+                })->orWhere(function ($q) use ($startOfMonth) {
+                    $q->where('report_frequency', ReportFrequency::MONTHLY->value)
+                        ->where(fn ($q) => $q
+                            ->whereNull('last_report_sent_at')
+                            ->orWhere('last_report_sent_at', '<', $startOfMonth));
+                });
+            })
             ->chunkById(50, function ($sites) {
                 foreach ($sites as $site) {
                     try {

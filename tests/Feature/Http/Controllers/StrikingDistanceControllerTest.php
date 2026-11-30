@@ -85,6 +85,36 @@ class StrikingDistanceControllerTest extends TestCase
         );
     }
 
+    public function test_counter_matches_the_list_it_labels(): void
+    {
+        $user = $this->createUserWithTeam();
+
+        Insight::factory()->unacknowledged()->create([
+            'team_id' => $user->team_id,
+            'type' => InsightType::STRIKING_DISTANCE->value,
+            'severity' => InsightSeverity::OPPORTUNITY->value,
+            'impact_score' => 80,
+        ]);
+
+        // Inbox badge material: open WARNING/CRITICAL insights of other types.
+        foreach ([InsightType::TRAFFIC_CHANGE, InsightType::SSL_EXPIRY] as $type) {
+            Insight::factory()->unacknowledged()->create([
+                'team_id' => $user->team_id,
+                'type' => $type->value,
+                'severity' => InsightSeverity::WARNING->value,
+                'impact_score' => 70,
+            ]);
+        }
+
+        $response = $this->actingAs($user)->get(route('striking-distance.index'));
+
+        $response->assertOk();
+        $response->assertInertia(fn ($page) => $page
+            ->has('items.data', 1)
+            ->where('counts.total', 1)
+        );
+    }
+
     public function test_all_severities_are_included(): void
     {
         $user = $this->createUserWithTeam();

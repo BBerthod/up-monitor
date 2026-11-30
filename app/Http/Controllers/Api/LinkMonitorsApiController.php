@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Artisan;
 
 /**
@@ -15,11 +16,16 @@ use Illuminate\Support\Facades\Artisan;
  */
 class LinkMonitorsApiController extends Controller
 {
-    public function link(): JsonResponse
+    public function link(Request $request): JsonResponse
     {
+        // Scoped to the caller's team: the command otherwise walks every team
+        // and prints their monitor names and URLs.
+        $teamId = $request->user()->team_id;
+        abort_if($teamId === null, 403);
+
         // Run synchronously — the command is fast (a handful of monitors) and the
         // caller wants the result immediately. Capture the textual output.
-        Artisan::call('sites:link-monitors');
+        Artisan::call('sites:link-monitors', ['--team' => $teamId]);
 
         return response()->json([
             'dispatched' => true,

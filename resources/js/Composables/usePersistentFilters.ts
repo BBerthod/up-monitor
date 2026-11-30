@@ -17,7 +17,12 @@ export function usePersistentFilters<T extends Record<string, unknown>>(
      * Props to partial-reload when filters change. Without it every filter
      * tweak re-fetched the page's entire prop payload.
      */
-    only: string[] = []
+    only: string[] = [],
+    /**
+     * Keys sent with the request but never stored: a one-off drill-down (an id
+     * from a link) must not come back as the default view on the next visit.
+     */
+    transient: string[] = []
 ) {
     const filters = ref<T>({ ...initialFilters }) as { value: T }
     const isInitialized = ref(false)
@@ -46,7 +51,9 @@ export function usePersistentFilters<T extends Record<string, unknown>>(
     const saveFilters = (newFilters: T) => {
         try {
             const data: StoredFilters<T> = {
-                filters: newFilters,
+                filters: Object.fromEntries(
+                    Object.entries(newFilters).filter(([k]) => !transient.includes(k))
+                ) as T,
                 timestamp: Date.now(),
             }
             localStorage.setItem(storageKey, JSON.stringify(data))

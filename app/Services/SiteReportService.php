@@ -68,6 +68,8 @@ class SiteReportService
 {
     public function __construct(
         private readonly HealthScoreService $healthScore,
+        private readonly WhatChangedService $whatChanged,
+        private readonly SearchClicksService $searchClicks,
     ) {}
 
     /**
@@ -83,6 +85,7 @@ class SiteReportService
      *   monitors: list<array>,
      *   incidents: list<array>,
      *   gsc: ?array,
+     *   search_clicks: ?array,
      *   ga4: ?array,
      *   lighthouse: ?array,
      *   insights: list<array>,
@@ -97,6 +100,7 @@ class SiteReportService
 
         $uptime = $this->uptimeSection($monitorIds, $periodStart, $periodEnd, $previousStart, $previousEnd);
         $gsc = $this->gscSection($site, $periodStart, $periodEnd, $previousStart, $previousEnd);
+        $searchClicks = $this->searchClicksSection($site, $periodEnd);
         $ga4 = $this->ga4Section($site, $periodStart, $periodEnd, $previousStart, $previousEnd);
         $lighthouse = $this->lighthouseSection($monitorIds);
         $health = $this->healthSection($site, $monitorIds);
@@ -116,13 +120,14 @@ class SiteReportService
                 'label' => $this->periodLabel($frequency, $periodStart, $periodEnd),
             ],
             'comparison_label' => $comparisonLabel,
-            'summary' => $this->buildSummary($uptime, $gsc, $ga4, $insights, $comparisonLabel),
+            'summary' => $this->buildSummary($uptime, $gsc, $ga4, $insights, $comparisonLabel, $searchClicks),
             'health' => $health,
             'gauges' => $this->gaugesSection($site, $frequency, $health, $uptime, $gsc, $lighthouse, $monitorIds, $periodStart, $periodEnd, $comparisonLabel),
             'uptime' => $uptime,
             'monitors' => $this->monitorsSection($monitors, $periodStart, $periodEnd),
             'incidents' => $this->incidentsSection($monitorIds, $periodStart, $periodEnd),
             'gsc' => $gsc,
+            'search_clicks' => $searchClicks,
             'ga4' => $ga4,
             'lighthouse' => $lighthouse,
             'insights' => $insights,
@@ -417,19 +422,19 @@ class SiteReportService
     {
         $siteKey = $this->siteKey($site);
 
-        $clicks = $this->latestMetric($siteKey, KpiSource::GSC, 'clicks_28d', $start, $end);
-        $impressions = $this->latestMetric($siteKey, KpiSource::GSC, 'impressions_28d', $start, $end);
-        $position = $this->latestMetric($siteKey, KpiSource::GSC, 'position_28d', $start, $end);
-        $ctr = $this->latestMetric($siteKey, KpiSource::GSC, 'ctr_28d', $start, $end);
+        $clicks = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'clicks_28d', $start, $end);
+        $impressions = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'impressions_28d', $start, $end);
+        $position = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'position_28d', $start, $end);
+        $ctr = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'ctr_28d', $start, $end);
 
         if ($clicks === null && $impressions === null && $position === null) {
             return null;
         }
 
-        $clicksPrevious = $this->latestMetric($siteKey, KpiSource::GSC, 'clicks_28d', $previousStart, $previousEnd);
-        $impressionsPrevious = $this->latestMetric($siteKey, KpiSource::GSC, 'impressions_28d', $previousStart, $previousEnd);
-        $positionPrevious = $this->latestMetric($siteKey, KpiSource::GSC, 'position_28d', $previousStart, $previousEnd);
-        $ctrPrevious = $this->latestMetric($siteKey, KpiSource::GSC, 'ctr_28d', $previousStart, $previousEnd);
+        $clicksPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'clicks_28d', $previousStart, $previousEnd);
+        $impressionsPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'impressions_28d', $previousStart, $previousEnd);
+        $positionPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'position_28d', $previousStart, $previousEnd);
+        $ctrPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GSC, 'ctr_28d', $previousStart, $previousEnd);
 
         $ctr ??= ($clicks !== null && $impressions !== null && $impressions > 0)
             ? round($clicks / $impressions * 100, 2)
@@ -449,6 +454,34 @@ class SiteReportService
     }
 
     // ──────────────────────────────────────────────────────────
+    // SEO — Google + Bing clicks
+    // ──────────────────────────────────────────────────────────
+
+    /**
+     * Search clicks of both engines over the 28 days ending with the report
+     * period (`$periodEnd` is exclusive, so the last day read is the day before).
+     * `delta` has the shape of the other sections' deltas (diff in clicks).
+     *
+     * @return array{total: int, previous: int|null, change_pct: float|null, delta: array{previous: float, diff: float, tone: string}|null, google: array|null, bing: array|null}|null
+     */
+    private function searchClicksSection(Site $site, Carbon $periodEnd): ?array
+    {
+        $clicks = $this->searchClicks->forSite($site, $periodEnd->copy()->subDay());
+
+        if ($clicks['total'] === null) {
+            return null;
+        }
+
+        return $clicks + [
+            'delta' => $this->delta(
+                (float) $clicks['total'],
+                $clicks['previous'] !== null ? (float) $clicks['previous'] : null,
+                lowerIsBetter: false,
+            ),
+        ];
+    }
+
+    // ──────────────────────────────────────────────────────────
     // SEO — Google Analytics 4
     // ──────────────────────────────────────────────────────────
 
@@ -456,19 +489,35 @@ class SiteReportService
     {
         $siteKey = $this->siteKey($site);
 
-        $users = $this->latestMetric($siteKey, KpiSource::GA4, 'users_28d', $start, $end);
-        $sessions = $this->latestMetric($siteKey, KpiSource::GA4, 'sessions_28d', $start, $end);
+        $users = $this->latestMetric($siteKey, $site->id, KpiSource::GA4, 'users_28d', $start, $end);
+        $sessions = $this->latestMetric($siteKey, $site->id, KpiSource::GA4, 'sessions_28d', $start, $end);
 
         if ($users === null && $sessions === null) {
             return null;
         }
 
-        $usersPrevious = $this->latestMetric($siteKey, KpiSource::GA4, 'users_28d', $previousStart, $previousEnd);
-        $sessionsPrevious = $this->latestMetric($siteKey, KpiSource::GA4, 'sessions_28d', $previousStart, $previousEnd);
+        $usersPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GA4, 'users_28d', $previousStart, $previousEnd);
+        $sessionsPrevious = $this->latestMetric($siteKey, $site->id, KpiSource::GA4, 'sessions_28d', $previousStart, $previousEnd);
+
+        $usersDelta = $this->delta($users, $usersPrevious, lowerIsBetter: false);
+
+        // A users rise on a bot-like engagement rate is not growth: same rule as
+        // WhatChangedService (rise only, rate strictly under the threshold once rounded).
+        $engagementRate = $usersDelta !== null && $usersDelta['diff'] > 0
+            ? $this->whatChanged->botLikeEngagementRate(
+                $this->latestMetric($siteKey, $site->id, KpiSource::GA4, 'engagement_rate_28d', $start, $end)
+            )
+            : null;
+
+        if ($engagementRate !== null) {
+            $usersDelta['tone'] = 'neutral';
+        }
 
         return [
             'users' => $users,
-            'users_delta' => $this->delta($users, $usersPrevious, lowerIsBetter: false),
+            'users_delta' => $usersDelta,
+            'likely_non_human' => $engagementRate !== null,
+            'engagement_rate' => $engagementRate,
             'sessions' => $sessions,
             'sessions_delta' => $this->delta($sessions, $sessionsPrevious, lowerIsBetter: false),
         ];
@@ -484,11 +533,12 @@ class SiteReportService
      * docblock — these are cumulative totals, not per-period figures, so the
      * "current" value for a period is simply its latest reading in-window).
      * Half-open, same convention as every other period query in this service.
-     * Returns null when no snapshot falls in that window at all.
+     * Returns null when no snapshot falls in that window at all. Only this site's
+     * own rows are read.
      */
-    private function latestMetric(string $site, KpiSource $source, string $metric, Carbon $start, Carbon $end): ?float
+    private function latestMetric(string $site, int $siteId, KpiSource $source, string $metric, Carbon $start, Carbon $end): ?float
     {
-        $value = KpiSnapshot::where('site', $site)
+        $value = KpiSnapshot::forSite($site, $siteId)
             ->where('source', $source->value)
             ->where('metric', $metric)
             ->where('captured_at', '>=', $start)
@@ -770,7 +820,7 @@ class SiteReportService
      */
     private function cruxMetric(Site $site, string $metric, Carbon $start, Carbon $end): ?float
     {
-        $value = KpiSnapshot::where('site', $site->primary_domain)
+        $value = KpiSnapshot::forSite($site->primary_domain, $site->id)
             ->where('source', KpiSource::CRUX->value)
             ->where('metric', $metric)
             ->where('captured_at', '>=', $start)
@@ -829,7 +879,7 @@ class SiteReportService
      * Every fragment comes from lang/fr/reports.php — no text is composed
      * ad hoc here, only which fragment applies and its placeholders.
      */
-    private function buildSummary(array $uptime, ?array $gsc, ?array $ga4, array $insights, string $comparisonLabel): string
+    private function buildSummary(array $uptime, ?array $gsc, ?array $ga4, array $insights, string $comparisonLabel, ?array $searchClicks = null): string
     {
         $clauses = [];
 
@@ -854,7 +904,9 @@ class SiteReportService
         $candidates = array_values(array_filter([
             $this->summaryCandidate('Disponibilité', $uptime['uptime_pct_delta'], ' pt', 1),
             $this->summaryCandidate('Temps de réponse', $uptime['avg_response_ms_delta'], ' ms', 0),
-            $gsc !== null ? $this->summaryCandidate('Clics Google', $gsc['clicks_delta'], '', 0) : null,
+            $searchClicks !== null
+                ? $this->summaryCandidate('Clics Google + Bing', $searchClicks['delta'], '', 0)
+                : ($gsc !== null ? $this->summaryCandidate('Clics Google', $gsc['clicks_delta'], '', 0) : null),
             $gsc !== null ? $this->summaryCandidate('Position moyenne', $gsc['position_delta'], '', 1) : null,
             $ga4 !== null ? $this->summaryCandidate('Visiteurs', $ga4['users_delta'], '', 0) : null,
         ]));
@@ -875,6 +927,12 @@ class SiteReportService
                 'label' => $negative['label'],
                 'diff' => $negative['formatted'],
                 'comparison' => $comparisonLabel,
+            ], 'fr');
+        }
+
+        if (! empty($ga4['likely_non_human'])) {
+            $clauses[] = __('reports.summary.users_non_human', [
+                'rate' => ReportFormatter::number($ga4['engagement_rate'], 1),
             ], 'fr');
         }
 

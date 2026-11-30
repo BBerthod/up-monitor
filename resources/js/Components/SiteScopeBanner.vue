@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
+import { Bouton, Icone } from '../../theme/src/vue'
 import type { SiteScope } from '@/Types/page'
 
 const page = usePage()
@@ -42,27 +43,18 @@ const viewAll = () => {
     >
         <div class="flex items-center gap-2 min-w-0">
             <!-- Scope icon -->
-            <svg
-                class="w-3.5 h-3.5 shrink-0"
-                :class="isUnassigned ? 'text-amber-400' : 'text-emerald-400'"
-                viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
-            >
-                <circle cx="12" cy="12" r="10"/>
-                <line x1="2" y1="12" x2="22" y2="12"/>
-                <path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/>
-            </svg>
+            <Icone nom="globe" taille="xs" class="shrink-0" :class="isUnassigned ? 'text-amber-400' : 'text-[var(--succes)]'" />
             <span class="truncate font-medium">{{ label }}</span>
         </div>
 
-        <button
-            @click="viewAll"
-            :class="[
-                'shrink-0 font-medium underline underline-offset-2 hover:no-underline transition-all',
-                isUnassigned ? 'text-amber-300 hover:text-amber-200' : 'text-emerald-300 hover:text-emerald-200',
-            ]"
+        <Bouton
+            variante="discret"
+            taille="petit"
+            class="shrink-0"
             aria-label="Clear site filter and view all"
+            @click="viewAll"
         >
             View all
-        </button>
+        </Bouton>
     </div>
 </template>

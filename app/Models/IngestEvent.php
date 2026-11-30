@@ -13,6 +13,7 @@ class IngestEvent extends Model
 
     protected $fillable = [
         'source_id',
+        'issue_id',
         'type',
         'level',
         'message',
@@ -35,6 +36,11 @@ class IngestEvent extends Model
     public function source(): BelongsTo
     {
         return $this->belongsTo(IngestSource::class, 'source_id');
+    }
+
+    public function issue(): BelongsTo
+    {
+        return $this->belongsTo(IngestIssue::class, 'issue_id');
     }
 
     public function shouldNotify(): bool

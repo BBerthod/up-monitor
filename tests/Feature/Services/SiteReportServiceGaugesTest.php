@@ -65,8 +65,8 @@ class SiteReportServiceGaugesTest extends TestCase
 
         MonitorCheck::factory()->count(5)->create(['monitor_id' => $monitor->id, 'checked_at' => '2026-09-15 12:00:00', 'response_time_ms' => 300]);
         MonitorLighthouseScore::factory()->create(['monitor_id' => $monitor->id, 'performance' => 80, 'accessibility' => 80, 'best_practices' => 80, 'seo' => 80, 'scored_at' => '2026-09-18 00:00:00']);
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 5, 'captured_at' => '2026-09-16 00:00:00']);
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::CRUX->value, 'metric' => 'lcp_p75', 'value' => 2000, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::GSC->value, 'metric' => 'position_28d', 'value' => 5, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::CRUX->value, 'metric' => 'lcp_p75', 'value' => 2000, 'captured_at' => '2026-09-16 00:00:00']);
 
         $report = $this->service()->generate($site, ReportFrequency::WEEKLY);
 
@@ -196,6 +196,7 @@ class SiteReportServiceGaugesTest extends TestCase
 
         KpiSnapshot::factory()->create([
             'site' => 'example.com', // CruxCollector's key: raw primary_domain, not siteKey().
+            'site_id' => $site->id,
             'source' => KpiSource::CRUX->value,
             'metric' => 'lcp_p75',
             'value' => 5000, // ms — above the lenient 4.0s yellow ceiling.
@@ -203,6 +204,7 @@ class SiteReportServiceGaugesTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::CRUX->value,
             'metric' => 'inp_p75',
             'value' => 150,
@@ -210,6 +212,7 @@ class SiteReportServiceGaugesTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::CRUX->value,
             'metric' => 'cls_p75',
             'value' => 0.05,
@@ -242,6 +245,7 @@ class SiteReportServiceGaugesTest extends TestCase
         // Wrong key — the www-stripped siteKey() convention, not CruxCollector's raw primary_domain.
         KpiSnapshot::factory()->create([
             'site' => 'www.example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::CRUX->value,
             'metric' => 'lcp_p75',
             'value' => 3200,
@@ -286,6 +290,7 @@ class SiteReportServiceGaugesTest extends TestCase
 
         KpiSnapshot::factory()->create([
             'site' => 'example.com',
+            'site_id' => $site->id,
             'source' => KpiSource::GSC->value,
             'metric' => 'position_28d',
             'value' => 15,
@@ -350,9 +355,9 @@ class SiteReportServiceGaugesTest extends TestCase
         $site = Site::factory()->for($team)->create(['primary_domain' => 'example.com']);
         Monitor::factory()->for($team)->create(['site_id' => $site->id]);
 
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::CRUX->value, 'metric' => 'lcp_p75', 'value' => 2000, 'captured_at' => '2026-09-16 00:00:00']);
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::CRUX->value, 'metric' => 'inp_p75', 'value' => 150, 'captured_at' => '2026-09-16 00:00:00']);
-        KpiSnapshot::factory()->create(['site' => 'example.com', 'source' => KpiSource::CRUX->value, 'metric' => 'cls_p75', 'value' => 0.05, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::CRUX->value, 'metric' => 'lcp_p75', 'value' => 2000, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::CRUX->value, 'metric' => 'inp_p75', 'value' => 150, 'captured_at' => '2026-09-16 00:00:00']);
+        KpiSnapshot::factory()->create(['site' => 'example.com', 'site_id' => $site->id, 'source' => KpiSource::CRUX->value, 'metric' => 'cls_p75', 'value' => 0.05, 'captured_at' => '2026-09-16 00:00:00']);
 
         $report = $this->service()->generate($site, ReportFrequency::WEEKLY);
 

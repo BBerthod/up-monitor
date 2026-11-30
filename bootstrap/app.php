@@ -3,6 +3,7 @@
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withRouting(
@@ -13,6 +14,18 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/health',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        // TLS ends at the reverse proxy, so the scheme must come from X-Forwarded-Proto
+        // or redirects built from the request (url.intended, back) point to http://.
+        // X-Forwarded-For gives rate limiters the real client. Both are honoured only from
+        // the peers in config('trustedproxy.proxies'), and only with the proxy secret when
+        // config('trustedproxy.secret') is set; both are read by TrustProxies at request time
+        // (config is not loaded yet here). Host/Port stay ignored so the host is never spoofed.
+        $middleware->trustProxies(headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PROTO);
+        $middleware->replace(\Illuminate\Http\Middleware\TrustProxies::class, \App\Http\Middleware\TrustProxies::class);
+
+        // Global, so it runs before the throttle middleware of both web and api groups.
+        $middleware->append(\App\Http\Middleware\TrustCloudflareClientIp::class);
+
         $middleware->api(prepend: [
             \Illuminate\Routing\Middleware\ThrottleRequests::class.':api',
         ]);
@@ -24,7 +37,15 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'admin' => \App\Http\Middleware\IsAdmin::class,
+            // Declares the token abilities an API route accepts; read by RequireDeclaredTokenAbility.
+            'ability' => \Laravel\Sanctum\Http\Middleware\CheckForAnyAbility::class,
         ]);
+
+        // Refuse restricted tokens before route model binding resolves any id.
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\SubstituteBindings::class,
+            prepend: \App\Http\Middleware\RequireDeclaredTokenAbility::class,
+        );
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         //

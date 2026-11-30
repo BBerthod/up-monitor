@@ -2,6 +2,7 @@
 
 namespace App\Jobs;
 
+use App\Models\Team;
 use App\Services\OrphanMonitorDetector;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -12,8 +13,8 @@ use Illuminate\Support\Facades\Log;
 use Throwable;
 
 /**
- * Runs the orphan-monitor detector across all teams and persists / maintains
- * the corresponding HEALTH_DROP Insights.
+ * Runs the orphan-monitor detector across all teams (or the one team of an
+ * on-demand insight run) and persists / maintains the corresponding HEALTH_DROP Insights.
  *
  * Dispatched as a standalone job from DispatchInsights (not per-monitor, because
  * the detector evaluates all teams at once and requires no site-specific data).
@@ -30,7 +31,10 @@ class DetectOrphanMonitors implements ShouldQueue
 
     public int $timeout = 120;
 
-    public function __construct()
+    /**
+     * @param  int|null  $teamId  Restrict the scan to one team (on-demand insight run). Null = every team (scheduler).
+     */
+    public function __construct(public readonly ?int $teamId = null)
     {
         $this->onQueue('monitors');
     }
@@ -38,9 +42,14 @@ class DetectOrphanMonitors implements ShouldQueue
     public function handle(OrphanMonitorDetector $detector): void
     {
         try {
-            $count = $detector->evaluateAll();
+            if ($this->teamId === null) {
+                $count = $detector->evaluateAll();
+            } else {
+                $team = Team::find($this->teamId);
+                $count = $team !== null ? $detector->evaluateTeam($team) : 0;
+            }
 
-            Log::info('OrphanMonitorDetector completed', ['orphan_total' => $count]);
+            Log::info('OrphanMonitorDetector completed', ['team_id' => $this->teamId, 'orphan_total' => $count]);
         } catch (Throwable $e) {
             Log::error('OrphanMonitorDetector failed', [
                 'error' => $e->getMessage(),

@@ -2,6 +2,7 @@
 
 namespace Database\Factories;
 
+use App\Enums\HeartbeatKind;
 use App\Models\Heartbeat;
 use App\Models\Team;
 use Illuminate\Database\Eloquent\Factories\Factory;
@@ -20,6 +21,7 @@ class HeartbeatFactory extends Factory
             'team_id' => Team::factory(),
             'site_id' => null,
             'name' => $this->faker->words(3, true),
+            'kind' => HeartbeatKind::CRON,
             'token_hash' => Heartbeat::hashToken(Str::random(48)),
             // Hourly with 10 minutes of grace: a common enough shape to make
             // the arithmetic in tests obvious.
@@ -29,6 +31,14 @@ class HeartbeatFactory extends Factory
             'alerted_at' => null,
             'is_active' => true,
         ];
+    }
+
+    /**
+     * A backup: its pings carry a size, so an abnormally small run is flagged.
+     */
+    public function backup(): static
+    {
+        return $this->state(fn (): array => ['kind' => HeartbeatKind::BACKUP]);
     }
 
     /**

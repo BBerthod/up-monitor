@@ -64,7 +64,7 @@ class CheckService
                 $previousCheck = $recentChecks->skip(1)->first();
                 $wasUp = $previousCheck === null || $previousCheck->status === CheckStatus::UP;
 
-                if ($wasUp && ! $isUp) {
+                if (! $isUp && ($wasUp || ! $monitor->incidents()->availability()->whereNull('resolved_at')->exists())) {
                     // Anti-flapping guard: if a previous incident was resolved very
                     // recently (within the configured flap window), reopen it instead
                     // of creating a new one. This collapses rapid down/up oscillations
@@ -73,8 +73,9 @@ class CheckService
                     $flapWindowMinutes = config('monitoring.flap_window_minutes', 10);
                     $incident = null;
 
-                    if ($flapWindowMinutes > 0) {
+                    if ($wasUp && $flapWindowMinutes > 0) {
                         $recentlyResolved = $monitor->incidents()
+                            ->availability()
                             ->whereNotNull('resolved_at')
                             ->latest('resolved_at')
                             ->first();
@@ -120,8 +121,9 @@ class CheckService
                         event(new IncidentCreated($incident));
                         MetricsService::invalidateCache($monitor->team_id);
 
-                        // Notify immediately only when the threshold is 1 (default behaviour).
-                        if ($alertAfter <= 1) {
+                        // A safety-net closure may leave the failure count already past the threshold.
+                        $consecutiveFailures = $recentChecks->takeWhile(fn (MonitorCheck $c): bool => $c->status !== CheckStatus::UP)->count();
+                        if ($consecutiveFailures >= $alertAfter) {
                             $this->notificationService->notifyDown($monitor, $incident, $check);
                         }
                     }
@@ -139,6 +141,7 @@ class CheckService
                     // Fire the notification exactly when we cross the configured threshold.
                     if ($consecutiveFailures === $alertAfter) {
                         $incident = $monitor->incidents()
+                            ->availability()
                             ->whereNull('resolved_at')
                             ->latest('started_at')
                             ->first();
@@ -153,8 +156,8 @@ class CheckService
                     // not be force-resolved here — they track content/redirect/sitemap health
                     // independently of the HTTP check status.
                     $openIncidents = $monitor->incidents()
+                        ->availability()
                         ->whereNull('resolved_at')
-                        ->whereNull('functional_check_id')
                         ->get();
 
                     foreach ($openIncidents as $incident) {
@@ -169,6 +172,11 @@ class CheckService
                 }
 
                 $this->checkThresholds($monitor, $check);
+
+                // Flap mute is lifted only after the monitor stays up with no new
+                // incident for stable_minutes. That can happen on an UP→UP check,
+                // which never calls notifyUp(), so recovery must run on every check.
+                $this->notificationService->recoverFlappingIfStable($monitor, $isUp, $check);
             } finally {
                 $lock->release();
             }
@@ -233,7 +241,11 @@ class CheckService
                 $this->notificationService->notifyDown($monitor, $incident);
             }
 
-            $incident = $openUnnotified->whereNull('functional_check_id')->first();
+            $incident = $monitor->incidents()
+                ->availability()
+                ->whereKey($openUnnotified->modelKeys())
+                ->latest('started_at')
+                ->first();
 
             if ($incident === null) {
                 return;

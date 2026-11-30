@@ -30,10 +30,16 @@ class ImportServersCommand extends Command
         }
 
         $token = config('services.dokploy.api_token');
-        $baseUrl = config('services.dokploy.base_url', 'https://dokploy.example.com');
+        $baseUrl = config('services.dokploy.base_url');
 
         if (empty($token)) {
             $this->error('Dokploy API token is not configured (services.dokploy.api_token).');
+
+            return self::FAILURE;
+        }
+
+        if (empty($baseUrl)) {
+            $this->error('Dokploy base URL is not configured (services.dokploy.base_url).');
 
             return self::FAILURE;
         }

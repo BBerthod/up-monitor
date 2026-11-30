@@ -46,7 +46,7 @@ const safePlan: ActionPlanData = {
     <div class="space-y-8">
         <PageHeader title="Action Plan" description="Your top SEO & business priorities, ranked by ROI">
             <template #actions>
-                <span v-if="counts?.critical" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 border border-red-500/20 text-red-400 text-xs font-semibold">
+                <span v-if="counts?.critical" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-red-500/10 border border-red-500/20 text-[var(--danger)] text-xs font-semibold">
                     {{ counts.critical }} critical
                 </span>
             </template>

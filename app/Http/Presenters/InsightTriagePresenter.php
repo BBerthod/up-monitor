@@ -3,6 +3,9 @@
 namespace App\Http\Presenters;
 
 use App\Models\Insight;
+use App\Services\Tascinx\TascinxAgentDispatcher;
+use App\Services\Tascinx\TascinxTaskService;
+use App\Services\TeamSettings;
 
 /**
  * Canonical triage card serialisation — shared by DashboardController and InboxController.
@@ -12,6 +15,8 @@ class InsightTriagePresenter
 {
     public static function present(Insight $insight): array
     {
+        $board = self::boardFor($insight);
+
         return [
             'id' => $insight->id,
             'severity' => $insight->severity->value,
@@ -33,12 +38,27 @@ class InsightTriagePresenter
             'fix_url' => route('insights.fix', $insight->id),
             'acknowledge_url' => route('insights.acknowledge', $insight->id),
             'snooze_url' => route('insights.snooze', $insight->id),
-            // Null while the integration is off, so the button simply does not
-            // render rather than posting to an endpoint that would refuse.
-            'vikunja_url' => config('vikunja.enabled')
-                ? route('insights.vikunja', $insight->id)
+            // The board button: Tascinx when enabled for the team, else Vikunja
+            // (the route keeps its historical name). Null while both are off, so
+            // the button simply does not render rather than posting to an
+            // endpoint that would refuse.
+            'vikunja_url' => $board !== null ? route('insights.vikunja', $insight->id) : null,
+            'board_name' => $board,
+            // "Send to Claude / Codex": null while the feature is off, so the actions do not render.
+            'agent_url' => app(TascinxAgentDispatcher::class)->isEnabledFor($insight->team_id)
+                ? route('insights.agent', $insight->id)
                 : null,
         ];
+    }
+
+    /** Board the send button targets, or null when the team has none. */
+    private static function boardFor(Insight $insight): ?string
+    {
+        if (app(TascinxTaskService::class)->isEnabledFor($insight->team_id)) {
+            return 'Tascinx';
+        }
+
+        return app(TeamSettings::class)->get($insight->team_id, 'vikunja_enabled') ? 'Vikunja' : null;
     }
 
     /**

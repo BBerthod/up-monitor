@@ -33,6 +33,8 @@ class HandleInertiaRequests extends Middleware
                 'warning' => fn () => $request->session()->get('warning'),
                 'message' => fn () => $request->session()->get('message'),
                 'newToken' => fn () => $request->session()->get('newToken'),
+                // One-time reveal of a heartbeat token: {id, name, kind, token, url}.
+                'newHeartbeat' => fn () => $request->session()->get('newHeartbeat'),
                 'link' => fn () => $request->session()->get('link'),
                 'linkText' => fn () => $request->session()->get('linkText'),
             ],
@@ -185,6 +187,7 @@ class HandleInertiaRequests extends Middleware
 
         return [
             'counts' => $counts,
+            'pages' => app(TriageService::class)->pageCounts($team),
             'domains_meta' => $domainsMeta,
         ];
     }

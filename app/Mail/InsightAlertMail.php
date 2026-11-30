@@ -13,10 +13,15 @@ class InsightAlertMail extends Mailable
 {
     use Queueable, SerializesModels;
 
+    public string $kind = 'alert';
+
     public function __construct(
         public readonly Insight $insight,
         public readonly string $title,
-    ) {}
+        string $kind = 'alert',
+    ) {
+        $this->kind = $kind;
+    }
 
     public function envelope(): Envelope
     {
@@ -32,6 +37,7 @@ class InsightAlertMail extends Mailable
             with: [
                 'insight' => $this->insight,
                 'title' => $this->title,
+                'kind' => $this->kind,
             ],
         );
     }

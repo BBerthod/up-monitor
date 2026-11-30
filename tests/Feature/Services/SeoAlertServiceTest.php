@@ -562,7 +562,7 @@ class SeoAlertServiceTest extends TestCase
     // -------------------------------------------------------------------------
     // 16. EMAIL scoping — WARMING_DISABLED and DEPLOY_ROLLBACK_FAILED insights
     //     already went out through a direct notification (WarmSiteDisabledNotification /
-    //     DeployRollbackFailedNotification), so the email channel must not double-send.
+    //     a Dokploy rollback-failed notification), so the email channel must not double-send.
     // -------------------------------------------------------------------------
 
     public function test_warming_disabled_insight_is_not_double_emailed(): void

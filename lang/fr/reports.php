@@ -14,13 +14,14 @@ return [
     // Section intros — one plain-French line under each section title,
     // explaining what the numbers mean to a non-technical reader.
     'sections' => [
-        'health' => 'Note globale sur 100 qui combine disponibilité, vitesse, référencement et alertes en cours. Au-dessus de 70 : très bien.',
+        'health' => 'Note globale sur 100 qui combine disponibilité, vitesse et alertes en cours. Au-dessus de 70 : très bien.',
         'uptime' => "Part du temps où votre site a répondu correctement à nos vérifications, faites chaque minute. 99,9 % ≈ 10 min d'arrêt par semaine.",
         'response_time' => 'Délai moyen avant que votre serveur commence à répondre. Google le juge bon sous 800 ms.',
         'monitors' => 'Chaque ligne est un point de contrôle de votre site : disponibilité sur la période et temps de réponse moyen.',
         'incidents' => 'Détail des interruptions détectées sur la période.',
         'gsc' => "Vos performances dans les résultats de recherche Google. Clics = visites venant de Google. Impressions = nombre d'affichages dans les résultats. CTR = part des affichages qui donnent un clic. Position = rang moyen (plus le chiffre est bas, mieux c'est). Chiffres cumulés sur les 28 jours précédant la fin de la période.",
         'ga4' => 'Le trafic mesuré par Google Analytics : visiteurs = nombre de personnes uniques venues sur le site ; sessions = nombre de visites, une même personne pouvant revenir plusieurs fois. Chiffres cumulés sur les 28 jours précédant la fin de la période.',
+        'ga4_non_human' => "Hausse probablement due à du trafic non humain (taux d'engagement :rate %).",
         'lighthouse' => 'Notes Google sur 100 pour la version mobile du site, sur les mêmes échelles que les jauges « Où se situe votre site » ci-dessus (vert : très bien · jaune : correct · orange : à améliorer · rouge : critique).',
         'insights' => 'Points détectés automatiquement qui méritent une action.',
         'gauges' => 'Chaque jauge place votre site sur une échelle de référence : vert = très bien, jaune = correct, orange = à améliorer, rouge = critique.',
@@ -53,9 +54,20 @@ return [
         'flat' => 'stable',
     ],
 
+    // Search-visibility trend levels (SeoTrendService), shown next to the health
+    // score but not part of it.
+    'seo_trend' => [
+        'strong_up' => 'Forte hausse',
+        'up' => 'Hausse',
+        'stable' => 'Stable',
+        'down' => 'Baisse',
+        'strong_down' => 'Forte baisse',
+        'insufficient_data' => 'Données insuffisantes',
+    ],
+
     // PDF-only lexicon, repeating the definitions in one block.
     'lexicon' => [
-        'health' => 'Score de santé — note globale sur 100 combinant disponibilité, vitesse, référencement et alertes en cours.',
+        'health' => 'Score de santé — note globale sur 100 combinant disponibilité, vitesse et alertes en cours.',
         'uptime' => 'Disponibilité — part du temps où le site a répondu correctement à nos vérifications.',
         'response_time' => 'Temps de réponse — délai moyen avant que le serveur commence à répondre.',
         'incidents' => "Incidents — nombre d'interruptions détectées et leur durée cumulée.",
@@ -95,24 +107,35 @@ return [
             'affiliate_redirect_broken' => 'redirection affiliée cassée',
             'cmp_missing' => 'gestion du consentement manquante',
             'sitemap_health' => 'problème de sitemap',
+            'target_page_deindexed' => 'page cible sortie de l’index Google',
+            'keyword_target_mismatch' => 'page classée différente de la page visée',
+            'serp_feature_outranks' => 'bloc Google au-dessus de notre résultat',
+            'serp_budget_exceeded' => 'budget SERP mensuel dépassé, relevés suspendus',
             'keyword_drop' => 'perte de positions sur des mots-clés',
             'keyword_cannibalisation' => 'cannibalisation de mots-clés',
             'hreflang_broken' => 'erreur de balisage hreflang',
             'outdated_cms' => 'CMS obsolète',
             'heartbeat_missed' => 'tâche planifiée silencieuse',
+            'heartbeat_failed' => 'échec d’une tâche planifiée',
             'zombie_page' => 'pages sans visibilité',
             'server_health' => 'alerte serveur',
+            'container_health' => 'alerte de santé d’un container',
             'ssl_expiry' => 'expiration du certificat SSL',
             'domain_expiry' => 'expiration du nom de domaine',
             'warming_disabled' => 'préchauffage du cache désactivé',
             'deploy_rollback_failed' => 'échec du retour en arrière du déploiement',
             'vikunja_unmapped_site' => 'site non relié au suivi interne',
+            'monitor_finding' => 'alerte du rapport de surveillance',
         ],
 
         'striking_distance' => '« :query » se classe en position :position avec :impressions impressions par mois — un gain de trafic rapide est possible.',
 
         'traffic_change' => ':label : :sign:delta_pct % sur la période (:previous → :current).',
+        'traffic_change_non_human' => ':label : :sign:delta_pct % sur la période (:previous → :current), mais le taux d\'engagement est très bas : cette hausse vient probablement de trafic non humain.',
+        'traffic_change_non_human_decline' => ':label : :sign:delta_pct % sur la période (:previous → :current), mais le taux d\'engagement est très bas : cette baisse vient probablement de trafic non humain qui sort de la fenêtre de 28 jours, pas de visiteurs réels perdus.',
+        'traffic_change_non_human_diluted' => ':label : :sign:delta_pct % sur la période (:previous → :current), mais la baisse est en grande partie due à du trafic non humain qui sort de la fenêtre de 28 jours : les sessions engagées, plus proches des visiteurs réels, varient de :engaged_sign:engaged_delta_pct % (:engaged_previous → :engaged_current).',
         'traffic_change_ga4_broken' => 'Google Analytics ne détecte aucun visiteur alors que Search Console enregistre du trafic — le tag de suivi est probablement cassé.',
+        'traffic_change_ga4_broken_search' => 'Google Analytics ne détecte aucun visiteur alors que la recherche (:engines) enregistre du trafic — le tag de suivi est probablement cassé.',
 
         'position_change' => 'Position moyenne :verb : :previous → :current.',
         'position_change_core_update' => "Mouvement de positionnement détecté sur :count sites du portefeuille sur :total — probable mise à jour de l'algorithme Google.",
@@ -160,6 +183,8 @@ return [
 
         'heartbeat_missed_never' => 'La tâche planifiée « :name » n\'a jamais transmis de signal depuis sa création (:age) — elle est probablement mal configurée.',
         'heartbeat_missed_late' => 'La tâche planifiée « :name » n\'a pas transmis de signal depuis :age.',
+        'heartbeat_failed_failure' => 'La tâche planifiée « :name » a signalé un échec.',
+        'heartbeat_failed_size_drop' => 'La sauvegarde « :name » est anormalement petite : :size contre une médiane de :median sur les derniers succès.',
 
         'zombie_page' => ':zombies pages publiées sur :published n\'apparaissent pas dans les résultats Google.',
 
@@ -195,6 +220,7 @@ return [
         'incidents_count' => ':count incident|:count incidents',
         'best_change' => 'meilleure progression : :label (:diff :comparison)',
         'worst_change' => 'point de vigilance : :label (:diff :comparison)',
+        'users_non_human' => "la hausse des visiteurs vient probablement de trafic non humain (taux d'engagement :rate %)",
         'alerts_open' => ':count alerte ouverte à surveiller|:count alertes ouvertes à surveiller',
         'alerts_none' => 'aucune alerte ouverte',
     ],

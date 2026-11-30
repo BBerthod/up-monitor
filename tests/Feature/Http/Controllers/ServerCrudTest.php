@@ -297,6 +297,58 @@ class ServerCrudTest extends TestCase
         $this->assertEquals(85, $server->settings['thresholds']['cpu_warning']);
     }
 
+    public function test_update_rejects_warning_threshold_not_below_critical(): void
+    {
+        $user = $this->createUserWithTeam();
+        $server = Server::factory()->create(['team_id' => $user->team_id]);
+
+        $this->actingAs($user)
+            ->put(route('servers.update', $server), $this->validPayload([
+                'settings' => ['thresholds' => ['disk_warning' => 95, 'disk_critical' => 90]],
+            ]))
+            ->assertSessionHasErrors('settings.thresholds.disk_warning');
+
+        $this->actingAs($user)
+            ->put(route('servers.update', $server), $this->validPayload([
+                'settings' => ['thresholds' => ['load_warning' => 1.0, 'load_critical' => 1.0]],
+            ]))
+            ->assertSessionHasErrors('settings.thresholds.load_warning');
+
+        $this->assertNull($server->fresh()->settings['thresholds'] ?? null);
+    }
+
+    public function test_update_rejects_out_of_range_thresholds(): void
+    {
+        $user = $this->createUserWithTeam();
+        $server = Server::factory()->create(['team_id' => $user->team_id]);
+
+        $this->actingAs($user)
+            ->put(route('servers.update', $server), $this->validPayload([
+                'settings' => ['thresholds' => [
+                    'ram_critical' => 101,
+                    'cpu_sustained_points' => 21,
+                    'load_critical' => 11,
+                ]],
+            ]))
+            ->assertSessionHasErrors([
+                'settings.thresholds.ram_critical',
+                'settings.thresholds.cpu_sustained_points',
+                'settings.thresholds.load_critical',
+            ]);
+    }
+
+    public function test_update_accepts_a_single_threshold_without_its_pair(): void
+    {
+        $user = $this->createUserWithTeam();
+        $server = Server::factory()->create(['team_id' => $user->team_id]);
+
+        $this->actingAs($user)
+            ->put(route('servers.update', $server), $this->validPayload([
+                'settings' => ['thresholds' => ['disk_warning' => 95]],
+            ]))
+            ->assertSessionHasNoErrors();
+    }
+
     public function test_update_drops_null_threshold_overrides(): void
     {
         $user = $this->createUserWithTeam();

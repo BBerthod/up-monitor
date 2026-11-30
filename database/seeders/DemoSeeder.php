@@ -3,16 +3,30 @@
 namespace Database\Seeders;
 
 use App\Enums\CheckStatus;
+use App\Enums\IncidentCause;
+use App\Enums\IncidentSeverity;
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Enums\KpiSource;
 use App\Enums\MonitorType;
 use App\Models\Insight;
+use App\Models\KpiSnapshot;
 use App\Models\Monitor;
 use App\Models\MonitorCheck;
+use App\Models\MonitorIncident;
+use App\Models\SearchEngineUpdate;
+use App\Models\SerpResult;
+use App\Models\SerpSnapshot;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Site;
+use App\Models\StatusPage;
 use App\Models\Team;
+use App\Models\TrackedKeyword;
+use App\Models\TrackedKeywordDaily;
+use App\Models\UrlBacklinkSnapshot;
+use App\Models\UrlCruxSnapshot;
+use App\Models\UrlIndexState;
 use App\Models\User;
 use Illuminate\Database\Seeder;
 
@@ -72,10 +86,126 @@ class DemoSeeder extends Seeder
                 ]);
 
             $this->seedMonitors($team, $site, $index, $definition['probe']);
+
+            if ($index === 2) {
+                $this->seedDownMonitor($team, $site);
+            }
             $this->seedInsights($team, $site, $index);
+            $this->seedKpiHistory($site, $index);
+            if ($index === 0) {
+                $this->seedKeywordTracking($site, $user);
+            }
         }
 
+        $this->seedStatusPage($team);
+
         $this->command?->info('Demo portfolio seeded: '.count(self::SITES).' sites.');
+    }
+
+    /** Deterministic rolling aggregates for every family plotted by SiteController::show. */
+    private function seedKpiHistory(Site $site, int $index): void
+    {
+        $metrics = [
+            [KpiSource::GSC, 'clicks_28d', 28, 12000, 80, null],
+            [KpiSource::GA4, 'users_28d', 28, 18000, 110, null],
+            [KpiSource::GA4, 'engagement_rate_28d', 28, 62, 0.05, null],
+            [KpiSource::ADSENSE, 'earnings_28d', 28, 420, 2, 'USD'],
+            [KpiSource::AMAZON, 'earnings_30d', 30, 680, 3, 'EUR'],
+        ];
+
+        foreach (range(0, 89) as $day) {
+            $capturedAt = today()->subDays(89 - $day);
+            // Smooth weekly variation and a gradual trend, scaled per demo site.
+            $wave = sin(($day + $index) * 2 * M_PI / 7);
+            foreach ($metrics as [$source, $metric, $period, $base, $growth, $currency]) {
+                $value = $metric === 'engagement_rate_28d'
+                    ? $base + $day * $growth + $wave * 2 - $index * 2.5
+                    : ($base + $day * $growth + $wave * $base * 0.025) * (1 - $index * 0.18);
+                KpiSnapshot::updateOrCreate([
+                    'site_id' => $site->id,
+                    'site' => $site->primary_domain,
+                    'source' => $source,
+                    'metric' => $metric,
+                    'captured_at' => $capturedAt,
+                ], [
+                    'value' => round($value, in_array($metric, ['clicks_28d', 'users_28d'], true) ? 0 : 4),
+                    'period_days' => $period,
+                    'meta' => array_filter(['demo' => true, 'currency' => $currency]),
+                ]);
+            }
+        }
+    }
+
+    /** Synthetic SEO fixtures; 60 rows deliberately exercise the second page of 50. */
+    private function seedKeywordTracking(Site $site, User $user): void
+    {
+        if ($site->trackedKeywords()->exists()) {
+            return;
+        }
+
+        $topics = ['suivi seo', 'audit technique', 'position google', 'analyse trafic', 'liens entrants', 'indexation'];
+        for ($i = 0; $i < 60; $i++) {
+            $market = $i % 2 === 0 ? 'fr' : 'en';
+            $position = $i > 2 && $i % 7 === 0 ? null : ($i % 20) + 1;
+            $url = 'https://'.$site->primary_domain.'/'.$market.'/guide-'.($i % 6);
+            $keyword = TrackedKeyword::create([
+                'site_id' => $site->id, 'market' => $market,
+                'keyword' => $topics[$i % count($topics)].' démonstration '.($i + 1),
+                'location_code' => $market === 'fr' ? 2250 : 2840,
+                'language_code' => $market, 'gsc_country' => $market === 'fr' ? 'fra' : 'usa',
+                'source' => 'manual', 'is_target' => $i % 3 === 0, 'target_url' => $url,
+                'tier' => $i >= 58 ? 'paused' : ['daily', 'weekly', 'monthly'][$i % 3],
+                'active' => true, 'last_position' => $position, 'last_checked_at' => now()->subHours($i + 1),
+            ]);
+            $snapshot = SerpSnapshot::create([
+                'tracked_keyword_id' => $keyword->id, 'checked_at' => $keyword->last_checked_at,
+                'depth' => 20, 'position' => $position,
+                'our_url' => $position === null ? null : ($i < 3 ? $url.'/alternative' : $url),
+                'target_matched' => $i < 3 ? false : ($position !== null ? true : null),
+                'features' => $i % 3 !== 0 ? ['ai_overview', 'people_also_ask'] : ['people_also_ask'],
+                'has_ai_overview' => $i % 3 !== 0, 'ai_overview_cites_us' => $i % 3 !== 0 ? $i % 3 === 1 : null,
+            ]);
+            foreach (['concurrent-demo.example', 'guide-demo.example'] as $rank => $domain) {
+                SerpResult::create([
+                    'serp_snapshot_id' => $snapshot->id, 'rank_absolute' => $rank + 1,
+                    'rank_group' => $rank + 1, 'type' => 'organic', 'domain' => $domain,
+                    'url' => 'https://'.$domain.'/guide', 'title' => 'Demo result', 'is_ours' => false,
+                ]);
+            }
+            for ($day = 1; $day <= 9; $day++) {
+                TrackedKeywordDaily::create([
+                    'tracked_keyword_id' => $keyword->id, 'day' => today()->subDays($day),
+                    'clicks' => ($i + $day) % 30, 'impressions' => 200 + $i * 10,
+                    'ctr' => 0.05, 'position' => ($position ?? 35) + $day / 10, 'page' => $url,
+                ]);
+            }
+        }
+
+        $site->seoBrief()->firstOrCreate([], [
+            'audience' => 'Demo data: editorial website managers.',
+            'money_pages' => [['url' => 'https://'.$site->primary_domain.'/fr/guide-0', 'note' => 'Main demo guide']],
+            'focus_topics' => ['Rank tracking', 'Indexation'],
+            'notes_markdown' => '## To complete'."\n".'Define editorial priorities.',
+            'updated_by' => $user->id,
+        ]);
+        foreach ([false, true] as $ongoing) {
+            SearchEngineUpdate::firstOrCreate(['engine' => 'google', 'external_id' => $ongoing ? 'demo-ongoing' : 'demo-finished'], [
+                'name' => $ongoing ? 'Fictional ongoing update (demo)' : 'Fictional completed update (demo)',
+                'kind' => 'ranking', 'service' => 'search',
+                'started_at' => now()->subDays($ongoing ? 3 : 20),
+                'ended_at' => $ongoing ? null : now()->subDays(14),
+                'source_url' => null,
+            ]);
+        }
+        for ($i = 0; $i < 6; $i++) {
+            $url = 'https://'.$site->primary_domain.'/'.($i % 2 === 0 ? 'fr' : 'en').'/guide-'.$i;
+            $identity = ['site_id' => $site->id, 'url' => $url, 'url_hash' => hash('sha256', $url)];
+            foreach ([7, 1] as $age) {
+                UrlIndexState::create([...$identity, 'verdict' => $i % 2 === 0 ? 'PASS' : 'NEUTRAL', 'last_crawl_at' => now()->subDays($age + 1), 'inspected_at' => now()->subDays($age)]);
+                UrlCruxSnapshot::create([...$identity, 'form_factor' => 'PHONE', 'has_data' => $i !== 2, 'lcp_ms' => $i === 2 ? null : 1800 + $i * 300, 'inp_ms' => $i === 2 ? null : 120 + $i * 30, 'cls' => $i === 2 ? null : 0.04, 'captured_at' => now()->subDays($age)]);
+                UrlBacklinkSnapshot::create([...$identity, 'link_count' => 20 + $i * 12 - $age, 'sample' => [], 'captured_at' => now()->subDays($age)]);
+            }
+        }
     }
 
     /** One HTTPS monitor per site plus a ping monitor, with 7 days of checks. */
@@ -94,6 +224,56 @@ class DemoSeeder extends Seeder
 
         // The third site is deliberately degraded so DOWN states are reviewable.
         $this->seedChecks($monitor, degraded: $index === 2);
+    }
+
+    /** The public status page the end-to-end suite visits (slug `demo-status`). */
+    private function seedStatusPage(Team $team): void
+    {
+        $page = StatusPage::query()->firstOrCreate(
+            ['team_id' => $team->id, 'slug' => 'demo-status'],
+            ['name' => 'Demo status', 'description' => 'Current status of the demo services.', 'is_active' => true, 'theme' => 'auto'],
+        );
+
+        $page->monitors()->syncWithoutDetaching(Monitor::query()->where('team_id', $team->id)->pluck('id')->all());
+    }
+
+    /**
+     * A monitor that is down right now, with an open incident, so the DOWN
+     * screens and their end-to-end test do not depend on the scheduler.
+     */
+    private function seedDownMonitor(Team $team, Site $site): void
+    {
+        if (Monitor::query()->where('site_id', $site->id)->where('name', $site->alias.' — api')->exists()) {
+            return;
+        }
+
+        $monitor = Monitor::factory()->for($team)->create([
+            'site_id' => $site->id,
+            'name' => $site->alias.' — api',
+            'type' => MonitorType::HTTP,
+            'url' => 'https://api.offline.invalid',
+        ]);
+
+        $rows = [];
+        foreach (range(0, 5) as $step) {
+            $isDown = $step >= 3;
+            $rows[] = [
+                'monitor_id' => $monitor->id,
+                'status' => ($isDown ? CheckStatus::DOWN : CheckStatus::UP)->value,
+                'response_time_ms' => $isDown ? 0 : 180 + $step * 10,
+                'status_code' => $isDown ? 503 : 200,
+                'error_message' => $isDown ? 'Connection timed out' : null,
+                'checked_at' => now()->subMinutes((5 - $step) * 10),
+            ];
+        }
+        MonitorCheck::insert($rows);
+
+        MonitorIncident::create([
+            'monitor_id' => $monitor->id,
+            'started_at' => now()->subMinutes(20),
+            'cause' => IncidentCause::TIMEOUT,
+            'severity' => IncidentSeverity::MAJOR,
+        ]);
     }
 
     /** 7 days of checks at 30-minute resolution. */

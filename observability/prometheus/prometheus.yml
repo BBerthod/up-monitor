@@ -1,3 +1,4 @@
+# The *.example.com hosts below are placeholders: replace them with the real hosts at deploy time.
 global:
   scrape_interval: 30s
   evaluation_interval: 30s
@@ -51,14 +52,14 @@ scrape_configs:
   # node_exporter must be running on the host (see docs/promtail-on-existing-hosts.md)
   - job_name: node-exporter-up-radiank
     static_configs:
-      - targets: ["${UP_RADIANK_HOST}:9100"]
+      - targets: ["${UP_HOST}:9100"]
         labels:
           host: up-radiank
           role: app
 
   - job_name: cadvisor-up-radiank
     static_configs:
-      - targets: ["${UP_RADIANK_HOST}:8081"]
+      - targets: ["${UP_HOST}:8081"]
         labels:
           host: up-radiank
           role: app
@@ -98,14 +99,14 @@ scrape_configs:
   # ── example-shop-repo ────────────────────────────────────────────────────
   - job_name: node-exporter-example-shop-repo
     static_configs:
-      - targets: ["${EXAMPLESTORE_HOST}:9100"]
+      - targets: ["${SHOP_HOST}:9100"]
         labels:
           host: example-shop-repo
           role: app
 
   - job_name: cadvisor-example-shop-repo
     static_configs:
-      - targets: ["${EXAMPLESTORE_HOST}:8081"]
+      - targets: ["${SHOP_HOST}:8081"]
         labels:
           host: example-shop-repo
           role: app
@@ -116,7 +117,7 @@ scrape_configs:
       module: [http_2xx]
     static_configs:
       - targets:
-          - https://example-shop-repo.example.com/api/health
+          - https://shop.example.com/api/health
         labels:
           host: example-shop-repo
     relabel_configs:

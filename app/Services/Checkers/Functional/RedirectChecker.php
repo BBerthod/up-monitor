@@ -4,7 +4,8 @@ namespace App\Services\Checkers\Functional;
 
 use App\DTOs\FunctionalResult;
 use App\Models\FunctionalCheck;
-use Illuminate\Support\Facades\Http;
+use App\Support\SafeHttp;
+use App\Support\UrlSafetyValidator;
 
 class RedirectChecker
 {
@@ -47,7 +48,7 @@ class RedirectChecker
         $current = $url;
 
         for ($i = 0; $i < $maxHops; $i++) {
-            $response = Http::timeout(10)
+            $response = SafeHttp::client()->timeout(10)
                 ->connectTimeout(5)
                 ->withoutRedirecting()
                 ->withHeaders(['User-Agent' => 'Up-Monitor/1.0 (+https://github.com/BBerthod/up-monitor)'])
@@ -77,7 +78,7 @@ class RedirectChecker
                 }
             }
 
-            if ($this->isPrivateUrl($location)) {
+            if (! UrlSafetyValidator::isSafe($location)) {
                 $chain[] = ['url' => $location, 'status' => 'ssrf_blocked'];
 
                 return $chain;
@@ -128,25 +129,6 @@ class RedirectChecker
                 'message' => "Unknown rule type: {$rule['type']}",
             ],
         };
-    }
-
-    private function isPrivateUrl(string $url): bool
-    {
-        $host = parse_url($url, PHP_URL_HOST);
-        if (! $host) {
-            return true;
-        }
-
-        if (filter_var($host, FILTER_VALIDATE_IP)) {
-            return ! filter_var($host, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
-        }
-
-        $ip = gethostbyname($host);
-        if ($ip === $host) {
-            return false;
-        }
-
-        return ! filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE);
     }
 
     private function checkWwwCanonical(string $finalUrl, string $canonical): bool

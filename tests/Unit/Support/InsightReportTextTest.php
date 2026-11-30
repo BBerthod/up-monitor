@@ -57,12 +57,114 @@ class InsightReportTextTest extends TestCase
             'current' => 706,
             'delta_pct' => -25.6,
             'direction' => 'decline',
-        ], 'garden-site-a.fr');
+        ], 'garden-example.fr');
 
         $this->assertSame(
             'Clics : -26 % sur la période (949 → 706).',
             InsightReportText::for($insight),
         );
+    }
+
+    public function test_traffic_change_clicks_name_google_and_bing_when_bing_is_counted(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'metric' => 'clicks_28d',
+            'source' => 'gsc',
+            'previous' => 949,
+            'current' => 706,
+            'delta_pct' => -25.6,
+            'direction' => 'decline',
+            'engines' => ['google', 'bing'],
+            'google' => ['previous' => 849, 'current' => 650],
+            'bing' => ['previous' => 100, 'current' => 56],
+        ]);
+
+        $this->assertSame(
+            'Clics (Google + Bing) : -26 % sur la période (949 → 706).',
+            InsightReportText::for($insight),
+        );
+    }
+
+    public function test_traffic_change_clicks_on_google_alone_keep_the_plain_label(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'metric' => 'clicks_28d',
+            'source' => 'gsc',
+            'previous' => 949,
+            'current' => 706,
+            'delta_pct' => -25.6,
+            'direction' => 'decline',
+            'engines' => ['google'],
+            'google' => ['previous' => 949, 'current' => 706],
+            'bing' => ['previous' => null, 'current' => null],
+        ]);
+
+        $this->assertSame(
+            'Clics : -26 % sur la période (949 → 706).',
+            InsightReportText::for($insight),
+        );
+    }
+
+    public function test_traffic_change_likely_non_human_is_not_presented_as_growth(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'metric' => 'users_28d',
+            'source' => 'ga4',
+            'previous' => 400,
+            'current' => 808,
+            'delta_pct' => 102.0,
+            'direction' => 'improvement',
+            'likely_non_human' => true,
+            'engagement_rate' => 0.84,
+        ], 'bots.example.com');
+
+        $this->assertSame(
+            'Visiteurs : +102 % sur la période (400 → 808), mais le taux d\'engagement est très bas : cette hausse vient probablement de trafic non humain.',
+            InsightReportText::for($insight),
+        );
+    }
+
+    public function test_traffic_change_non_human_decline_is_not_presented_as_lost_visitors(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'metric' => 'users_28d',
+            'source' => 'ga4',
+            'previous' => 1000,
+            'current' => 340,
+            'delta_pct' => -66.0,
+            'direction' => 'decline',
+            'likely_non_human' => true,
+            'engagement_rate' => 4.2,
+        ], 'bots.example.com');
+
+        $text = InsightReportText::for($insight);
+
+        $this->assertStringContainsString('cette baisse vient probablement de trafic non humain', $text);
+        $this->assertStringContainsString('pas de visiteurs réels perdus', $text);
+        $this->assertStringNotContainsString('hausse', $text);
+    }
+
+    public function test_traffic_change_diluted_decline_names_the_engaged_sessions(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'metric' => 'users_28d',
+            'source' => 'ga4',
+            'previous' => 4511,
+            'current' => 341,
+            'delta_pct' => -92.44,
+            'direction' => 'decline',
+            'likely_non_human' => true,
+            'engaged_sessions_previous' => 566,
+            'engaged_sessions_current' => 289,
+            'engaged_delta_pct' => -48.94,
+        ], 'bots.example.com');
+
+        $text = InsightReportText::for($insight);
+
+        $this->assertStringContainsString('Visiteurs : -92 % sur la période (4', $text);
+        $this->assertStringContainsString('en grande partie due à du trafic non humain', $text);
+        $this->assertStringContainsString('varient de -49 % (566 → 289)', $text);
+        $this->assertStringNotContainsString('taux d\'engagement est très bas', $text);
     }
 
     // ── WhatChangedService::detectGa4Broken() ───────────────────────────────
@@ -80,6 +182,22 @@ class InsightReportTextTest extends TestCase
         );
     }
 
+    public function test_traffic_change_ga4_broken_on_bing_names_the_engines(): void
+    {
+        $insight = $this->insight(InsightType::TRAFFIC_CHANGE, [
+            'gsc_clicks' => 0.0,
+            'bing_clicks' => 40.0,
+            'search_clicks' => 40.0,
+            'engines' => ['bing'],
+            'ga4_users' => 0,
+        ]);
+
+        $this->assertSame(
+            'Google Analytics ne détecte aucun visiteur alors que la recherche (Bing) enregistre du trafic — le tag de suivi est probablement cassé.',
+            InsightReportText::for($insight),
+        );
+    }
+
     // ── WhatChangedService::persistChangeInsight() (position_28d) ──────────
 
     public function test_position_change_metric(): void
@@ -90,7 +208,7 @@ class InsightReportTextTest extends TestCase
             'current' => 83.0,
             'delta_pct' => 14.2,
             'direction' => 'decline',
-        ], 'garden-site-a.fr');
+        ], 'garden-example.fr');
 
         $this->assertSame(
             'Position moyenne dégradée : 72,7 → 83,0.',
@@ -577,7 +695,7 @@ class InsightReportTextTest extends TestCase
             'ratio' => 0.248,
             'window_days' => 90,
             'sample' => [],
-        ], 'radiank.com');
+        ], 'brand-example.com');
 
         $this->assertSame(
             "28 pages publiées sur 113 n'apparaissent pas dans les résultats Google.",
@@ -717,20 +835,20 @@ class InsightReportTextTest extends TestCase
         );
     }
 
-    // ── TriggerDokployRollback::handleRollbackFailure() ─────────────────────
+    // ── Dokploy rollback failure ─────────────────────
 
     public function test_deploy_rollback_failed(): void
     {
         $insight = $this->insight(InsightType::DEPLOY_ROLLBACK_FAILED, [
             'deploy_event_id' => 1,
             'application_id' => 'app-1',
-            'application_name' => 'webcompare-fr',
+            'application_name' => 'wexample-fr',
             'commit_sha' => 'abc123',
             'rollback_error' => 'timeout',
         ]);
 
         $this->assertSame(
-            'Le retour en arrière automatique a échoué après un déploiement raté de « webcompare-fr » — le site reste sur la version cassée.',
+            'Le retour en arrière automatique a échoué après un déploiement raté de « wexample-fr » — le site reste sur la version cassée.',
             InsightReportText::for($insight),
         );
     }

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\Models\KpiSnapshot;
 use App\Models\Monitor;
 use App\Models\Site;
 use App\Models\Team;
@@ -87,9 +88,9 @@ class KpiCollectorSiteTest extends TestCase
 
         $team = Team::factory()->create();
         $site = Site::factory()->for($team)->create([
-            'primary_domain' => 'examplestore.com',
-            'domains' => ['examplestore.com'],
-            'gsc_property' => 'sc-domain:examplestore.com',
+            'primary_domain' => 'shopexample.com',
+            'domains' => ['shopexample.com'],
+            'gsc_property' => 'sc-domain:shopexample.com',
             'ga4_property' => null,
             'is_active' => true,
         ]);
@@ -105,13 +106,14 @@ class KpiCollectorSiteTest extends TestCase
                 return false;
             }
 
-            // URL should contain "sc-domain%3Aexamplestore.com" (URL-encoded colon).
-            return str_contains($request->url(), urlencode('sc-domain:examplestore.com'));
+            // URL should contain "sc-domain%3Ashopexample.com" (URL-encoded colon).
+            return str_contains($request->url(), urlencode('sc-domain:shopexample.com'));
         });
 
-        // Snapshot site key must match siteNameFromUrl("https://examplestore.com").
+        // Snapshot site key must match siteNameFromUrl("https://shopexample.com").
         $this->assertDatabaseHas('kpi_snapshots', [
-            'site' => 'examplestore.com',
+            'site' => 'shopexample.com',
+            'site_id' => $site->id,
             'source' => 'gsc',
             'metric' => 'clicks_28d',
         ]);
@@ -174,7 +176,7 @@ class KpiCollectorSiteTest extends TestCase
             'primary_domain' => 'ga4site.example.com',
             'domains' => ['ga4site.example.com'],
             'gsc_property' => null,
-            'ga4_property' => 'p528945610',
+            'ga4_property' => 'p123456789',
             'is_active' => true,
         ]);
 
@@ -183,21 +185,87 @@ class KpiCollectorSiteTest extends TestCase
         $this->assertNotEmpty($snapshots);
 
         // The GA4 request must target the site's own property with the "p" prefix
-        // already stripped — "properties/528945610", NOT "properties/p528945610".
+        // already stripped — "properties/123456789", NOT "properties/p123456789".
         Http::assertSent(function ($request): bool {
             if (! str_contains($request->url(), 'analyticsdata.googleapis.com')) {
                 return false;
             }
 
-            return str_contains($request->url(), 'properties/528945610')
-                && ! str_contains($request->url(), 'properties/p528945610');
+            return str_contains($request->url(), 'properties/123456789')
+                && ! str_contains($request->url(), 'properties/p123456789');
         });
 
         $this->assertDatabaseHas('kpi_snapshots', [
             'site' => 'ga4site.example.com',
+            'site_id' => $site->id,
             'source' => 'ga4',
             'metric' => 'users_28d',
         ]);
+    }
+
+    /**
+     * @param  list<array{value: string}>  $metricValues
+     */
+    private function collectGa4WithMetricValues(array $metricValues): void
+    {
+        Http::fake([
+            'oauth2.googleapis.com/token' => Http::response([
+                'access_token' => 'fake-token',
+                'token_type' => 'Bearer',
+                'expires_in' => 3600,
+            ]),
+            'analyticsdata.googleapis.com/*' => Http::response([
+                'rows' => [['metricValues' => $metricValues]],
+            ]),
+            '*' => Http::response('', 200),
+        ]);
+
+        $site = Site::factory()->for(Team::factory()->create())->create([
+            'primary_domain' => 'ga4site.example.com',
+            'domains' => ['ga4site.example.com'],
+            'gsc_property' => null,
+            'ga4_property' => 'p123456789',
+            'is_active' => true,
+        ]);
+
+        $this->collector->collectForSite($site);
+    }
+
+    public function test_ga4_requests_engagement_rate_and_stores_it_as_a_percentage(): void
+    {
+        $this->collectGa4WithMetricValues([
+            ['value' => '350'],
+            ['value' => '420'],
+            ['value' => '1100'],
+            ['value' => '0.0069'], // engagementRate, a fraction
+        ]);
+
+        Http::assertSent(fn ($request): bool => str_contains($request->url(), 'analyticsdata.googleapis.com')
+            && in_array(['name' => 'engagementRate'], $request->data()['metrics'], true));
+
+        $snapshot = KpiSnapshot::where('source', 'ga4')->where('metric', 'engagement_rate_28d')->sole();
+        $this->assertEquals(0.69, (float) $snapshot->value);
+        $this->assertSame(28, $snapshot->period_days);
+        $this->assertSame('ga4site.example.com', $snapshot->site);
+
+        // Same capture instant as the three existing metrics.
+        $this->assertSame(1, KpiSnapshot::where('source', 'ga4')->distinct('captured_at')->count('captured_at'));
+        $this->assertSame(4, KpiSnapshot::where('source', 'ga4')->count());
+    }
+
+    public function test_ga4_without_engagement_rate_keeps_the_three_other_snapshots(): void
+    {
+        $this->collectGa4WithMetricValues([
+            ['value' => '350'],
+            ['value' => '420'],
+            ['value' => '1100'],
+        ]);
+
+        $this->assertSame(
+            ['pageviews_28d', 'sessions_28d', 'users_28d'],
+            KpiSnapshot::where('source', 'ga4')->orderBy('metric')->pluck('metric')->all(),
+        );
+        $this->assertDatabaseMissing('kpi_snapshots', ['metric' => 'engagement_rate_28d']);
     }
 
     public function test_collect_for_site_skips_ga4_when_property_null(): void
@@ -228,8 +296,8 @@ class KpiCollectorSiteTest extends TestCase
 
     /**
      * Regression test for the ltrim() bug: ltrim($host, 'www.') strips every
-     * leading character in the set {w, .}, so "webcompare.fr" wrongly became
-     * "ebcompare.fr". siteNameFromUrl must only remove a literal "www." prefix.
+     * leading character in the set {w, .}, so "wexample.fr" wrongly became
+     * "example.fr". siteNameFromUrl must only remove a literal "www." prefix.
      *
      * @dataProvider siteNameCases
      */
@@ -242,11 +310,11 @@ class KpiCollectorSiteTest extends TestCase
     public static function siteNameCases(): array
     {
         return [
-            'leading w kept' => ['https://webcompare.fr/', 'webcompare.fr'],
-            'www stripped' => ['https://www.webcompare.fr/', 'webcompare.fr'],
+            'leading w kept' => ['https://wexample.fr/', 'wexample.fr'],
+            'www stripped' => ['https://www.wexample.fr/', 'wexample.fr'],
             'double w domain' => ['https://wweb.example.com/', 'wweb.example.com'],
-            'no www' => ['https://examplestore.com', 'examplestore.com'],
-            'subdomain kept' => ['https://de.examplestore.com/', 'de.examplestore.com'],
+            'no www' => ['https://shopexample.com', 'shopexample.com'],
+            'subdomain kept' => ['https://de.shopexample.com/', 'de.shopexample.com'],
             'www only once' => ['https://www.www-site.com/', 'www-site.com'],
         ];
     }
@@ -277,15 +345,15 @@ class KpiCollectorSiteTest extends TestCase
 
     public function test_site_key_for_multi_locale_domain_template(): void
     {
-        // Multi-locale site: "{locale}.examplestore.com" with primary_locale "fr".
-        // resolvedPrimaryDomain() → "fr.examplestore.com"
-        // siteNameFromUrl("https://fr.examplestore.com") → "fr.examplestore.com"
+        // Multi-locale site: "{locale}.shopexample.com" with primary_locale "fr".
+        // resolvedPrimaryDomain() → "fr.shopexample.com"
+        // siteNameFromUrl("https://fr.shopexample.com") → "fr.shopexample.com"
         Http::fake(['*' => Http::response('', 200)]);
 
         $team = Team::factory()->create();
         $site = Site::factory()->for($team)->create([
-            'primary_domain' => 'fr.examplestore.com',
-            'domains' => ['{locale}.examplestore.com'],
+            'primary_domain' => 'fr.shopexample.com',
+            'domains' => ['{locale}.shopexample.com'],
             'primary_locale' => 'fr',
             'locales' => ['fr', 'us'],
             'gsc_property' => null,
@@ -296,7 +364,7 @@ class KpiCollectorSiteTest extends TestCase
         $this->collector->collectForSite($site);
 
         $this->assertDatabaseHas('kpi_snapshots', [
-            'site' => 'fr.examplestore.com',
+            'site' => 'fr.shopexample.com',
         ]);
     }
 
@@ -346,6 +414,7 @@ class KpiCollectorSiteTest extends TestCase
 
         // Three Bing snapshots must have been persisted with the correct aggregated values.
         $this->assertDatabaseHas('kpi_snapshots', [
+            'site_id' => $site->id,
             'source' => 'bing',
             'metric' => 'bing_clicks_28d',
             'value' => 3,
@@ -534,7 +603,7 @@ class KpiCollectorSiteTest extends TestCase
 
     public function test_collect_for_site_strips_p_prefix_from_ga4_property(): void
     {
-        // Sites imported from YAML carry the "p" prefix (e.g. "p528945610").
+        // Sites imported from YAML carry the "p" prefix (e.g. "p123456789").
         // The GA4 Data API path must receive the bare numeric id only.
         Http::fake([
             'oauth2.googleapis.com/token' => Http::response([
@@ -563,7 +632,7 @@ class KpiCollectorSiteTest extends TestCase
             'domains' => ['prefix-strip.example.com'],
             'gsc_property' => null,
             'bing_url' => null,
-            'ga4_property' => 'p528945610',
+            'ga4_property' => 'p123456789',
             'is_active' => true,
         ]);
 
@@ -571,19 +640,19 @@ class KpiCollectorSiteTest extends TestCase
 
         $this->assertNotEmpty($snapshots);
 
-        // The HTTP call must target "properties/528945610" (no "p").
+        // The HTTP call must target "properties/123456789" (no "p").
         Http::assertSent(function ($request): bool {
             if (! str_contains($request->url(), 'analyticsdata.googleapis.com')) {
                 return false;
             }
 
-            return str_contains($request->url(), 'properties/528945610')
-                && ! str_contains($request->url(), 'properties/p528945610');
+            return str_contains($request->url(), 'properties/123456789')
+                && ! str_contains($request->url(), 'properties/p123456789');
         });
 
         // The numeric-only path must NOT appear anywhere with the prefix.
         Http::assertNotSent(function ($request): bool {
-            return str_contains($request->url(), 'properties/p528945610');
+            return str_contains($request->url(), 'properties/p123456789');
         });
 
         $this->assertDatabaseHas('kpi_snapshots', [
@@ -669,7 +738,7 @@ class KpiCollectorSiteTest extends TestCase
             'www.googleapis.com/webmasters/*' => Http::response([
                 'rows' => [
                     [
-                        'keys' => ['chaussures running', 'https://webcompare.fr/chaussures'],
+                        'keys' => ['chaussures running', 'https://wexample.fr/chaussures'],
                         'clicks' => 42.0,
                         'impressions' => 1200.0,
                         'ctr' => 0.035,
@@ -681,15 +750,15 @@ class KpiCollectorSiteTest extends TestCase
 
         $team = Team::factory()->create();
         $site = Site::factory()->for($team)->create([
-            'primary_domain' => 'webcompare.fr',
-            'domains' => ['webcompare.fr'],
-            'gsc_property' => 'sc-domain:webcompare.fr',
+            'primary_domain' => 'wexample.fr',
+            'domains' => ['wexample.fr'],
+            'gsc_property' => 'sc-domain:wexample.fr',
             'ga4_property' => null,
             'is_active' => true,
         ]);
         $monitor = Monitor::factory()->for($team)->create([
             'type' => 'http',
-            'url' => 'https://webcompare.fr/',
+            'url' => 'https://wexample.fr/',
             'site_id' => $site->id,
             'is_active' => true,
         ]);
@@ -702,8 +771,8 @@ class KpiCollectorSiteTest extends TestCase
                 return false;
             }
 
-            return str_contains($request->url(), urlencode('sc-domain:webcompare.fr'))
-                && ! str_contains($request->url(), urlencode('https://webcompare.fr/'));
+            return str_contains($request->url(), urlencode('sc-domain:wexample.fr'))
+                && ! str_contains($request->url(), urlencode('https://wexample.fr/'));
         });
 
         // The rows are returned properly normalised.

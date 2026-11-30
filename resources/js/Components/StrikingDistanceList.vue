@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import GlassCard from '@/Components/GlassCard.vue'
 import EmptyState from '@/Components/EmptyState.vue'
+import { formatPercent } from '@/lib/format'
+import { Variation } from '../../theme/src/vue'
 
 interface StrikingOpportunity {
     id: number
@@ -23,17 +25,6 @@ const fmtImpressions = (n: number | null): string => {
     return fmt.format(n) + ' impr/mo'
 }
 
-const fmtGain = (n: number | null): string => {
-    if (n === null) return '—'
-    return '+' + Math.round(n) + ' clicks/mo'
-}
-
-const fmtCtr = (n: number | null): string => {
-    if (n === null) return '—'
-    // ctr arrives already expressed as a percentage from the backend.
-    return n.toFixed(1) + '%'
-}
-
 const fmtPosition = (n: number | null): string => {
     if (n === null) return '—'
     return '#' + Math.round(n)
@@ -43,7 +34,7 @@ const fmtPosition = (n: number | null): string => {
 <template>
     <GlassCard title="SEO Quick Wins">
         <template #actions>
-            <span class="text-xs text-zinc-500">Queries ranking 11–20 — small improvements, big traffic</span>
+            <span class="text-xs text-[var(--doux)]">Queries ranking 11–20 — small improvements, big traffic</span>
         </template>
 
         <EmptyState
@@ -52,6 +43,7 @@ const fmtPosition = (n: number | null): string => {
             description="Striking-distance opportunities appear here once Search Console data is analyzed."
             icon="chart"
             iconColor="amber"
+            flat
         />
 
         <ul v-else class="divide-y divide-white/5">
@@ -76,18 +68,16 @@ const fmtPosition = (n: number | null): string => {
                 <!-- Right: stats row -->
                 <div class="flex flex-wrap items-center gap-x-4 gap-y-1 shrink-0 text-sm">
                     <!-- Estimated gain — primary CTA metric -->
-                    <span
-                        class="font-semibold tabular-nums"
-                        :class="opp.estimated_gain ? 'text-emerald-400' : 'text-zinc-500'"
-                    >
-                        {{ fmtGain(opp.estimated_gain) }}
+                    <span class="font-semibold tabular-nums text-[var(--doux)]">
+                        <Variation :valeur="opp.estimated_gain === null ? null : Math.round(opp.estimated_gain)" format="nombre" locale="en-US" reference="estimated clicks per month" />
+                        clicks/mo
                     </span>
 
                     <!-- Impressions -->
                     <span class="text-zinc-400 tabular-nums">{{ fmtImpressions(opp.impressions) }}</span>
 
                     <!-- CTR -->
-                    <span class="text-zinc-500 text-xs tabular-nums">CTR {{ fmtCtr(opp.ctr) }}</span>
+                    <span class="text-[var(--doux)] text-xs tabular-nums">CTR {{ formatPercent(opp.ctr) }}</span>
 
                     <!-- Page link -->
                     <a
@@ -95,7 +85,7 @@ const fmtPosition = (n: number | null): string => {
                         :href="opp.page"
                         target="_blank"
                         rel="noopener noreferrer"
-                        class="text-xs text-zinc-500 hover:text-zinc-300 transition-colors max-w-[180px] truncate"
+                        class="text-xs text-[var(--doux)] hover:text-zinc-300 transition-colors max-w-[180px] truncate"
                         :title="opp.page"
                     >
                         {{ opp.page }}

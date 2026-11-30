@@ -76,7 +76,7 @@ return new class extends Migration
         //
         // We match against two things on the Site model:
         //   a) primary_domain — the already-resolved canonical domain stored at
-        //      import time (e.g. "fr.examplestore.com").
+        //      import time (e.g. "fr.shopexample.com").
         //   b) All entries in the domains JSON array, with any {locale} template
         //      instantiated for every locale listed in the locales JSON array.
         //      For non-template entries the value is used as-is.

@@ -1,8 +1,14 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3'
+import { type ColonneTableau, Icone, Tableau, Variation } from '../../theme/src/vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import GlassCard from '@/Components/GlassCard.vue'
+import SeoTrendBadge, { type SeoTrendLike } from '@/Components/SeoTrendBadge.vue'
 import { useRealtimeUpdates } from '@/Composables/useRealtimeUpdates'
+import { formatMs, formatNumber } from '@/lib/format'
+import { emptyTableLabel } from '@/lib/radiank-labels'
+import { TONE_CARD, TONE_TEXT, healthScoreTone } from '@/lib/state'
+import { searchClicksDetail, type SearchClicks } from '@/Types/kpiHistory'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -19,6 +25,7 @@ interface SiteHealthScore {
     score: number
     grade: string
     trend: string
+    seo_trend?: SeoTrendLike | null
 }
 
 interface SiteRow {
@@ -26,6 +33,8 @@ interface SiteRow {
     name: string
     domain: string
     kpis?: SiteKpis | null
+    /** Google + Bing total over 28 days and its evolution. */
+    search_clicks?: SearchClicks | null
     health_score?: SiteHealthScore | null
 }
 
@@ -53,42 +62,42 @@ useRealtimeUpdates({
 
 // ─── Helpers ─────────────────────────────────────────────────────────────────
 
-function fmt(n: number | null | undefined): string {
-    if (n == null) return '—'
-    return n.toLocaleString()
-}
-
 function fmtPos(n: number | null | undefined): string {
     if (n == null) return '—'
     return '#' + n.toFixed(1)
 }
 
-function fmtMs(n: number | null | undefined): string {
-    if (n == null) return '—'
-    return Math.round(n) + ' ms'
-}
-
 function healthColor(score: number | null | undefined): string {
-    if (score == null) return 'text-zinc-500 bg-zinc-500/10 border-zinc-500/20'
-    if (score >= 90) return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20'
-    if (score >= 50) return 'text-amber-400 bg-amber-500/10 border-amber-500/20'
-    return 'text-red-400 bg-red-500/10 border-red-500/20'
+    const tone = healthScoreTone(score)
+    return `${TONE_TEXT[tone]} ${TONE_CARD[tone]}`
 }
 
 function ttfbColor(ms: number | null | undefined): string {
-    if (ms == null) return 'text-zinc-500'
-    if (ms < 800) return 'text-emerald-400'
+    if (ms == null) return 'text-[var(--doux)]'
+    if (ms < 800) return 'text-[var(--succes)]'
     if (ms < 2000) return 'text-amber-400'
-    return 'text-red-400'
+    return 'text-[var(--danger)]'
 }
 
 // Lighthouse score colour — 90/50 thresholds matching the rest of the app
 function lhColor(v: number | null | undefined): string {
-    if (v == null) return '#52525b'
-    if (v >= 90) return '#0cce6b'
-    if (v >= 50) return '#ffa400'
-    return '#ff4e42'
+    if (v == null) return 'var(--faible)'
+    if (v >= 90) return 'var(--succes)'
+    if (v >= 50) return 'var(--alerte)'
+    return 'var(--danger)'
 }
+
+const colonnes: ColonneTableau[] = [
+    { cle: 'name', libelle: 'Site', principale: true },
+    { cle: 'search_clicks', libelle: 'Search clicks (Google + Bing)', numerique: true },
+    { cle: 'gsc_clicks_28d', libelle: 'GSC clicks', numerique: true },
+    { cle: 'gsc_impressions_28d', libelle: 'GSC impr.', numerique: true },
+    { cle: 'gsc_position_28d', libelle: 'Position', numerique: true },
+    { cle: 'bing_clicks_28d', libelle: 'Bing', numerique: true },
+    { cle: 'ga4_users_28d', libelle: 'GA4 users', numerique: true },
+    { cle: 'ttfb', libelle: 'TTFB p75', numerique: true },
+    { cle: 'health_score', libelle: 'Health', alignement: 'droite' },
+]
 
 const sites = props.sites ?? []
 const lighthouseCards = props.lighthouse ?? []
@@ -105,110 +114,99 @@ const lighthouseCards = props.lighthouse ?? []
 
         <!-- ─── Sites table ──────────────────────────────────────────────────── -->
         <section>
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">Sites — 28 day overview</h2>
+            <GlassCard v-if="sites.length > 0" :padding="0">
+                <h2 class="section-label px-4 pt-4 pb-3">Sites — 28 day overview</h2>
 
-            <div v-if="sites.length > 0" class="overflow-x-auto rounded-xl border border-white/5">
-                <table class="w-full text-sm">
-                    <thead>
-                        <tr class="border-b border-white/5 bg-white/[0.02]">
-                            <th class="text-left px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">Site</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">GSC clicks</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">GSC impr.</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">Position</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">Bing</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">GA4 users</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">TTFB p75</th>
-                            <th class="text-right px-4 py-3 font-medium text-zinc-400 whitespace-nowrap">Health</th>
-                        </tr>
-                    </thead>
-                    <tbody class="divide-y divide-white/[0.03]">
-                        <tr
-                            v-for="site in sites"
-                            :key="site.id"
-                            class="group hover:bg-white/[0.02] transition-colors"
-                        >
-                            <!-- Site name + link to cockpit -->
-                            <td class="px-4 py-3">
-                                <Link
-                                    :href="route('sites.show', site.id)"
-                                    class="font-medium text-zinc-200 hover:text-white transition-colors truncate max-w-[180px] block"
-                                    :title="site.domain"
-                                >
-                                    {{ site.name }}
-                                </Link>
-                                <span class="text-[11px] text-zinc-600 font-mono">{{ site.domain }}</span>
-                            </td>
+            <Tableau
+                class="tableau-nu"
+                :colonnes="colonnes"
+                :lignes="sites"
+                cle-ligne="id"
+                libelle="Sites, 28 day overview"
+                :vide="emptyTableLabel"
+            >
+                <!-- Site name + link to cockpit -->
+                <template #cellule-name="{ ligne: site }">
+                    <Link
+                        :href="route('sites.show', site.id)"
+                        class="group block max-sm:py-1.5"
+                        :title="site.domain"
+                    >
+                        <span class="font-medium text-zinc-200 group-hover:text-white transition-colors truncate max-w-[180px] block">{{ site.name }}</span>
+                        <span class="text-xs text-zinc-600 font-mono">{{ site.domain }}</span>
+                    </Link>
+                </template>
 
-                            <!-- GSC clicks -->
-                            <td class="px-4 py-3 text-right font-mono text-zinc-300 tabular-nums">
-                                {{ fmt(site.kpis?.gsc_clicks_28d) }}
-                            </td>
+                <!-- Google + Bing total, its evolution vs the previous 28 days, the split underneath -->
+                <template #cellule-search_clicks="{ ligne: site }">
+                    <span class="font-mono text-zinc-300">{{ formatNumber(site.search_clicks?.total) }}</span>
+                    <Variation v-if="site.search_clicks?.change_pct != null" :valeur="site.search_clicks.change_pct" format="pourcent" locale="en-US" reference="vs the previous 28 days" class="ml-1.5 text-xs font-semibold tabular-nums" />
+                    <span
+                        v-if="searchClicksDetail(site.search_clicks?.google?.clicks, site.search_clicks?.bing?.clicks)"
+                        class="block text-xs text-zinc-600 tabular-nums"
+                    >{{ searchClicksDetail(site.search_clicks?.google?.clicks, site.search_clicks?.bing?.clicks) }}</span>
+                </template>
 
-                            <!-- GSC impressions -->
-                            <td class="px-4 py-3 text-right font-mono text-zinc-500 tabular-nums">
-                                {{ fmt(site.kpis?.gsc_impressions_28d) }}
-                            </td>
+                <template #cellule-gsc_clicks_28d="{ ligne: site }">
+                    <span class="font-mono text-zinc-300">{{ formatNumber(site.kpis?.gsc_clicks_28d) }}</span>
+                </template>
 
-                            <!-- Average position -->
-                            <td class="px-4 py-3 text-right">
-                                <span class="font-mono tabular-nums" :class="site.kpis?.gsc_position_28d != null ? 'text-amber-400' : 'text-zinc-600'">
-                                    {{ fmtPos(site.kpis?.gsc_position_28d) }}
-                                </span>
-                            </td>
+                <template #cellule-gsc_impressions_28d="{ ligne: site }">
+                    <span class="font-mono text-[var(--doux)]">{{ formatNumber(site.kpis?.gsc_impressions_28d) }}</span>
+                </template>
 
-                            <!-- Bing clicks -->
-                            <td class="px-4 py-3 text-right font-mono text-zinc-500 tabular-nums">
-                                {{ fmt(site.kpis?.bing_clicks_28d) }}
-                            </td>
+                <!-- Average position -->
+                <template #cellule-gsc_position_28d="{ ligne: site }">
+                    <span class="font-mono" :class="site.kpis?.gsc_position_28d != null ? 'text-amber-400' : 'text-zinc-600'">
+                        {{ fmtPos(site.kpis?.gsc_position_28d) }}
+                    </span>
+                </template>
 
-                            <!-- GA4 users -->
-                            <td class="px-4 py-3 text-right font-mono text-zinc-300 tabular-nums">
-                                {{ fmt(site.kpis?.ga4_users_28d) }}
-                            </td>
+                <template #cellule-bing_clicks_28d="{ ligne: site }">
+                    <span class="font-mono text-[var(--doux)]">{{ formatNumber(site.kpis?.bing_clicks_28d) }}</span>
+                </template>
 
-                            <!-- TTFB p75 -->
-                            <td class="px-4 py-3 text-right">
-                                <span class="font-mono tabular-nums text-xs" :class="ttfbColor(site.kpis?.ttfb)">
-                                    {{ fmtMs(site.kpis?.ttfb) }}
-                                </span>
-                            </td>
+                <template #cellule-ga4_users_28d="{ ligne: site }">
+                    <span class="font-mono text-zinc-300">{{ formatNumber(site.kpis?.ga4_users_28d) }}</span>
+                </template>
 
-                            <!-- Health score badge -->
-                            <td class="px-4 py-3 text-right">
-                                <span
-                                    v-if="site.health_score != null"
-                                    class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold border tabular-nums"
-                                    :class="healthColor(site.health_score.score)"
-                                >
-                                    {{ site.health_score.score }}<span class="opacity-60">&nbsp;· {{ site.health_score.grade }}</span>
-                                </span>
-                                <span v-else class="text-zinc-700 text-xs">—</span>
-                            </td>
-                        </tr>
-                    </tbody>
-                </table>
-            </div>
+                <template #cellule-ttfb="{ ligne: site }">
+                    <span class="font-mono text-xs" :class="ttfbColor(site.kpis?.ttfb)">
+                        {{ formatMs(site.kpis?.ttfb) }}
+                    </span>
+                </template>
+
+                <!-- Health score badge -->
+                <template #cellule-health_score="{ ligne: site }">
+                    <span
+                        v-if="site.health_score != null"
+                        class="inline-flex items-center gap-1 px-2 py-0.5 rounded text-xs font-semibold border tabular-nums"
+                        :class="healthColor(site.health_score.score)"
+                    >
+                        {{ site.health_score.score }}<span class="opacity-60">&nbsp;· {{ site.health_score.grade }}</span>
+                    </span>
+                    <span v-else class="text-zinc-700 text-xs">—</span>
+                    <SeoTrendBadge :trend="site.health_score?.seo_trend" class="ml-1.5" />
+                </template>
+            </Tableau>
+            </GlassCard>
 
             <!-- Empty state -->
-            <div
+            <GlassCard
                 v-else
-                class="flex flex-col items-center justify-center py-16 border border-dashed border-white/5 rounded-xl text-center"
+                class="flex flex-col items-center justify-center py-16 text-center"
             >
-                <svg class="w-8 h-8 text-zinc-700 mb-3" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
-                    <rect x="3" y="3" width="18" height="18" rx="2"/>
-                    <path d="M3 9h18"/>
-                    <path d="M9 21V9"/>
-                </svg>
-                <p class="text-sm text-zinc-500">No sites configured yet.</p>
-                <Link :href="route('sites.index')" class="mt-3 text-xs text-emerald-500 hover:text-emerald-400 transition-colors">
+                <Icone nom="page-web" taille="xl" class="text-zinc-700 mb-3" />
+                <p class="text-sm text-[var(--doux)]">No sites configured yet.</p>
+                <Link :href="route('sites.index')" class="mt-3 text-xs text-accent hover:underline transition-colors">
                     Add your first site &rarr;
                 </Link>
-            </div>
+            </GlassCard>
         </section>
 
         <!-- ─── Lighthouse grid ──────────────────────────────────────────────── -->
         <section v-if="lighthouseCards.length > 0">
-            <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-500 mb-3">Lighthouse scores</h2>
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--doux)] mb-3">Lighthouse scores</h2>
 
             <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
                 <GlassCard
@@ -225,7 +223,7 @@ const lighthouseCards = props.lighthouse ?? []
                             >
                                 {{ card.monitor_name }}
                             </Link>
-                            <span v-if="card.site_name" class="text-[11px] text-zinc-600">{{ card.site_name }}</span>
+                            <span v-if="card.site_name" class="text-xs text-zinc-600">{{ card.site_name }}</span>
                         </div>
                     </div>
 
@@ -247,12 +245,12 @@ const lighthouseCards = props.lighthouse ?? []
                             >
                                 {{ item.value != null ? item.value : '—' }}
                             </span>
-                            <span class="text-[9px] uppercase tracking-wider text-zinc-600 mt-1">{{ item.label }}</span>
+                            <span class="text-xs uppercase tracking-wider text-zinc-600 mt-1">{{ item.label }}</span>
                         </div>
                     </div>
 
                     <!-- Last scored timestamp -->
-                    <div v-if="card.scored_at" class="mt-2 text-[10px] text-zinc-700 text-right font-mono">
+                    <div v-if="card.scored_at" class="mt-2 text-xs text-zinc-700 text-right font-mono">
                         {{ new Date(card.scored_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) }}
                     </div>
                 </GlassCard>

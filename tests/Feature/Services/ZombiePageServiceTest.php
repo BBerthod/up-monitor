@@ -6,6 +6,7 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\PageMetric;
+use App\Models\SearchSeenPage;
 use App\Models\Site;
 use App\Models\Team;
 use App\Services\ZombiePageService;
@@ -350,6 +351,90 @@ class ZombiePageServiceTest extends TestCase
 
         // Five zombies, not six — /a is excluded.
         $this->assertSame(5, $insight->payload['zombie_count']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // 6b. A page below the page_metrics impressions floor is still "seen"
+    // ──────────────────────────────────────────────────────────────────────
+
+    private function seenLowVolume(string $page, int $daysAgo, float $impressions = 10): void
+    {
+        SearchSeenPage::create([
+            'site' => 'example.com',
+            'page' => $page,
+            'page_hash' => hash('sha256', $page),
+            'impressions' => $impressions,
+            'clicks' => 0,
+            'first_seen_at' => now()->subDays($daysAgo + 20),
+            'last_seen_at' => now()->subDays($daysAgo),
+        ]);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function lowVolumeSitemap(): array
+    {
+        return [
+            'https://example.com/a',
+            'https://example.com/b',
+            'https://example.com/low',
+            'https://example.com/z1',
+            'https://example.com/z2',
+            'https://example.com/z3',
+            'https://example.com/z4',
+            'https://example.com/z5',
+        ];
+    }
+
+    public function test_page_with_few_impressions_in_search_seen_pages_is_not_a_zombie(): void
+    {
+        $site = $this->makeSite();
+        $this->seedHistory();
+        $this->seen('https://example.com/a');
+        $this->seen('https://example.com/b');
+
+        // 10 impressions: below the page_metrics floor, so absent from that
+        // table, but Google did show it.
+        $this->seenLowVolume('https://example.com/low/', daysAgo: 3);
+
+        Http::fake([
+            'https://example.com/sitemap.xml' => Http::response($this->sitemap($this->lowVolumeSitemap()), 200),
+        ]);
+
+        $this->assertSame(1, (new ZombiePageService)->detectForSite($site));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('type', InsightType::ZOMBIE_PAGE->value)
+            ->firstOrFail();
+
+        // /low is excluded: five zombies, not six.
+        $this->assertSame(5, $insight->payload['zombie_count']);
+        $this->assertNotContains('https://example.com/low', $insight->payload['sample']);
+    }
+
+    public function test_search_seen_page_older_than_the_window_is_a_zombie_again(): void
+    {
+        $site = $this->makeSite();
+        $this->seedHistory();
+        $this->seen('https://example.com/a');
+        $this->seen('https://example.com/b');
+
+        // Last returned by Google 40 days ago: outside the 30-day window.
+        $this->seenLowVolume('https://example.com/low', daysAgo: 40);
+
+        Http::fake([
+            'https://example.com/sitemap.xml' => Http::response($this->sitemap($this->lowVolumeSitemap()), 200),
+        ]);
+
+        $this->assertSame(1, (new ZombiePageService)->detectForSite($site));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('type', InsightType::ZOMBIE_PAGE->value)
+            ->firstOrFail();
+
+        $this->assertSame(6, $insight->payload['zombie_count']);
+        $this->assertContains('https://example.com/low', $insight->payload['sample']);
     }
 
     // ──────────────────────────────────────────────────────────────────────

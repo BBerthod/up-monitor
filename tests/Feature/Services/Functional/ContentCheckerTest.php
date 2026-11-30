@@ -117,4 +117,21 @@ class ContentCheckerTest extends TestCase
 
         $this->assertTrue($result->passed);
     }
+
+    public function test_internal_target_is_refused_without_a_request(): void
+    {
+        $check = FunctionalCheck::factory()->create([
+            'type' => FunctionalCheckType::CONTENT,
+            'url' => 'http://169.254.169.254/latest/meta-data/',
+            'rules' => [['type' => 'min_content_length', 'value' => '1']],
+        ]);
+
+        Http::fake(['*' => Http::response('credentials', 200)]);
+
+        $result = $this->checker->check($check);
+
+        $this->assertFalse($result->passed);
+        $this->assertStringContainsString('not safe', (string) $result->errorMessage);
+        $this->assertSame([], $result->details);
+    }
 }

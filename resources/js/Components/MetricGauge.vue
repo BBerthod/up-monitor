@@ -19,8 +19,8 @@ const colorVariant = computed(() => {
 })
 
 const barClass = computed(() => ({
-    red: 'bg-red-500',
-    amber: 'bg-amber-400',
+    red: 'bg-etat-erreur',
+    amber: 'bg-etat-avert',
     neutral: 'bg-zinc-500',
 }[colorVariant.value]))
 
@@ -31,7 +31,7 @@ const trackClass = computed(() => ({
 }[colorVariant.value]))
 
 const textClass = computed(() => ({
-    red: 'text-red-400',
+    red: 'text-[var(--danger)]',
     amber: 'text-amber-400',
     neutral: 'text-zinc-400',
 }[colorVariant.value]))
@@ -51,7 +51,7 @@ const fillPercent = computed(() => Math.min(props.percent, 100))
         </div>
         <div class="relative w-full h-1.5 rounded-full overflow-hidden" :class="trackClass">
             <div
-                class="h-full rounded-full transition-all duration-500"
+                class="h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
                 :class="barClass"
                 :style="{ width: `${fillPercent}%` }"
                 role="progressbar"

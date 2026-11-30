@@ -1,0 +1,58 @@
+/* Les motifs habillent du HTML ou du SVG, sans comportement d'application. */
+@layer radiank {
+.rangee-indicateurs { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: var(--espace-3); }
+@media (min-width: 1024px) { .rangee-indicateurs { grid-template-columns: repeat(4,minmax(0,1fr)); gap: var(--espace-4); } }
+.tuile-indicateur { --tuile-couleur: var(--accent-trait); --tuile-texte: var(--accent); position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 112px; padding: var(--espace-4); border: 1px solid var(--bord); border-radius: var(--rayon-carte); overflow: hidden; color: var(--texte); text-decoration: none; }
+.tuile-entete { display: flex; justify-content: space-between; align-items: start; gap: var(--espace-2); }
+.tuile-icone { display: inline-flex; align-items: center; justify-content: center; flex: none; width: 44px; height: 44px; border-radius: var(--rayon-controle); background: color-mix(in srgb, var(--tuile-couleur) 22%, transparent); color: var(--tuile-texte); }
+.tuile-encoche { position: absolute; right: 0; top: 50%; transform: translateY(-50%); height: var(--encoche-hauteur); width: var(--encoche-largeur); background: var(--tuile-couleur); border-radius: var(--rayon-pastille) 0 0 var(--rayon-pastille); }
+.tuile-vedette { min-height: 128px; background-image: linear-gradient(165deg, color-mix(in srgb,var(--tuile-couleur) 22%,transparent), color-mix(in srgb,var(--tuile-couleur) 5%,transparent) 48%, transparent); }
+.tuile-indicateur h3 { margin: var(--espace-3) 0 0; color: var(--doux); font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-etiquette) var(--font-sans); letter-spacing: .06em; text-transform: uppercase; }
+.tuile-indicateur .valeur { font-size: var(--taille-3xl); color: var(--texte); line-height: var(--interligne-valeur); margin: 2px 0; }
+.mini-donut { width: 48px; height: 48px; flex: none; fill: none; stroke-width: 5; }
+.mini-donut .rail { stroke: var(--tuile-couleur); stroke-opacity: .2; }
+.mini-donut .progression { stroke: var(--tuile-texte); stroke-linecap: round; transform: rotate(-90deg); transform-origin: 24px 24px; }
+/* Tuile d'accent : progression doublée, comme la jauge. L'aplat d'or (3 px) est posé sur la progression, qui passe à l'or des traits
+   (`--tuile-couleur`) et en fait le contour d'un pixel à 3:1. Sans cercle `progression-plein`, l'anneau reste en `--tuile-texte`. */
+.mini-donut:has(.progression-plein) .progression { stroke: var(--tuile-couleur); }
+.mini-donut .progression-plein { stroke: var(--accent-plein); stroke-width: 3; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 24px 24px; }
+.jauge-demi { display: block; width: 100%; max-width: 256px; margin: auto; fill: none; }
+.jauge-demi path { stroke-width: 16; stroke-linecap: round; }
+/* Rail neutre : le non-rempli se lit contre le rempli, sans or atténué. */
+.jauge-demi .jauge-rail { stroke: var(--bord); }
+/* Arc de progression doublé : l'aplat d'or (14 px) posé sur l'arc en `--accent-trait` (16 px), qui en fait le contour à 3:1. */
+.jauge-demi .jauge-remplissage { stroke: var(--accent-plein); stroke-width: 14; }
+.jauge-demi text { fill: var(--texte); font-size: var(--taille-3xl); font-weight: var(--graisse-semi-grasse); }
+.barres-gelules { display: flex; gap: var(--espace-3); align-items: end; height: 160px; list-style: none; padding: 0; }
+.barres-gelules li { display: flex; flex: 1; flex-direction: column; align-items: center; gap: var(--espace-2); }
+/* Gélule : jour passé sur le fond teinté d'accent, bordé de l'or des traits qui porte le 3:1 ; aujourd'hui en aplat d'or (`--accent-plein`),
+   comme le bouton primaire. Une opacité réduite sur l'aplat virait à l'olive en sombre et effaçait le contour. */
+.barre-gelule { width: min(100%,32px); height: var(--hauteur,60px); min-height: 6px; border-radius: var(--rayon-plein); background: var(--accent-fond); box-shadow: inset 0 0 0 1px var(--accent-trait); transform-origin: bottom; animation: barre-semaine var(--duree-lente) ease-out both; animation-delay: calc(var(--jour,0) * 40ms); }
+.barre-gelule[data-etat='aujourdhui'] { background: var(--accent-plein); }
+.barre-gelule[data-etat='a-venir'] { min-height: 22px; box-shadow: none; background: repeating-linear-gradient(135deg,transparent 0 3px,color-mix(in srgb,var(--accent-trait) 85%,transparent) 3px 4.4px); }
+.barre-gelule[data-etat='non-releve'] { background: transparent; box-shadow: none; box-sizing: border-box; border: 2px dashed var(--doux); min-height: 28px; }
+.etiquette-flottante { display: inline-block; border-radius: var(--rayon-pastille); padding: 2px var(--espace-2); font-size: var(--taille-xs); font-weight: var(--graisse-semi-grasse); }
+/* Pastille d'accent : l'or du texte sur le fond teinté d'accent (`--accent-fond`, ambré), filet tiré de l'aplat d'or. Un mélange de
+   l'aplat dans le verre gris-vert virait au kaki. Les pastilles teintées (rouge, bleu, or, violet, info) gardent leur teinte à 18 %. */
+.pastille { --pastille-teinte: var(--accent-plein); --pastille-texte: var(--accent); --pastille-fond: var(--accent-fond); display: inline-flex; align-items: center; gap: var(--espace-1); white-space: nowrap; border-radius: var(--rayon-pastille); border: 1px solid color-mix(in srgb,var(--pastille-teinte) 20%,transparent); padding: 2px var(--espace-2); color: var(--pastille-texte); background: var(--pastille-fond); font: var(--graisse-moyenne) var(--taille-xs)/var(--interligne-etiquette) var(--font-sans); }
+.pastille-rouge, .pastille-bleu, .pastille-or, .pastille-violet, .pastille-info { --pastille-fond: color-mix(in srgb,var(--pastille-teinte) 18%,var(--verre-repli)); }
+.pastille-mate { background: color-mix(in srgb,var(--pastille-teinte) 20%,var(--verre-repli)); border-color: color-mix(in srgb,var(--pastille-teinte) 35%,transparent); }
+.pastille-rouge { --pastille-teinte: var(--pastille-rouge); --pastille-texte: var(--pastille-rouge-texte); }
+.pastille-bleu { --pastille-teinte: var(--pastille-bleu); --pastille-texte: var(--pastille-bleu-texte); }
+.pastille-or { --pastille-teinte: var(--pastille-or); --pastille-texte: var(--pastille-or-texte); }
+.pastille-violet { --pastille-teinte: var(--pastille-violet); --pastille-texte: var(--pastille-violet-texte); }
+/* Pastilles d'état : fond dédié (`--succes-fond`, `--alerte-fond`, `--danger-fond`), plus distinct d'un état à l'autre qu'une teinte à
+   18 %, bord dans la couleur de l'état. L'alerte porte en plus un triangle, pour ne pas dépendre de la seule couleur. */
+.pastille-succes { --pastille-teinte: var(--etat-ok); --pastille-texte: var(--succes); background: var(--succes-fond); }
+.pastille-alerte { --pastille-teinte: var(--etat-avert); --pastille-texte: var(--alerte); background: var(--alerte-fond); }
+.pastille-danger { --pastille-teinte: var(--etat-erreur); --pastille-texte: var(--danger); background: var(--danger-fond); }
+.pastille-alerte::before { content: ''; flex: none; width: 1.1em; height: 1.1em; background: currentColor; -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3'/%3E%3Cpath d='M12 9v4'/%3E%3Cpath d='M12 17h.01'/%3E%3C/svg%3E") center / contain no-repeat; }
+.pastille-info { --pastille-teinte: var(--info); --pastille-texte: var(--info); }
+@media (prefers-reduced-motion: reduce) { .barre-gelule { animation: none; transform: none; } }
+/* Couleurs forcées : la bordure de la pastille passe en `CanvasText` ; le triangle d'alerte, un fond découpé par un masque que le navigateur
+   effacerait, prend la couleur du texte. */
+@media (forced-colors: active) {
+  .pastille { border-color: CanvasText; }
+  .pastille-alerte::before { background: CanvasText; }
+}
+}

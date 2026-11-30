@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head, useForm } from '@inertiajs/vue3'
 import { ref, watch } from 'vue'
+import { Bouton, Icone } from '../../../theme/src/vue'
 import BackLink from '@/Components/BackLink.vue'
 import PageHeader from '@/Components/PageHeader.vue'
 
@@ -28,7 +29,7 @@ const form = useForm({
 })
 
 // Textarea binding for the URLs field (one per line)
-const urlText = ref(
+const urlText = ref<string>(
     Array.isArray(props.warmSite.urls) ? props.warmSite.urls.join('\n') : ''
 )
 
@@ -99,21 +100,21 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                         @click="form.mode = m.value"
                         :class="['p-3 rounded-lg cursor-pointer transition-colors border text-center',
                             form.mode === m.value
-                                ? 'bg-emerald-500/20 border-emerald-500/30'
+                                ? 'bg-accent-fond border-accent-trait'
                                 : 'bg-white/5 border-white/10 hover:bg-white/10']"
                     >
                         <p class="text-white text-sm font-medium">{{ modeInfo[m.value]?.label ?? m.label }}</p>
                         <p class="text-slate-500 text-xs mt-0.5">{{ modeInfo[m.value]?.description ?? '' }}</p>
                     </div>
                 </div>
-                <p v-if="form.errors.mode" class="text-sm text-red-400 mt-1">{{ form.errors.mode }}</p>
+                <p v-if="form.errors.mode" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.mode }}</p>
             </div>
 
             <!-- Name -->
             <div>
                 <label class="block text-sm font-medium text-white mb-2">Name</label>
                 <input v-model="form.name" type="text" class="form-input w-full" placeholder="My Website" required />
-                <p v-if="form.errors.name" class="text-sm text-red-400 mt-1">{{ form.errors.name }}</p>
+                <p v-if="form.errors.name" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.name }}</p>
             </div>
 
             <!-- Domain -->
@@ -121,7 +122,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <label class="block text-sm font-medium text-white mb-2">Domain</label>
                 <input v-model="form.domain" type="text" class="form-input w-full" placeholder="example.com" required />
                 <p class="text-xs text-slate-500 mt-1">Without protocol prefix, e.g. example.com</p>
-                <p v-if="form.errors.domain" class="text-sm text-red-400 mt-1">{{ form.errors.domain }}</p>
+                <p v-if="form.errors.domain" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.domain }}</p>
             </div>
 
             <!-- Link to Monitor (optional) -->
@@ -132,7 +133,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                     <option v-for="m in monitors" :key="m.id" :value="m.id">{{ m.name }}</option>
                 </select>
                 <p class="text-xs text-slate-500 mt-1">Associate this warm site with an existing monitor</p>
-                <p v-if="form.errors.monitor_id" class="text-sm text-red-400 mt-1">{{ form.errors.monitor_id }}</p>
+                <p v-if="form.errors.monitor_id" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.monitor_id }}</p>
             </div>
 
             <!-- Sitemap URL (mode=sitemap) -->
@@ -140,7 +141,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <label class="block text-sm font-medium text-white mb-2">Sitemap URL</label>
                 <input v-model="form.sitemap_url" type="url" class="form-input w-full" placeholder="https://example.com/sitemap.xml" required />
                 <p class="text-xs text-slate-500 mt-1">Auto-filled from domain — change if your sitemap is at a custom path</p>
-                <p v-if="form.errors.sitemap_url" class="text-sm text-red-400 mt-1">{{ form.errors.sitemap_url }}</p>
+                <p v-if="form.errors.sitemap_url" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.sitemap_url }}</p>
             </div>
 
             <!-- URLs textarea (mode=urls) -->
@@ -153,7 +154,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                     placeholder="https://example.com/&#10;https://example.com/about&#10;https://example.com/products"
                 />
                 <p class="text-xs text-slate-500 mt-1">Enter one full URL per line</p>
-                <p v-if="form.errors.urls" class="text-sm text-red-400 mt-1">{{ form.errors.urls }}</p>
+                <p v-if="form.errors.urls" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.urls }}</p>
             </div>
 
             <!-- Frequency -->
@@ -162,7 +163,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <select v-model.number="form.frequency_minutes" class="form-input w-full">
                     <option v-for="f in frequencies" :key="f.value" :value="f.value">{{ f.label }}</option>
                 </select>
-                <p v-if="form.errors.frequency_minutes" class="text-sm text-red-400 mt-1">{{ form.errors.frequency_minutes }}</p>
+                <p v-if="form.errors.frequency_minutes" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.frequency_minutes }}</p>
             </div>
 
             <!-- Max URLs -->
@@ -170,7 +171,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <label class="block text-sm font-medium text-white mb-2">Max URLs per run</label>
                 <input v-model.number="form.max_urls" type="number" min="1" max="500" class="form-input w-full" placeholder="50" />
                 <p class="text-xs text-slate-500 mt-1">Limit how many URLs are warmed per scheduled run</p>
-                <p v-if="form.errors.max_urls" class="text-sm text-red-400 mt-1">{{ form.errors.max_urls }}</p>
+                <p v-if="form.errors.max_urls" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.max_urls }}</p>
             </div>
 
             <!-- Request Timeout -->
@@ -178,7 +179,7 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <label class="block text-sm font-medium text-white mb-2">Request timeout (seconds)</label>
                 <input v-model.number="form.timeout_seconds" type="number" min="5" max="60" class="form-input w-full" placeholder="10" />
                 <p class="text-xs text-slate-500 mt-1">Max wait per URL before marking it as an error (5–60 s). Increase for sites with slow cold renders.</p>
-                <p v-if="form.errors.timeout_seconds" class="text-sm text-red-400 mt-1">{{ form.errors.timeout_seconds }}</p>
+                <p v-if="form.errors.timeout_seconds" class="text-sm text-[var(--danger)] mt-1">{{ form.errors.timeout_seconds }}</p>
             </div>
 
             <!-- Custom Headers -->
@@ -186,16 +187,11 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 <button
                     type="button"
                     @click="showCustomHeaders = !showCustomHeaders"
-                    class="flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors"
+                    class="flex items-center gap-2 text-sm text-slate-400 hover:text-white transition-colors max-sm:min-h-11"
                 >
-                    <svg
-                        :class="['w-4 h-4 transition-transform', showCustomHeaders ? 'rotate-90' : '']"
-                        fill="none" viewBox="0 0 24 24" stroke="currentColor"
-                    >
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7" />
-                    </svg>
+                    <Icone nom="chevron-droite" taille="sm" :class="['transition-transform', showCustomHeaders ? 'rotate-90' : '']" />
                     Custom Headers
-                    <span v-if="form.custom_headers.length > 0" class="text-xs text-emerald-400">({{ form.custom_headers.length }})</span>
+                    <span v-if="form.custom_headers.length > 0" class="text-xs text-[var(--succes)]">({{ form.custom_headers.length }})</span>
                 </button>
 
                 <div v-if="showCustomHeaders" class="mt-3 space-y-3">
@@ -218,31 +214,32 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                             class="form-input flex-1"
                             placeholder="Value"
                         />
-                        <button
-                            type="button"
-                            @click="removeHeader(index)"
-                            class="p-2 text-slate-500 hover:text-red-400 transition-colors shrink-0"
+                        <Bouton
+                            variante="discret"
+                            class="shrink-0 max-sm:min-w-11"
                             title="Remove header"
+                            aria-label="Remove header"
+                            @click="removeHeader(index)"
                         >
-                            <svg class="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
-                            </svg>
-                        </button>
+                            <template #icone-avant>
+                                <Icone nom="fermer" taille="sm" />
+                            </template>
+                        </Bouton>
                     </div>
 
-                    <p v-if="form.errors['custom_headers']" class="text-sm text-red-400">{{ form.errors['custom_headers'] }}</p>
+                    <p v-if="form.errors['custom_headers']" class="text-sm text-[var(--danger)]">{{ form.errors['custom_headers'] }}</p>
 
-                    <button
+                    <Bouton
                         v-if="form.custom_headers.length < 10"
-                        type="button"
+                        variante="discret"
+                        taille="petit"
                         @click="addHeader"
-                        class="text-sm text-emerald-400 hover:text-emerald-300 transition-colors flex items-center gap-1"
                     >
-                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
-                        </svg>
+                        <template #icone-avant>
+                            <Icone nom="ajouter" taille="sm" />
+                        </template>
                         Add Header
-                    </button>
+                    </Bouton>
                 </div>
             </div>
 
@@ -254,13 +251,13 @@ const modeInfo: Record<string, { label: string; description: string }> = {
                 </div>
                 <label class="relative inline-flex items-center cursor-pointer">
                     <input type="checkbox" v-model="form.is_active" class="sr-only peer" />
-                    <div class="w-11 h-6 bg-white/10 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-500"></div>
+                    <div class="w-11 h-6 bg-white/10 peer-focus-visible:outline-none peer-focus-visible:ring-2 peer-focus-visible:ring-accent-trait rounded-full peer peer-checked:after:translate-x-full after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:rounded-full after:h-5 after:w-5 after:transition-transform peer-checked:bg-accent-plein"></div>
                 </label>
             </div>
 
-            <button type="submit" :disabled="form.processing" class="btn-primary w-full py-3 px-4 disabled:opacity-50">
+            <Bouton type="submit" variante="primaire" taille="large" bloc :desactive="form.processing">
                 {{ form.processing ? 'Saving...' : 'Save Changes' }}
-            </button>
+            </Bouton>
         </form>
     </div>
 </template>

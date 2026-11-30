@@ -415,4 +415,24 @@ class HttpCheckerTest extends TestCase
         $this->assertEquals(200, $result->statusCode);
         $this->assertNull($result->cause);
     }
+
+    public function test_redirect_to_internal_address_is_not_followed(): void
+    {
+        Http::fake([
+            'https://example.com/*' => Http::response('', 302, ['Location' => 'http://[::ffff:169.254.169.254]/latest/meta-data/']),
+            '*' => Http::response('secret', 200),
+        ]);
+
+        $team = Team::factory()->create();
+        $monitor = Monitor::factory()->for($team)->create([
+            'url' => 'https://example.com/',
+            'expected_status_code' => 200,
+            'keyword' => 'secret',
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertEquals(CheckStatus::DOWN, $result->status);
+        $this->assertNull($result->statusCode);
+    }
 }

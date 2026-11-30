@@ -29,15 +29,7 @@ export default defineConfig({
     build: {
         rollupOptions: {
             output: {
-                // Keep the Aura theme, which PrimeVue loads at startup, out of
-                // the app entry. Component implementations stay with their
-                // pages: in particular, DataTable must never enter a startup
-                // vendor chunk.
                 manualChunks: (id) => {
-                    if (id.includes('/node_modules/@primevue/themes/aura/')
-                        || id.includes('/node_modules/@primeuix/themes/dist/aura/')) {
-                        return 'primevue-theme'
-                    }
                     if (id.includes('node_modules/@vue/') || id.includes('node_modules/vue/')
                         || id.includes('node_modules/@inertiajs/')) {
                         return 'vue-vendor'

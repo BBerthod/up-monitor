@@ -17,9 +17,9 @@ class NotificationChannelResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
-        $secretToken = '7782663016:AAH4RGEqP1xP04FlUe1dSRyvkDMFDgaVZBs';
+        $secretToken = '1234567890:AAFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEF';
         NotificationChannel::factory()->for($team)->create([
             'type' => 'telegram',
             'settings' => [
@@ -33,7 +33,7 @@ class NotificationChannelResourceTest extends TestCase
         $response->assertOk();
         $body = $response->getContent();
         $this->assertStringNotContainsString($secretToken, $body, 'bot_token must never appear in API response');
-        $this->assertStringNotContainsString('AAH4RGEqP1xP04FlUe1dSRyvkDMFDgaVZBs', $body);
+        $this->assertStringNotContainsString('AAFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEF', $body);
         // chat_id is operational metadata — kept visible
         $this->assertStringContainsString('8299922337', $body);
     }
@@ -42,7 +42,7 @@ class NotificationChannelResourceTest extends TestCase
     {
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $secretWebhook = 'https://hooks.slack.com/services/T0000/B0000/abc123def456ghi789jkl';
         NotificationChannel::factory()->for($team)->create([
@@ -61,14 +61,14 @@ class NotificationChannelResourceTest extends TestCase
     {
         $channel = NotificationChannel::factory()->make([
             'type' => 'telegram',
-            'settings' => ['bot_token' => '1234567890:AAH4RGEqP1xP04FlUe1dSRyvkDMFDgaVZBs', 'chat_id' => '999'],
+            'settings' => ['bot_token' => '1234567890:AAFAKEFAKEFAKEFAKEFAKEFAKEFAKEFAKEF', 'chat_id' => '999'],
         ]);
 
         $safe = $channel->safeSettings();
 
         $this->assertNotEquals($channel->settings['bot_token'], $safe['bot_token']);
         $this->assertStringStartsWith('1234', $safe['bot_token']);
-        $this->assertStringEndsWith('VZBs', $safe['bot_token']);
+        $this->assertStringEndsWith('AKEF', $safe['bot_token']);
         $this->assertEquals('999', $safe['chat_id']);
     }
 

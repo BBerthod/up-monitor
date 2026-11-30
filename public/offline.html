@@ -1,132 +1,114 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#07090a">
     <title>You're offline — Up</title>
+    <script>
+        (function () {
+            var theme = 'dark';
+            try {
+                var stored = localStorage.getItem('up-theme');
+                if (stored === 'light' || stored === 'dark') theme = stored;
+                else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) theme = 'light';
+            } catch (e) {}
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
     <style>
+        /* Static page, served from the service worker cache: the design system tokens it needs are written out here
+           (values of resources/theme/src/css/charte.css), and the fonts and relief are pre-cached by sw.js. */
+        @font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('/fonts/ibm-plex-sans-latin-400-normal.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('/fonts/ibm-plex-sans-latin-600-normal.woff2') format('woff2'); }
+        @font-face { font-family: 'IBM Plex Sans'; font-weight: 500; font-display: swap; src: url('/fonts/ibm-plex-sans-latin-500-normal.woff2') format('woff2'); }
+        :root {
+            color-scheme: light;
+            --fond: #e9ece6; --texte: #141816; --doux: #555c58; --faible: #5f6461;
+            --verre: rgba(255, 255, 255, 0.46); --verre-repli: #f1f3ef;
+            --verre-lumiere: linear-gradient(140deg, rgba(255, 255, 255, 0.70), rgba(255, 255, 255, 0.16) 60%);
+            --bord-verre: rgba(255, 255, 255, 0.80);
+            --reflet: inset 0 1px 0 rgba(255, 255, 255, 0.95), 0 0 0 1px rgba(20, 30, 25, 0.06);
+            --ombre: 0 18px 40px rgba(30, 45, 35, 0.10);
+            --accent: #7f5a00; --accent-trait: #a67700; --trait-relief: #a67700; --accent-plein: #cf9c00; --sur-accent-plein: #000000; --relief-opacite: 0.32;
+            --etat-ok: #1f8a4c; --etat-erreur: #cc2244; --survol: rgba(20, 30, 25, 0.05);
+            --halo-haut: rgba(207, 156, 0, 0.28); --halo-bas: rgba(59, 107, 143, 0.28);
+        }
+        :root[data-theme='dark'] {
+            color-scheme: dark;
+            --fond: #07090a; --texte: #e9ebe8; --doux: #9aa09c; --faible: #838884;
+            --verre: rgba(18, 22, 20, 0.40); --verre-repli: #121614;
+            --verre-lumiere: linear-gradient(140deg, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0.015) 55%);
+            --bord-verre: rgba(255, 255, 255, 0.12);
+            --reflet: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+            --ombre: 0 20px 50px rgba(0, 0, 0, 0.45);
+            --accent: #f8c93a; --accent-trait: #f8c93a; --trait-relief: #f8c93a; --accent-plein: #f8c93a; --sur-accent-plein: #000000; --relief-opacite: 0.45;
+            --etat-ok: #62d68f; --etat-erreur: #ff3d5e; --survol: rgba(255, 255, 255, 0.06);
+            --halo-haut: rgba(248, 201, 58, 0.20); --halo-bas: rgba(59, 107, 143, 0.20);
+        }
         *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-
         body {
-            background-color: #09090b;
-            color: #ececef;
-            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
-            min-height: 100dvh;
-            display: flex;
-            align-items: center;
-            justify-content: center;
-            padding: 1.5rem;
+            position: relative; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+            padding: 1.5rem; overflow-x: clip; background: var(--fond); color: var(--texte);
+            font-family: 'IBM Plex Sans', ui-sans-serif, system-ui, sans-serif; font-size: 14px; line-height: 1.5;
         }
-
+        .decor { position: fixed; inset: 0; pointer-events: none; }
+        .halos {
+            position: absolute; inset: 0;
+            background:
+                radial-gradient(ellipse 55% 50% at 85% 5%, var(--halo-haut), transparent 70%),
+                radial-gradient(ellipse 55% 50% at 10% 95%, var(--halo-bas), transparent 70%);
+        }
+        .relief {
+            position: absolute; inset: 0; background: var(--trait-relief); opacity: var(--relief-opacite);
+            -webkit-mask: url('/relief-topo.svg') center / cover no-repeat; mask: url('/relief-topo.svg') center / cover no-repeat;
+        }
         .card {
-            background: rgba(255, 255, 255, 0.03);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 16px;
-            padding: 2.5rem 2rem;
-            max-width: 420px;
-            width: 100%;
-            text-align: center;
-            backdrop-filter: blur(12px);
+            position: relative; width: 100%; max-width: 420px; padding: 2rem; text-align: center;
+            background: var(--verre-repli); border: 1px solid var(--bord-verre); border-radius: 8px; box-shadow: var(--reflet), var(--ombre);
         }
-
-        .logo-wrap {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            width: 64px;
-            height: 64px;
-            border-radius: 16px;
-            background: rgba(16, 185, 129, 0.1);
-            border: 1px solid rgba(16, 185, 129, 0.2);
-            margin-bottom: 1.5rem;
+        @supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+            .card { background-color: var(--verre); background-image: var(--verre-lumiere); -webkit-backdrop-filter: blur(10px) saturate(160%); backdrop-filter: blur(10px) saturate(160%); }
         }
-
-        .logo-wrap img {
-            width: 32px;
-            height: 32px;
+        @media (prefers-reduced-transparency: reduce) {
+            .card { background: var(--verre-repli); -webkit-backdrop-filter: none; backdrop-filter: none; }
         }
-
-        h1 {
-            font-size: 1.375rem;
-            font-weight: 700;
-            color: #fff;
-            letter-spacing: -0.01em;
-            margin-bottom: 0.75rem;
-        }
-
-        p {
-            font-size: 0.9375rem;
-            color: #a1a1aa;
-            line-height: 1.6;
-            margin-bottom: 2rem;
-        }
-
+        .card::after { content: ''; position: absolute; top: 16px; right: -1px; width: 4px; height: 28px; border-radius: 2px 0 0 2px; background: var(--etat-erreur); }
+        .card.online::after { background: var(--etat-ok); }
+        .logo { display: inline-flex; margin-bottom: 1.25rem; border-radius: 7px; box-shadow: 0 4px 12px color-mix(in srgb, var(--accent-trait) 22%, transparent); }
+        h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin-bottom: 0.5rem; }
+        p { color: var(--doux); margin-bottom: 1.5rem; }
         .status {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            font-size: 0.8125rem;
-            color: #71717a;
-            background: rgba(255, 255, 255, 0.04);
-            border: 1px solid rgba(255, 255, 255, 0.06);
-            border-radius: 999px;
-            padding: 0.375rem 0.875rem;
+            display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem;
+            font-size: 13px; color: var(--doux); background: var(--survol); border: 1px solid var(--bord-verre); border-radius: 4px;
         }
-
-        .dot {
-            width: 6px;
-            height: 6px;
-            border-radius: 50%;
-            background: #ef4444;
-            animation: pulse 2s ease-in-out infinite;
-        }
-
-        .dot.online {
-            background: #10b981;
-            animation: none;
-        }
-
-        @keyframes pulse {
-            0%, 100% { opacity: 1; }
-            50% { opacity: 0.4; }
-        }
-
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--etat-erreur); animation: pulse 2s ease-in-out infinite; }
+        .dot.online { background: var(--etat-ok); animation: none; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
         .retry-btn {
-            display: inline-flex;
-            align-items: center;
-            gap: 0.5rem;
-            margin-top: 1.5rem;
-            padding: 0.625rem 1.25rem;
-            font-size: 0.875rem;
-            font-weight: 500;
-            color: #fff;
-            background: rgba(16, 185, 129, 0.15);
-            border: 1px solid rgba(16, 185, 129, 0.3);
-            border-radius: 8px;
-            cursor: pointer;
-            transition: background 0.15s, border-color 0.15s;
-            text-decoration: none;
+            display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 1.5rem; min-height: 36px; padding: 8px 16px;
+            font: 500 14px/20px 'IBM Plex Sans', sans-serif; text-decoration: none; cursor: pointer;
+            color: var(--sur-accent-plein); background: var(--accent-plein); border: 1px solid var(--accent-plein); border-radius: 6px;
+            transition: background-color 0.15s;
         }
-
-        .retry-btn:hover {
-            background: rgba(16, 185, 129, 0.25);
-            border-color: rgba(16, 185, 129, 0.5);
-        }
+        .retry-btn:hover { background: color-mix(in srgb, var(--accent-plein) 88%, var(--texte)); }
+        .retry-btn:focus-visible { outline: 2px solid var(--accent-trait); outline-offset: 2px; }
     </style>
 </head>
 <body>
-    <div class="card">
-        <div class="logo-wrap">
-            <img src="/icons/icon.svg" alt="Up" width="32" height="32">
-        </div>
+    <div class="decor" aria-hidden="true"><div class="halos"></div><div class="relief"></div></div>
+    <div class="card" id="card">
+        <span class="logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 64 64" fill="none" focusable="false" data-marque="up" data-variante="tuile"><rect x="1.25" y="1.25" width="61.5" height="61.5" rx="12.75" fill="var(--verre-repli)" stroke="var(--faible)" stroke-width="2.5"/><path d="M11 36L16 36L23 18L30 50L35 36" stroke="var(--texte)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="36" r="6" fill="var(--accent-trait)"/></svg></span>
         <h1>You're offline</h1>
         <p>Your dashboard data may be outdated. We'll reconnect automatically when your connection is restored.</p>
         <div class="status">
             <span class="dot" id="status-dot"></span>
             <span id="status-text">Waiting for connection...</span>
         </div>
+        <br>
         <a href="/dashboard" class="retry-btn" id="retry-btn" onclick="return checkAndRetry(event)">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.1"/>
             </svg>
             Try again
@@ -136,6 +118,7 @@
     <script>
         const dot = document.getElementById('status-dot')
         const text = document.getElementById('status-text')
+        const card = document.getElementById('card')
 
         function checkAndRetry(e) {
             if (navigator.onLine) {
@@ -149,10 +132,12 @@
         function updateStatus(online) {
             if (online) {
                 dot.classList.add('online')
+                card.classList.add('online')
                 text.textContent = 'Back online — reloading...'
                 setTimeout(() => { window.location.href = '/dashboard' }, 800)
             } else {
                 dot.classList.remove('online')
+                card.classList.remove('online')
                 text.textContent = 'Waiting for connection...'
             }
         }

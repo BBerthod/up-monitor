@@ -2,6 +2,7 @@
 
 namespace Tests;
 
+use App\Support\UrlSafetyValidator;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 use RuntimeException;
 
@@ -50,5 +51,27 @@ abstract class TestCase extends BaseTestCase
         }
 
         return $app;
+    }
+
+    /**
+     * Outbound requests are SSRF-checked against DNS. Tests fake the HTTP
+     * layer with arbitrary (often generated) hostnames, so resolve everything
+     * to a public address instead of hitting the network. Tests that care
+     * about resolution install their own resolver.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        UrlSafetyValidator::setResolver(static fn (string $host, int $type): array => $type === DNS_A
+            ? [['ip' => '93.184.216.34']]
+            : []);
+    }
+
+    protected function tearDown(): void
+    {
+        UrlSafetyValidator::setResolver(null);
+
+        parent::tearDown();
     }
 }

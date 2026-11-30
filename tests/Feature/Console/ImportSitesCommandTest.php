@@ -47,15 +47,15 @@ YAML;
         $yaml = <<<'YAML'
 organization: Radiank
 sites:
-  - alias: "examplestore"
-    domains: ["{locale}.examplestore.com"]
+  - alias: "shopexample"
+    domains: ["{locale}.shopexample.com"]
     locales: [fr, us, uk]
     primary_locale: "fr"
     type: "laravel"
     health_endpoint: "/api/health"
-    gsc: "sc-domain:examplestore.com"
-    bing: "https://www.bing.com/webmasters/?siteUrl=https://fr.examplestore.com"
-    ga4: "p528945610"
+    gsc: "sc-domain:shopexample.com"
+    bing: "https://www.bing.com/webmasters/?siteUrl=https://fr.shopexample.com"
+    ga4: "p123456789"
     sitemap_path: "/sitemap.xml"
     sitemap_locale_pattern: "/sitemap-{locale}.xml"
     key_pages: ["/", "/top"]
@@ -64,8 +64,8 @@ sites:
     dokploy_app_id: "d9q20iabc"
     dokploy_resource_type: "application"
 
-  - alias: "blague"
-    domains: ["jokes.example"]
+  - alias: "jokes"
+    domains: ["jokes-example.com"]
     type: "wordpress"
 YAML;
 
@@ -82,26 +82,26 @@ YAML;
         $this->assertSame(2, Site::withoutGlobalScopes()->where('team_id', $team->id)->count());
 
         // Full-featured site
-        $examplestore = Site::withoutGlobalScopes()
+        $shopexample = Site::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->where('alias', 'examplestore')
+            ->where('alias', 'shopexample')
             ->firstOrFail();
 
-        $this->assertSame('sc-domain:examplestore.com', $examplestore->gsc_property);
-        $this->assertSame(['fr', 'us', 'uk'], $examplestore->locales);
-        $this->assertSame(['amazon'], $examplestore->merchant_domains);
-        $this->assertSame('fr.examplestore.com', $examplestore->primary_domain);
-        $this->assertSame('Radiank', $examplestore->organization);
-        $this->assertTrue($examplestore->is_active);
+        $this->assertSame('sc-domain:shopexample.com', $shopexample->gsc_property);
+        $this->assertSame(['fr', 'us', 'uk'], $shopexample->locales);
+        $this->assertSame(['amazon'], $shopexample->merchant_domains);
+        $this->assertSame('fr.shopexample.com', $shopexample->primary_domain);
+        $this->assertSame('Radiank', $shopexample->organization);
+        $this->assertTrue($shopexample->is_active);
 
         // Minimal site
-        $blague = Site::withoutGlobalScopes()
+        $jokes = Site::withoutGlobalScopes()
             ->where('team_id', $team->id)
-            ->where('alias', 'blague')
+            ->where('alias', 'jokes')
             ->firstOrFail();
 
-        $this->assertNull($blague->gsc_property);
-        $this->assertSame('wordpress', $blague->type);
+        $this->assertNull($jokes->gsc_property);
+        $this->assertSame('wordpress', $jokes->type);
     }
 
     // -----------------------------------------------------------------------
@@ -215,7 +215,7 @@ YAML;
 organization: Radiank
 sites:
   - alias: "locale-site"
-    domains: ["{locale}.examplestore.com"]
+    domains: ["{locale}.shopexample.com"]
     primary_locale: "fr"
     locales: [fr, us]
     type: "laravel"
@@ -233,7 +233,7 @@ YAML;
 
         $site = Site::withoutGlobalScopes()->where('alias', 'locale-site')->firstOrFail();
 
-        $this->assertSame('fr.examplestore.com', $site->primary_domain);
+        $this->assertSame('fr.shopexample.com', $site->primary_domain);
     }
 
     // -----------------------------------------------------------------------

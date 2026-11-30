@@ -14,6 +14,7 @@ class KpiSnapshotFactory extends Factory
     {
         return [
             'site' => fake()->domainName(),
+            'site_id' => null,
             'source' => KpiSource::GSC->value,
             'metric' => fake()->randomElement(['impressions_28d', 'clicks_28d', 'ctr_28d', 'position_28d']),
             'value' => fake()->randomFloat(2, 100, 100_000),

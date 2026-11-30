@@ -1,11 +1,14 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3'
-import { computed, ref } from 'vue'
+import { Head, router } from '@inertiajs/vue3'
+import { ref } from 'vue'
+import { Bouton, Icone } from '../../../theme/src/vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import GlobalScopeNote from '@/Components/GlobalScopeNote.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import SkeletonChannelList from '@/Components/SkeletonChannelList.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { activeState } from '@/lib/state'
 import { usePageLoading } from '@/Composables/usePageLoading'
 
 interface Channel {
@@ -52,26 +55,27 @@ const testChannel = (channel: Channel) => {
 
         <PageHeader title="Notification Channels" description="Manage how you receive alerts when monitors go down.">
             <template #actions>
-                <Link :href="route('channels.create')" class="btn-primary py-3 px-4">
+                <Bouton :href="route('channels.create')" variante="primaire">
+                    <template #icone-avant><Icone nom="ajouter" taille="sm" /></template>
                     Add Channel
-                </Link>
+                </Bouton>
             </template>
         </PageHeader>
 
         <div v-if="channels.length > 0" class="space-y-4">
             <div v-for="channel in channels" :key="channel.id" class="glass p-4">
-                <div class="flex items-center justify-between">
-                    <div class="flex items-center gap-3">
-                        <div :class="['status-dot', channel.is_active ? 'online' : '']" :style="!channel.is_active ? 'background-color: var(--color-muted)' : ''" />
+                <div class="flex items-center justify-between gap-3">
+                    <div class="flex items-center gap-3 min-w-0">
+                        <StateDot :tone="activeState(channel.is_active).tone" :label="`Channel ${activeState(channel.is_active).label.toLowerCase()}`" />
                         <div>
                             <p class="text-white font-medium">{{ channel.name }}</p>
                             <span class="px-2 py-0.5 rounded text-xs font-medium uppercase bg-transparent text-zinc-400 border border-zinc-800">{{ channel.type }}</span>
                         </div>
                     </div>
-                    <div class="flex items-center gap-2">
-                        <button @click="testChannel(channel)" aria-label="Send a test notification" class="px-3 py-1.5 rounded-lg text-sm text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">Test</button>
-                        <Link :href="route('channels.edit', channel.id)" aria-label="Edit channel settings" class="px-3 py-1.5 rounded-lg text-sm text-slate-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">Edit</Link>
-                        <button @click="deleteChannel(channel)" aria-label="Delete this channel" class="px-3 py-1.5 rounded-lg text-sm text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition-colors">Delete</button>
+                    <div class="flex items-center gap-2 shrink-0">
+                        <Bouton taille="petit" aria-label="Send a test notification" @click="testChannel(channel)">Test</Bouton>
+                        <Bouton :href="route('channels.edit', channel.id)" taille="petit" aria-label="Edit channel settings">Edit</Bouton>
+                        <Bouton variante="danger" taille="petit" aria-label="Delete this channel" @click="deleteChannel(channel)">Delete</Bouton>
                     </div>
                 </div>
             </div>
@@ -85,7 +89,7 @@ const testChannel = (channel: Channel) => {
             icon-color="emerald"
         >
             <template #action>
-                <Link :href="route('channels.create')" class="btn-primary py-3 px-4 inline-block">Create Your First Channel</Link>
+                <Bouton :href="route('channels.create')" variante="primaire">Create Your First Channel</Bouton>
             </template>
         </EmptyState>
     </div>

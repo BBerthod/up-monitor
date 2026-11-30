@@ -8,6 +8,7 @@ use App\Models\Insight;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\WarmRun;
+use App\Models\WarmRunUrl;
 use App\Models\WarmSite;
 use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -210,6 +211,79 @@ class WarmSiteControllerTest extends TestCase
             ->where('stats24h.total_urls', 200)
             ->where('stats24h.hit_ratio', fn ($v) => (float) $v === 70.0)
             ->has('lastSuccessfulRun')
+        );
+    }
+
+    public function test_index_and_show_flag_cdn_not_caching_when_last_run_is_mostly_bypass(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = WarmSite::factory()->for($user->team)->create();
+        $run = WarmRun::factory()->for($site, 'warmSite')->create([
+            'status' => 'completed',
+            'urls_total' => 10,
+            'urls_hit' => 0,
+            'urls_miss' => 10,
+            'urls_error' => 0,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour()->addMinutes(5),
+        ]);
+        WarmRunUrl::factory()->count(9)->create(['warm_run_id' => $run->id, 'cache_status' => 'bypass']);
+        WarmRunUrl::factory()->create(['warm_run_id' => $run->id, 'cache_status' => 'miss']);
+
+        $this->get(route('warming.index'))->assertInertia(fn ($page) => $page
+            ->where('warmSites.0.last_run.urls_bypass', 9)
+            ->where('warmSites.0.last_run.cdn_not_caching', true)
+        );
+        $this->get(route('warming.show', $site))->assertInertia(fn ($page) => $page
+            ->where('lastSuccessfulRun.urls_bypass', 9)
+            ->where('lastSuccessfulRun.cdn_not_caching', true)
+        );
+        $this->get(route('warming.run-detail', [$site, $run]))->assertInertia(fn ($page) => $page
+            ->where('warmRun.urls_bypass', 9)
+        );
+    }
+
+    public function test_no_cdn_warning_when_bypass_below_threshold(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = WarmSite::factory()->for($user->team)->create();
+        $run = WarmRun::factory()->for($site, 'warmSite')->create([
+            'status' => 'completed',
+            'urls_total' => 10,
+            'urls_hit' => 0,
+            'urls_miss' => 10,
+            'urls_error' => 0,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour()->addMinutes(5),
+        ]);
+        WarmRunUrl::factory()->count(8)->create(['warm_run_id' => $run->id, 'cache_status' => 'bypass']);
+        WarmRunUrl::factory()->count(2)->create(['warm_run_id' => $run->id, 'cache_status' => 'miss']);
+
+        $this->get(route('warming.index'))->assertInertia(fn ($page) => $page
+            ->where('warmSites.0.last_run.cdn_not_caching', false)
+        );
+    }
+
+    public function test_cdn_warning_ignores_errored_urls_in_denominator(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = WarmSite::factory()->for($user->team)->create();
+        $run = WarmRun::factory()->for($site, 'warmSite')->create([
+            'status' => 'completed',
+            'urls_total' => 10,
+            'urls_hit' => 0,
+            'urls_miss' => 0,
+            'urls_error' => 2,
+            'started_at' => now()->subHour(),
+            'completed_at' => now()->subHour()->addMinutes(5),
+        ]);
+        WarmRunUrl::factory()->count(8)->create(['warm_run_id' => $run->id, 'cache_status' => 'bypass']);
+
+        $this->get(route('warming.index'))->assertInertia(fn ($page) => $page
+            ->where('warmSites.0.last_run.cdn_not_caching', true)
+        );
+        $this->get(route('warming.show', $site))->assertInertia(fn ($page) => $page
+            ->where('lastSuccessfulRun.cdn_not_caching', true)
         );
     }
 
@@ -466,6 +540,20 @@ class WarmSiteControllerTest extends TestCase
         $this->put(route('warming.update', $site), ['timeout_seconds' => 60])
             ->assertRedirect();
         $this->assertDatabaseHas('warm_sites', ['id' => $site->id, 'timeout_seconds' => 60]);
+    }
+
+    public function test_update_accepts_a_50_minute_frequency(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = WarmSite::factory()->for($user->team)->create(['frequency_minutes' => 60]);
+
+        $response = $this->put(route('warming.update', $site), [
+            'frequency_minutes' => 50,
+        ]);
+
+        $response->assertRedirect();
+        $response->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('warm_sites', ['id' => $site->id, 'frequency_minutes' => 50]);
     }
 
     // -------------------------------------------------------------------------

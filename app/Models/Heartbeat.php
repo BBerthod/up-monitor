@@ -2,11 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\HeartbeatKind;
 use App\Models\Traits\ScopedByTeam;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Str;
 
 /**
@@ -31,20 +33,24 @@ class Heartbeat extends Model
         'team_id',
         'site_id',
         'name',
+        'kind',
         'token_hash',
         'expected_period_minutes',
         'grace_minutes',
         'last_ping_at',
         'alerted_at',
         'is_active',
+        'paused_by_site_tracking',
     ];
 
     protected $casts = [
+        'kind' => HeartbeatKind::class,
         'expected_period_minutes' => 'integer',
         'grace_minutes' => 'integer',
         'last_ping_at' => 'datetime',
         'alerted_at' => 'datetime',
         'is_active' => 'boolean',
+        'paused_by_site_tracking' => 'boolean',
     ];
 
     /**
@@ -67,6 +73,11 @@ class Heartbeat extends Model
     public function site(): BelongsTo
     {
         return $this->belongsTo(Site::class);
+    }
+
+    public function pings(): HasMany
+    {
+        return $this->hasMany(HeartbeatPing::class);
     }
 
     // -------------------------------------------------------------------------

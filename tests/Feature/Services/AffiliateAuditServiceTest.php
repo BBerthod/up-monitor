@@ -355,6 +355,42 @@ class AffiliateAuditServiceTest extends TestCase
         $this->assertDatabaseCount('insights', 0);
     }
 
+    /**
+     * An apostrophe inside a double-quoted href must not truncate the URL: the
+     * closing quote has to match the opening one. Single-quoted hrefs keep working.
+     * Expect: return 0, no insights.
+     */
+    public function test_apostrophe_inside_double_quoted_href_keeps_tag(): void
+    {
+        [, $monitor] = $this->makeMonitor();
+
+        $monitor->site->update(['amazon_tag' => 'correct-21']);
+
+        PageMetric::factory()->create([
+            'site' => 'shop.example.com',
+            'page' => 'https://shop.example.com/page-6b',
+            'clicks' => 10,
+            'impressions' => 200,
+            'ctr' => 5.0,
+            'position' => 4.0,
+            'captured_at' => now(),
+        ]);
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.fr/s?k=bouche%20d\'extraction&amp;tag=correct-21">A</a>'
+            .'<a href=\'https://www.amazon.fr/dp/B014FAKEAN?tag=correct-21\'>B</a>'
+            .'</body></html>';
+
+        Http::fake([
+            'https://shop.example.com/page-6b' => Http::response($html, 200),
+        ]);
+
+        $count = $this->makeService()->detectForMonitor($monitor);
+
+        $this->assertSame(0, $count);
+        $this->assertDatabaseCount('insights', 0);
+    }
+
     // ──────────────────────────────────────────────────────────────────────
     // 7. No anomaly → no insight
     // ──────────────────────────────────────────────────────────────────────
@@ -588,6 +624,184 @@ class AffiliateAuditServiceTest extends TestCase
      *
      * @return array{0: Team, 1: Monitor}
      */
+    // ──────────────────────────────────────────────────────────────────────
+    // Multi-market sites: one tag per marketplace, comma-separated
+    // ──────────────────────────────────────────────────────────────────────
+
+    public function test_multi_tag_site_serving_both_configured_tags_has_no_leak(): void
+    {
+        [, $monitor] = $this->makeMonitor();
+
+        $monitor->site->update(['amazon_tag' => 'example-20, example-21']);
+
+        PageMetric::factory()->create([
+            'site' => 'shop.example.com',
+            'page' => 'https://shop.example.com/en/page',
+            'clicks' => 10,
+            'impressions' => 300,
+            'ctr' => 3.33,
+            'position' => 6.0,
+            'captured_at' => now(),
+        ]);
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.com/dp/B001FAKEAA?tag=example-20">US</a>'
+            .'<a href="https://www.amazon.es/dp/B002FAKEAB?tag=example-21">ES</a>'
+            .'</body></html>';
+
+        Http::fake(['https://shop.example.com/en/page' => Http::response($html, 200)]);
+
+        $this->assertSame(0, $this->makeService()->detectForMonitor($monitor));
+        $this->assertSame(0, Insight::withoutGlobalScopes()
+            ->where('type', InsightType::AFFILIATE_LEAK->value)->count());
+    }
+
+    public function test_multi_tag_site_flags_only_the_tag_outside_the_list(): void
+    {
+        [, $monitor] = $this->makeMonitor();
+
+        $monitor->site->update(['amazon_tag' => 'example-20,example-21']);
+
+        PageMetric::factory()->create([
+            'site' => 'shop.example.com',
+            'page' => 'https://shop.example.com/en/page',
+            'clicks' => 10,
+            'impressions' => 300,
+            'ctr' => 3.33,
+            'position' => 6.0,
+            'captured_at' => now(),
+        ]);
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.com/dp/B001FAKEAA?tag=example-20">US</a>'
+            .'<a href="https://www.amazon.es/dp/B002FAKEAB?tag=example-21">ES</a>'
+            .'<a href="https://www.amazon.de/dp/B003FAKEAC?tag=intrus-99">Leak</a>'
+            .'</body></html>';
+
+        Http::fake(['https://shop.example.com/en/page' => Http::response($html, 200)]);
+
+        $this->assertSame(1, $this->makeService()->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('type', InsightType::AFFILIATE_LEAK->value)
+            ->firstOrFail();
+
+        $this->assertSame(['intrus-99'], $insight->payload['foreign_tags']);
+        $this->assertSame(1, $insight->payload['leak_count']);
+        $this->assertSame('example-20, example-21', $insight->payload['reference_tag']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // Tag family: `<base><market>-<NN>` siblings of the configured tags
+    // ──────────────────────────────────────────────────────────────────────
+
+    private const SMARTANTO_TAGS = 'smartantofr-21, smartantode-21, smartantoes-21, smartantoit-21, smartantoca-20';
+
+    private function seedPage(string $url): void
+    {
+        PageMetric::factory()->create([
+            'site' => 'shop.example.com',
+            'page' => $url,
+            'clicks' => 10,
+            'impressions' => 300,
+            'ctr' => 3.33,
+            'position' => 6.0,
+            'captured_at' => now(),
+        ]);
+    }
+
+    public function test_family_tag_missing_from_config_is_not_a_leak_and_stale_insight_is_removed(): void
+    {
+        [$team, $monitor] = $this->makeMonitor();
+        $monitor->site->update(['amazon_tag' => self::SMARTANTO_TAGS]);
+
+        $stale = Insight::factory()
+            ->ofType(InsightType::AFFILIATE_LEAK)
+            ->create(['team_id' => $team->id, 'monitor_id' => $monitor->id]);
+
+        $this->seedPage('https://shop.example.com/us');
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.com/dp/B001FAKEAA?tag=smartantous-20">US</a>'
+            .'<a href="https://www.amazon.fr/dp/B002FAKEAB?tag=smartantofr-21">FR</a>'
+            .'</body></html>';
+
+        Http::fake(['https://shop.example.com/us' => Http::response($html, 200)]);
+
+        $this->assertSame(0, $this->makeService()->detectForMonitor($monitor));
+        $this->assertSame(0, Insight::withoutGlobalScopes()
+            ->where('type', InsightType::AFFILIATE_LEAK->value)->count());
+        $this->assertDatabaseMissing('insights', ['id' => $stale->id]);
+    }
+
+    public function test_other_account_tag_is_still_a_leak_next_to_a_family_tag(): void
+    {
+        [, $monitor] = $this->makeMonitor();
+        $monitor->site->update(['amazon_tag' => self::SMARTANTO_TAGS]);
+
+        $this->seedPage('https://shop.example.com/mix');
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.com/dp/B001FAKEAA?tag=smartantous-20">US</a>'
+            .'<a href="https://www.amazon.fr/dp/B003FAKEAC?tag=autrecompte-21">Leak</a>'
+            .'</body></html>';
+
+        Http::fake(['https://shop.example.com/mix' => Http::response($html, 200)]);
+
+        $this->assertSame(1, $this->makeService()->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('type', InsightType::AFFILIATE_LEAK->value)
+            ->firstOrFail();
+
+        $this->assertSame(['autrecompte-21'], $insight->payload['foreign_tags']);
+        $this->assertSame(1, $insight->payload['leak_count']);
+        $this->assertSame(self::SMARTANTO_TAGS, $insight->payload['reference_tag']);
+    }
+
+    public function test_single_configured_tag_defines_no_family(): void
+    {
+        [, $monitor] = $this->makeMonitor();
+        $monitor->site->update(['amazon_tag' => 'examplestore-21']);
+
+        $this->seedPage('https://shop.example.com/single');
+
+        $html = '<html><body>'
+            .'<a href="https://www.amazon.fr/dp/B001FAKEAA?tag=topelfr-21">Leak</a>'
+            .'</body></html>';
+
+        Http::fake(['https://shop.example.com/single' => Http::response($html, 200)]);
+
+        $this->assertSame(1, $this->makeService()->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('type', InsightType::AFFILIATE_LEAK->value)
+            ->firstOrFail();
+
+        $this->assertSame(['topelfr-21'], $insight->payload['foreign_tags']);
+    }
+
+    public function test_is_own_amazon_tag_rules(): void
+    {
+        $site = new Site(['amazon_tag' => self::SMARTANTO_TAGS]);
+
+        $this->assertTrue($site->isOwnAmazonTag('smartantofr-21'));
+        $this->assertTrue($site->isOwnAmazonTag('smartantous-20'));
+        $this->assertTrue($site->isOwnAmazonTag('SmartantoUK-21'));
+        $this->assertFalse($site->isOwnAmazonTag('smartantoxx-20'));
+        $this->assertFalse($site->isOwnAmazonTag('smartantous'));
+        $this->assertFalse($site->isOwnAmazonTag('autrecompte-21'));
+
+        $single = new Site(['amazon_tag' => 'examplestore-21']);
+        $this->assertTrue($single->isOwnAmazonTag('examplestore-21'));
+        $this->assertFalse($single->isOwnAmazonTag('topelfr-21'));
+
+        $sameMarketTwice = new Site(['amazon_tag' => 'basefr-21, basefr-22']);
+        $this->assertFalse($sameMarketTwice->isOwnAmazonTag('basede-21'));
+
+        $this->assertFalse((new Site(['amazon_tag' => null]))->isOwnAmazonTag('smartantous-20'));
+    }
+
     private function makeMonitor(): array
     {
         $team = Team::factory()->create();

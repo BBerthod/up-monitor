@@ -1,11 +1,11 @@
 @php
-    $ink = '#0A0A0A';
-    $secondary = '#5E5E5E';
-    $muted = '#888888';
-    $hairline = '#DEDDDC';
-    $positive = '#166534';
-    $negative = '#B91C1C';
-    $warning = '#B45309';
+    $ink = '#141816';
+    $secondary = '#555c58';
+    $muted = '#5f6461';
+    $hairline = '#cfd5cd';
+    $positive = '#186a3b';
+    $negative = '#a63229';
+    $warning = '#86510a';
 
     $toneColor = fn (?array $delta) => match ($delta['tone'] ?? null) {
         'good' => $positive,
@@ -28,10 +28,10 @@
 
     // Gauge segment-fill colors (the bar itself).
     $gaugeColor = fn (string $color) => match ($color) {
-        'green' => '#15803D',
-        'yellow' => '#CA8A04',
-        'orange' => '#EA580C',
-        default => '#B91C1C', // red
+        'green' => '#1f8a4c',
+        'yellow' => '#b88b4a',
+        'orange' => '#a8650c',
+        default => '#c23b30', // red
     };
     // Gauge TEXT colors (band label, Lighthouse scores) — darker variants of
     // the segment fill so yellow/orange stay readable as text. Also replaces
@@ -39,10 +39,10 @@
     // scores below now read the SAME band a gauge for that metric would
     // show (SiteReportService::lighthouseColor()), so the two can never drift.
     $gaugeTextColor = fn (string $color) => match ($color) {
-        'green' => '#15803D',
-        'yellow' => '#A16207',
-        'orange' => '#C2410C',
-        default => '#B91C1C', // red
+        'green' => '#186a3b',
+        'yellow' => '#755526',
+        'orange' => '#86510a',
+        default => '#a63229', // red
     };
     $fmtGaugeValue = fn (array $gauge) => \App\Support\ReportFormatter::number($gauge['value'], $gauge['decimals']).($gauge['unit'] !== '' ? ' '.$gauge['unit'] : '');
 @endphp
@@ -66,15 +66,15 @@
     }
     .intro { font-size: 10px; color: {{ $secondary }}; margin: 3px 0 0; }
     table { width: 100%; border-collapse: collapse; }
-    .header-bar { background-color: {{ $ink }}; padding: 14px 18px; }
+    .header-bar { background-color: #07090a; padding: 14px 18px; }
     .header-bar .wordmark {
         font-family: "DejaVu Sans Mono", Courier, monospace;
         font-size: 15px;
         letter-spacing: 2px;
         color: #FFFFFF;
     }
-    .header-bar .sub { font-family: "DejaVu Sans Mono", Courier, monospace; color: #9CA3AF; margin-top: 4px; }
-    .summary { margin-top: 14px; padding: 10px 12px; background-color: #F5F5F4; font-size: 11px; line-height: 1.5; }
+    .header-bar .sub { font-family: "DejaVu Sans Mono", Courier, monospace; color: #9aa09c; margin-top: 4px; }
+    .summary { margin-top: 14px; padding: 10px 12px; background-color: #eef1ec; font-size: 11px; line-height: 1.5; }
     .section-title { padding: 16px 0 6px; }
     .big { font-size: 26px; font-weight: normal; color: {{ $ink }}; }
     .delta { font-size: 9px; margin-top: 2px; }
@@ -85,7 +85,7 @@
     .footer { margin-top: 24px; padding-top: 10px; border-top: 1px solid {{ $hairline }}; font-size: 9px; color: {{ $muted }}; }
     .lexicon-title { margin-top: 28px; padding-top: 10px; border-top: 1px solid {{ $hairline }}; font-family: "DejaVu Sans Mono", Courier, monospace; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: {{ $secondary }}; }
     .lexicon-item { font-size: 9px; color: {{ $secondary }}; margin-top: 6px; line-height: 1.4; }
-    .gauge-block { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #EDEDED; }
+    .gauge-block { margin-bottom: 18px; padding-bottom: 14px; border-bottom: 1px solid #dde1da; }
     .gauge-bar td { height: 8px; line-height: 8px; font-size: 1px; }
     .gauge-marker td { font-size: 9px; line-height: 9px; }
     .gauge-world { font-size: 9px; color: {{ $secondary }}; margin-top: 3px; }
@@ -210,7 +210,7 @@
         <td align="right">{{ $fmtPct($monitor['uptime_pct']) }}</td>
         <td align="right">{{ $fmtMs($monitor['avg_response_ms']) }}</td>
         <td align="right">
-            <span class="dot" style="background-color: {{ $monitor['latest_status'] === 'up' ? '#22C55E' : ($monitor['latest_status'] === 'down' ? $negative : $muted) }};"></span>
+            <span class="dot" style="background-color: {{ $monitor['latest_status'] === 'up' ? '#1f8a4c' : ($monitor['latest_status'] === 'down' ? $negative : $muted) }};"></span>
         </td>
     </tr>
     @endforeach
@@ -244,10 +244,22 @@
 <table style="margin-top:8px;">
     <tr>
         <td width="25%">
+            @php($searchClicks = $report['search_clicks'] ?? null)
+            @if ($searchClicks !== null)
+            <div style="font-size:16px;">{{ $fmtNum($searchClicks['total']) }}</div>
+            <div class="mono">Clics (Google + Bing)</div>
+            @if ($fmtDelta($searchClicks['delta']))
+            <div class="delta" style="color: {{ $toneColor($searchClicks['delta']) }};">{{ $fmtDelta($searchClicks['delta']) }}@if ($searchClicks['change_pct'] !== null) ({{ \App\Support\ReportFormatter::signed($searchClicks['change_pct'], 1, ' %') }})@endif</div>
+            @endif
+            @if ($searchClicks['google'] !== null || $searchClicks['bing'] !== null)
+            <div class="delta" style="color: {{ $muted }};">Google {{ $fmtNum($searchClicks['google']['clicks'] ?? null) ?? '—' }} · Bing {{ $fmtNum($searchClicks['bing']['clicks'] ?? null) ?? '—' }}</div>
+            @endif
+            @else
             <div style="font-size:16px;">{{ $fmtNum($report['gsc']['clicks']) }}</div>
             <div class="mono">Clics</div>
             @if ($fmtDelta($report['gsc']['clicks_delta']))
             <div class="delta" style="color: {{ $toneColor($report['gsc']['clicks_delta']) }};">{{ $fmtDelta($report['gsc']['clicks_delta']) }}</div>
+            @endif
             @endif
         </td>
         <td width="25%">
@@ -274,11 +286,14 @@
 <div class="intro">{{ $t('ga4') }}</div>
 <table style="margin-top:8px;">
     <tr>
-        <td width="50%">
+        <td width="50%" valign="top" style="vertical-align:top; padding-right:12px;">
             <div style="font-size:16px;">{{ $fmtNum($report['ga4']['users']) }}</div>
             <div class="mono">Utilisateurs</div>
+            @if (! empty($report['ga4']['likely_non_human']))
+            <div style="font-size:10px; color:{{ $warning }}; margin-top:3px;">{{ __('reports.sections.ga4_non_human', ['rate' => \App\Support\ReportFormatter::number($report['ga4']['engagement_rate'], 1)], 'fr') }}</div>
+            @endif
         </td>
-        <td width="50%">
+        <td width="50%" valign="top" style="vertical-align:top;">
             <div style="font-size:16px;">{{ $fmtNum($report['ga4']['sessions']) }}</div>
             <div class="mono">Sessions</div>
         </td>

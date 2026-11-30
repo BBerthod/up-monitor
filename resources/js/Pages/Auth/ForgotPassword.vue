@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, useForm, Link, usePage } from '@inertiajs/vue3'
+import { Bouton } from '../../../theme/src/vue'
 import { computed } from 'vue'
 import GuestLayout from '@/Layouts/GuestLayout.vue'
 
@@ -32,12 +33,12 @@ const submit = () => {
         <div>
             <label for="email" class="block text-sm font-medium text-zinc-300 mb-1">Email</label>
             <input id="email" type="email" v-model="form.email" required autofocus autocomplete="email" class="form-input" placeholder="you@example.com" />
-            <p v-if="form.errors.email" class="mt-2 text-sm text-red-400">{{ form.errors.email }}</p>
+            <p v-if="form.errors.email" class="mt-2 text-sm text-[var(--danger)]">{{ form.errors.email }}</p>
         </div>
 
-        <button type="submit" :disabled="form.processing" class="btn-primary w-full">
+        <Bouton type="submit" variante="primaire" bloc :desactive="form.processing">
             {{ form.processing ? 'Sending...' : 'Send Reset Link' }}
-        </button>
+        </Bouton>
     </form>
 
     <div class="mt-6 text-center">

@@ -6,8 +6,10 @@ use App\Http\Requests\StoreMonitorRequest;
 use App\Http\Requests\UpdateMonitorRequest;
 use App\Http\Traits\FiltersBySiteScope;
 use App\Jobs\RunLighthouseAudit;
+use App\Listeners\ResolveUptimeInsight;
 use App\Models\Monitor;
 use App\Models\MonitorCheck;
+use App\Models\MonitorIncident;
 use App\Models\NotificationChannel;
 use App\Services\MonitorShowService;
 use Illuminate\Http\RedirectResponse;
@@ -158,6 +160,12 @@ class MonitorController extends Controller
             $this->authorize($validated['action'] === 'delete' ? 'delete' : 'update', $monitor);
         }
 
+        if ($validated['action'] === 'delete') {
+            foreach ($monitors as $monitor) {
+                $this->resolveOpenIncidents($monitor);
+            }
+        }
+
         match ($validated['action']) {
             'pause' => Monitor::whereIn('id', $validated['ids'])->update(['is_active' => false]),
             'resume' => Monitor::whereIn('id', $validated['ids'])->update(['is_active' => true]),
@@ -171,6 +179,7 @@ class MonitorController extends Controller
     {
         $this->authorize('delete', $monitor);
 
+        $this->resolveOpenIncidents($monitor);
         $monitor->delete();
 
         return to_route('monitors.index');
@@ -233,9 +242,7 @@ class MonitorController extends Controller
             'checks' => $before
                 ? $monitor->checks()->where('checked_at', '<', $before)->delete()
                 : $monitor->checks()->delete(),
-            'incidents' => $before
-                ? $monitor->incidents()->where('started_at', '<', $before)->delete()
-                : $monitor->incidents()->delete(),
+            'incidents' => $this->purgeIncidents($monitor, $before),
             'lighthouse' => $before
                 ? $monitor->lighthouseScores()->where('scored_at', '<', $before)->delete()
                 : $monitor->lighthouseScores()->delete(),
@@ -251,5 +258,32 @@ class MonitorController extends Controller
     public function lighthouseHistory(Request $request, Monitor $monitor): \Illuminate\Http\JsonResponse
     {
         return response()->json($this->monitorShowService->getLighthouseHistory($request, $monitor));
+    }
+
+    /**
+     * Resolve open incidents then close the inbox projection if none remain.
+     * Must run before the monitor (or its incidents) is deleted: insights
+     * nullOnDelete, so monitor_id would be lost afterwards.
+     */
+    private function resolveOpenIncidents(Monitor $monitor, ?\Illuminate\Support\Carbon $startedBefore = null): void
+    {
+        $monitor->incidents()
+            ->active()
+            ->when($startedBefore, fn ($q) => $q->where('started_at', '<', $startedBefore))
+            ->get()
+            ->each(function (MonitorIncident $incident): void {
+                $incident->resolve();
+            });
+
+        ResolveUptimeInsight::acknowledgeIfMonitorHasNoOpenIncidents($monitor->id);
+    }
+
+    private function purgeIncidents(Monitor $monitor, ?\Illuminate\Support\Carbon $before): void
+    {
+        $this->resolveOpenIncidents($monitor, $before);
+
+        $before
+            ? $monitor->incidents()->where('started_at', '<', $before)->delete()
+            : $monitor->incidents()->delete();
     }
 }

@@ -3,9 +3,12 @@
 namespace Tests\Feature\Jobs;
 
 use App\Enums\MonitorType;
+use App\Enums\SiteTrackingStatus;
+use App\Jobs\CollectSeoDaily;
 use App\Jobs\DispatchKpiCollection;
 use App\Models\KpiSnapshot;
 use App\Models\Monitor;
+use App\Models\MonitorLighthouseScore;
 use App\Models\Site;
 use App\Models\Team;
 use App\Services\HealthScoreService;
@@ -13,6 +16,7 @@ use App\Services\KpiCollector;
 use App\Services\KpiRegressionDetector;
 use App\Services\NotificationService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
 use Mockery;
 use Tests\TestCase;
 
@@ -228,6 +232,27 @@ class DispatchKpiCollectionTest extends TestCase
         );
     }
 
+    public function test_dispatches_the_daily_series_job_for_active_sites_only(): void
+    {
+        Bus::fake([CollectSeoDaily::class]);
+
+        $active = Site::factory()->create(['is_active' => true]);
+        Site::factory()->create(['is_active' => false]);
+
+        $collectorMock = Mockery::mock(KpiCollector::class);
+        $collectorMock->shouldReceive('collectForSite')->andReturn([]);
+        $collectorMock->shouldReceive('siteNameFromUrl')->andReturn('example.com');
+
+        (new DispatchKpiCollection)->handle(
+            $collectorMock,
+            app(KpiRegressionDetector::class),
+            app(HealthScoreService::class),
+        );
+
+        Bus::assertDispatchedTimes(CollectSeoDaily::class, 1);
+        Bus::assertDispatched(CollectSeoDaily::class, fn (CollectSeoDaily $job) => $job->site->is($active) && $job->queue === 'monitors');
+    }
+
     public function test_skips_inactive_sites(): void
     {
         $team = Team::factory()->create();
@@ -240,6 +265,34 @@ class DispatchKpiCollectionTest extends TestCase
         $collectorMock->shouldReceive('collectForSite')->never();
         $collectorMock->shouldReceive('collectForMonitor')->never();
         $collectorMock->shouldReceive('siteNameFromUrl')->andReturn('inactive.example.com');
+
+        $this->app->instance(KpiCollector::class, $collectorMock);
+
+        (new DispatchKpiCollection)->handle(
+            $collectorMock,
+            app(KpiRegressionDetector::class),
+            app(HealthScoreService::class),
+        );
+
+        $this->assertDatabaseCount('kpi_snapshots', 0);
+    }
+
+    public function test_skips_paused_and_dropped_sites(): void
+    {
+        $team = Team::factory()->create();
+        Site::factory()->for($team)->create([
+            'primary_domain' => 'paused.example.com',
+            'tracking_status' => SiteTrackingStatus::PAUSED,
+        ]);
+        Site::factory()->for($team)->create([
+            'primary_domain' => 'dropped.example.com',
+            'tracking_status' => SiteTrackingStatus::DROPPED,
+        ]);
+
+        $collectorMock = Mockery::mock(KpiCollector::class);
+        $collectorMock->shouldReceive('collectForSite')->never();
+        $collectorMock->shouldReceive('collectForMonitor')->never();
+        $collectorMock->shouldReceive('siteNameFromUrl')->andReturn('paused.example.com');
 
         $this->app->instance(KpiCollector::class, $collectorMock);
 
@@ -323,5 +376,151 @@ class DispatchKpiCollectionTest extends TestCase
             app(KpiRegressionDetector::class),
             app(HealthScoreService::class),
         );
+    }
+
+    public function test_health_snapshot_stores_formula_version(): void
+    {
+        $team = Team::factory()->create();
+        $site = Site::factory()->for($team)->create([
+            'primary_domain' => 'versioned.example.com',
+            'is_active' => true,
+        ]);
+        Monitor::factory()->for($team)->create([
+            'type' => MonitorType::HTTP,
+            'url' => 'https://versioned.example.com',
+            'is_active' => true,
+            'site_id' => $site->id,
+        ]);
+
+        $collectorMock = Mockery::mock(KpiCollector::class);
+        $collectorMock->shouldReceive('siteNameFromUrl')->andReturnUsing(
+            fn (string $url) => ltrim(parse_url($url, PHP_URL_HOST) ?? $url, 'www.'),
+        );
+        // A non-empty collection is what lets the job reach the health score.
+        $collectorMock->shouldReceive('collectForSite')->once()->andReturn([
+            KpiSnapshot::factory()->create([
+                'site' => 'versioned.example.com',
+                'source' => 'gsc',
+                'metric' => 'clicks_28d',
+                'value' => 10.0,
+                'captured_at' => now(),
+            ]),
+        ]);
+        $collectorMock->shouldReceive('collectForMonitor')->never();
+        $this->app->instance(KpiCollector::class, $collectorMock);
+
+        (new DispatchKpiCollection)->handle(
+            $collectorMock,
+            app(KpiRegressionDetector::class),
+            app(HealthScoreService::class),
+        );
+
+        $snapshot = KpiSnapshot::where('metric', 'health_score')->firstOrFail();
+
+        $this->assertSame(HealthScoreService::FORMULA_VERSION, $snapshot->meta['formula']);
+        $this->assertSame(3, $snapshot->meta['formula']);
+        $this->assertArrayHasKey('grade', $snapshot->meta);
+    }
+
+    public function test_site_health_score_comes_from_the_monitor_with_the_smallest_id(): void
+    {
+        $team = Team::factory()->create();
+        $site = Site::factory()->for($team)->create([
+            'primary_domain' => 'twomonitors.example.com',
+            'is_active' => true,
+        ]);
+        // Without an ordering Postgres walks the unique (team_id, normalized_url) index: the larger id
+        // gets the URL that sorts first, so an unordered query returns it instead of the smallest id.
+        $second = Monitor::factory()->for($team)->create([
+            'id' => 2000,
+            'type' => MonitorType::HTTP,
+            'url' => 'https://twomonitors.example.com',
+            'is_active' => true,
+            'site_id' => $site->id,
+        ]);
+        $first = Monitor::factory()->for($team)->create([
+            'id' => 1000,
+            'type' => MonitorType::HTTP,
+            'url' => 'https://twomonitors.example.com/go/',
+            'is_active' => true,
+            'site_id' => $site->id,
+        ]);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $first->id, 'performance' => 100, 'benchmark_index' => 1300, 'scored_at' => now()->subHour(),
+        ]);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $second->id, 'performance' => 0, 'benchmark_index' => 1300, 'scored_at' => now()->subHour(),
+        ]);
+        // Rewriting the first row too: updating must not change the representative.
+        $first->touch();
+
+        $service = app(HealthScoreService::class);
+        $expected = $service->scoreForMonitor($first)['score'];
+        $this->assertNotEquals($expected, $service->scoreForMonitor($second)['score']);
+
+        $collectorMock = Mockery::mock(KpiCollector::class);
+        $collectorMock->shouldReceive('siteNameFromUrl')->andReturnUsing(
+            fn (string $url) => ltrim(parse_url($url, PHP_URL_HOST) ?? $url, 'www.'),
+        );
+        $collectorMock->shouldReceive('collectForSite')->once()->andReturn([
+            KpiSnapshot::factory()->create([
+                'site' => 'twomonitors.example.com',
+                'source' => 'gsc',
+                'metric' => 'clicks_28d',
+                'value' => 10.0,
+                'captured_at' => now(),
+            ]),
+        ]);
+        $collectorMock->shouldReceive('collectForMonitor')->never();
+        $this->app->instance(KpiCollector::class, $collectorMock);
+
+        (new DispatchKpiCollection)->handle(
+            $collectorMock,
+            app(KpiRegressionDetector::class),
+            $service,
+        );
+
+        $snapshot = KpiSnapshot::where('metric', 'health_score')->firstOrFail();
+
+        $this->assertEquals($expected, $snapshot->value);
+    }
+
+    public function test_fallback_health_snapshot_stores_formula_version(): void
+    {
+        $team = Team::factory()->create();
+        Monitor::factory()->for($team)->create([
+            'type' => MonitorType::HTTP,
+            'url' => 'https://orphan.example.com',
+            'is_active' => true,
+            'site_id' => null,
+        ]);
+
+        $collectorMock = Mockery::mock(KpiCollector::class);
+        $collectorMock->shouldReceive('siteNameFromUrl')->andReturnUsing(
+            fn (string $url) => ltrim(parse_url($url, PHP_URL_HOST) ?? $url, 'www.'),
+        );
+        $collectorMock->shouldReceive('collectForSite')->never();
+        $collectorMock->shouldReceive('collectForMonitor')->once()->andReturn([
+            KpiSnapshot::factory()->create([
+                'site' => 'orphan.example.com',
+                'source' => 'ttfb',
+                'metric' => 'ttfb_p95_ms',
+                'value' => 350.0,
+                'captured_at' => now(),
+            ]),
+        ]);
+        $this->app->instance(KpiCollector::class, $collectorMock);
+
+        (new DispatchKpiCollection)->handle(
+            $collectorMock,
+            app(KpiRegressionDetector::class),
+            app(HealthScoreService::class),
+        );
+
+        $snapshot = KpiSnapshot::where('metric', 'health_score')->firstOrFail();
+
+        $this->assertSame('orphan.example.com', $snapshot->site);
+        $this->assertSame(HealthScoreService::FORMULA_VERSION, $snapshot->meta['formula']);
+        $this->assertArrayHasKey('grade', $snapshot->meta);
     }
 }

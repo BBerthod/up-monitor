@@ -21,5 +21,8 @@ php artisan config:cache
 php artisan route:cache
 php artisan view:cache
 
+# Artisan ran as root; restore www-data ownership so php-fpm can write logs and compiled views.
+chown -R www-data:www-data storage bootstrap/cache
+
 # Start supervisor
 exec supervisord -c /etc/supervisord.conf

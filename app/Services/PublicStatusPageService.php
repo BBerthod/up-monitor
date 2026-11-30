@@ -147,7 +147,7 @@ class PublicStatusPageService
     }
 
     /** A monitor named after its URL is shown by host only: no path, query or credentials. */
-    private function publicName(string $name): string
+    public static function publicName(string $name): string
     {
         if (! preg_match('#^https?://#i', $name)) {
             return $name;

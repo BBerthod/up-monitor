@@ -1,64 +1,37 @@
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref } from 'vue'
 import { router } from '@inertiajs/vue3'
+import { createNavigationTracker } from '@/lib/navigation'
 
+const tracker = createNavigationTracker()
 const isNavigating = ref(false)
 const navigationId = ref(0)
 
-let startHandler: (() => void) | null = null
-let finishHandler: (() => void) | null = null
-let subscriberCount = 0
+let globalHandlersInstalled = false
 
+// Installed once and never removed: a page that unmounts mid-navigation must not leave the
+// `finish` of that visit unheard, or `isNavigating` would stay true.
 function setupGlobalHandlers() {
-    if (startHandler) return
+    if (globalHandlersInstalled) return
+    globalHandlersInstalled = true
 
-    startHandler = () => {
+    router.on('start', (event) => {
+        if (!tracker.start(event.detail.visit)) return
         isNavigating.value = true
         navigationId.value++
-    }
+    })
 
-    finishHandler = () => {
+    router.on('finish', (event) => {
+        if (!tracker.finish(event.detail.visit)) return
         isNavigating.value = false
-    }
-
-    router.on('start', startHandler)
-    router.on('finish', finishHandler)
-}
-
-function teardownGlobalHandlers() {
-    if (subscriberCount === 0 && startHandler) {
-        router.off('start', startHandler)
-        router.off('finish', finishHandler!)
-        startHandler = null
-        finishHandler = null
-    }
+    })
 }
 
 export function usePageLoading() {
-    // Initialise to false when no navigation is in flight to avoid skeleton flash
-    const isLoading = ref(isNavigating.value)
+    setupGlobalHandlers()
 
-    onMounted(() => {
-        subscriberCount++
-        setupGlobalHandlers()
-
-        // Sync immediately in case a navigation finished before mount
-        isLoading.value = isNavigating.value
-
-        const stopStart = router.on('start', () => {
-            isLoading.value = true
-        })
-
-        const stopFinish = router.on('finish', () => {
-            isLoading.value = false
-        })
-
-        onUnmounted(() => {
-            subscriberCount--
-            stopStart()
-            stopFinish()
-            teardownGlobalHandlers()
-        })
-    })
+    // A page can mount while the visit that brought it is still in flight: it follows the
+    // shared state, fed only by the visits counted at `start`.
+    const isLoading = computed(() => isNavigating.value)
 
     return {
         isLoading,

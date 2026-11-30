@@ -51,6 +51,32 @@ class FunctionalCheckService
         return $record;
     }
 
+    /**
+     * Resolve every open incident of a check that is being deleted or disabled.
+     *
+     * Same path as a passing run (resolve() + IncidentResolved, which acknowledges the
+     * mirrored UPTIME_INCIDENT insight) but without the "back up" notification: the
+     * check is not recovering, it simply no longer exists / is no longer watched.
+     * Must run BEFORE deletion: the FK is nullOnDelete, so the link is lost afterwards.
+     */
+    public function closeOpenIncidents(FunctionalCheck $check): int
+    {
+        $incidents = MonitorIncident::where('functional_check_id', $check->id)
+            ->whereNull('resolved_at')
+            ->get();
+
+        foreach ($incidents as $incident) {
+            $incident->resolve();
+            event(new IncidentResolved($incident));
+        }
+
+        if ($incidents->isNotEmpty()) {
+            MetricsService::invalidateCache($check->monitor->team_id);
+        }
+
+        return $incidents->count();
+    }
+
     private function handleIncident(FunctionalCheck $check, FunctionalCheckResult $record): void
     {
         $activeIncidents = MonitorIncident::where('functional_check_id', $check->id)

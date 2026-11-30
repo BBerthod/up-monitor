@@ -12,6 +12,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\Cache;
+use Throwable;
 
 class Insight extends Model
 {
@@ -33,18 +34,7 @@ class Insight extends Model
         static::created(function (Insight $insight): void {
             Cache::forget(TriageService::cacheKey($insight->team_id));
 
-            broadcast(new InsightChanged(
-                insightId: $insight->id,
-                teamId: $insight->team_id,
-                action: 'created',
-                severity: $insight->severity instanceof InsightSeverity
-                    ? $insight->severity->value
-                    : (string) $insight->severity,
-                domain: ($insight->type instanceof InsightType
-                    ? $insight->type->domain()
-                    : InsightType::from((string) $insight->type)->domain()
-                )->value,
-            ));
+            $insight->broadcastChange('created');
         });
 
         // Acknowledge or snooze → team badge count decreases (or changes).
@@ -54,18 +44,7 @@ class Insight extends Model
 
                 $action = $insight->wasChanged('acknowledged_at') ? 'acknowledged' : 'snoozed';
 
-                broadcast(new InsightChanged(
-                    insightId: $insight->id,
-                    teamId: $insight->team_id,
-                    action: $action,
-                    severity: $insight->severity instanceof InsightSeverity
-                        ? $insight->severity->value
-                        : (string) $insight->severity,
-                    domain: ($insight->type instanceof InsightType
-                        ? $insight->type->domain()
-                        : InsightType::from((string) $insight->type)->domain()
-                    )->value,
-                ))->toOthers();
+                $insight->broadcastChange($action, toOthers: true);
             }
         });
     }
@@ -78,6 +57,7 @@ class Insight extends Model
         'monitor_id',
         'type',
         'source',
+        'fingerprint',
         'severity',
         'title',
         'payload',
@@ -203,5 +183,36 @@ class Insight extends Model
     public function snooze(\DateTimeInterface $until): void
     {
         $this->update(['snoozed_until' => $until]);
+    }
+
+    /**
+     * A downed Reverb/WebSocket server must never roll back the insight write.
+     * broadcast() sends in PendingBroadcast::__destruct, so the call must stay
+     * a temporary inside this try so the destructor exception is catchable.
+     */
+    private function broadcastChange(string $action, bool $toOthers = false): void
+    {
+        $event = new InsightChanged(
+            insightId: $this->id,
+            teamId: $this->team_id,
+            action: $action,
+            severity: $this->severity instanceof InsightSeverity
+                ? $this->severity->value
+                : (string) $this->severity,
+            domain: ($this->type instanceof InsightType
+                ? $this->type->domain()
+                : InsightType::from((string) $this->type)->domain()
+            )->value,
+        );
+
+        try {
+            if ($toOthers) {
+                broadcast($event)->toOthers();
+            } else {
+                broadcast($event);
+            }
+        } catch (Throwable $e) {
+            report($e);
+        }
     }
 }

@@ -115,7 +115,7 @@ class DispatchLighthouseAuditsTest extends TestCase
         Monitor::factory()->for($team)->create([
             'type' => 'http',
             'is_active' => true,
-            'url' => 'https://fr.examplestore.com/api/health/quick',
+            'url' => 'https://fr.shopexample.com/api/health/quick',
         ]);
 
         (new DispatchLighthouseAudits)->handle();
@@ -131,7 +131,7 @@ class DispatchLighthouseAuditsTest extends TestCase
         Monitor::factory()->for($team)->create([
             'type' => 'http',
             'is_active' => true,
-            'url' => 'https://webcompare.fr/go/B0CGWWRBRQ/&keywords=test',
+            'url' => 'https://wexample.fr/go/B0CGWWRBRQ/&keywords=test',
         ]);
 
         (new DispatchLighthouseAudits)->handle();

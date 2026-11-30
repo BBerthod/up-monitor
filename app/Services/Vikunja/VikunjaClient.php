@@ -3,6 +3,8 @@
 namespace App\Services\Vikunja;
 
 use App\Exceptions\VikunjaException;
+use App\Models\Team;
+use App\Services\TeamSettings;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -44,11 +46,21 @@ class VikunjaClient
     /** Server-side page cap: asking for more per page returns 50 anyway. */
     private const PAGE_SIZE = 50;
 
-    public function isConfigured(): bool
+    /**
+     * Whether the integration is on for this team (the token stays env-only).
+     *
+     * Without a team, only the config default is consulted.
+     */
+    public function isConfigured(Team|int|null $team = null): bool
     {
-        return (bool) config('vikunja.enabled')
-            && is_string(config('vikunja.token'))
-            && config('vikunja.token') !== '';
+        return (bool) app(TeamSettings::class)->get($team, 'vikunja_enabled')
+            && $this->hasToken();
+    }
+
+    /** Transport-level guard: a token is present. Per-team enabling is the caller's gate. */
+    public function hasToken(): bool
+    {
+        return is_string(config('vikunja.token')) && config('vikunja.token') !== '';
     }
 
     // -------------------------------------------------------------------------
@@ -308,11 +320,17 @@ class VikunjaClient
      */
     private function request(string $method, string $path, ?array $body = null): array
     {
-        if (! $this->isConfigured()) {
-            throw new VikunjaException('Vikunja integration is disabled or missing a token');
+        if (! $this->hasToken()) {
+            throw new VikunjaException('Vikunja integration is missing a token');
         }
 
-        $url = rtrim((string) config('vikunja.base_url'), '/').$path;
+        $baseUrl = rtrim((string) config('vikunja.base_url'), '/');
+
+        if ($baseUrl === '') {
+            throw new VikunjaException('Vikunja integration is missing a base URL');
+        }
+
+        $url = $baseUrl.$path;
 
         try {
             $response = $this->http()->{$method}($url, $body ?? []);

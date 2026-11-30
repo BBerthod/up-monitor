@@ -1,0 +1,126 @@
+/* Tableau natif : densité, tri et états communs à Vue, React et HTML. */
+@layer radiank {
+.rk-tableau-cadre {
+  min-width: 0;
+  max-width: 100%;
+  container-type: inline-size;
+  --tableau-entete-fond: color-mix(in srgb, var(--texte) 7%, var(--verre-repli));
+  /* Ligne sélectionnée sur le fond d'accent ambré : l'or brun mêlé au verre gris-vert se lisait beige grisé, proche de l'en-tête. */
+  --tableau-selection-fond: var(--accent-fond);
+  max-height: var(--tableau-hauteur-max, none);
+  overflow: auto;
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte);
+  /* Indice de défilement horizontal : un fondu de bord n'apparaît que du côté où le contenu déborde (fonds `local` qui masquent les fondus `scroll`). */
+  --tableau-fondu: color-mix(in srgb, var(--texte) 16%, transparent);
+  background:
+    linear-gradient(to right, var(--verre-repli) 30%, transparent) 0 0 / 32px 100% no-repeat local,
+    linear-gradient(to left, var(--verre-repli) 30%, transparent) 100% 0 / 32px 100% no-repeat local,
+    linear-gradient(to right, var(--tableau-fondu), transparent) 0 0 / 16px 100% no-repeat scroll,
+    linear-gradient(to left, var(--tableau-fondu), transparent) 100% 0 / 16px 100% no-repeat scroll,
+    var(--verre-repli);
+}
+/* Largeur minimale : sous elle, le cadre défile au lieu d'écraser les colonnes. Posée par `largeurMin`, ou par la variable en HTML nu. */
+.rk-tableau { width: 100%; min-width: var(--rk-tableau-largeur-min, 0); border-collapse: separate; border-spacing: 0; color: var(--texte); font-size: var(--taille-s); line-height: var(--interligne-compact); }
+.rk-tableau--fixe { table-layout: fixed; }
+.rk-tableau th, .rk-tableau td { box-sizing: border-box; height: var(--hauteur-controle-l); padding: var(--espace-2) var(--espace-4); text-align: left; }
+.rk-tableau thead th { border-bottom: 1px solid var(--bord); background: var(--tableau-entete-fond); color: var(--doux); font-size: var(--taille-xs); font-weight: var(--graisse-moyenne); white-space: nowrap; }
+.rk-tableau tbody tr:not(:last-child) > :is(th, td) { border-bottom: 1px solid var(--bord); }
+.rk-tableau tbody tr:hover { background: var(--survol); }
+.rk-tableau-compact th, .rk-tableau-compact td { height: var(--hauteur-controle); padding-block: var(--espace-1); }
+.rk-tableau-collant thead th { position: sticky; top: 0; z-index: 2; background: var(--tableau-entete-fond); }
+.rk-tableau .rk-col-num, .rk-tableau .rk-col-droite { text-align: right; }
+.rk-col-num { font-variant-numeric: tabular-nums; }
+.rk-tableau .rk-col-action { width: 1%; text-align: right; white-space: nowrap; }
+.rk-tableau td.rk-col-principale { color: var(--texte); font-weight: var(--graisse-moyenne); }
+/* Le corps est en --texte ; une colonne d'appoint (dates, identifiants, notes) s'adoucit par cette classe seulement. */
+.rk-tableau td.rk-col-secondaire { color: var(--doux); }
+.rk-cellule-tronquee { display: block; max-width: 20rem; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Le chevron est décoratif ; aria-sort porte l'état accessible sur th. */
+.rk-tableau th:has(.rk-tri) { padding: 0; }
+.rk-tri { display: flex; align-items: center; justify-content: flex-start; gap: var(--espace-2); width: 100%; min-height: var(--hauteur-controle-l); padding: var(--espace-2) var(--espace-4); border: 0; background: transparent; color: inherit; font: inherit; text-align: inherit; cursor: pointer; }
+.rk-tableau-compact .rk-tri { min-height: var(--hauteur-controle); padding-block: var(--espace-1); }
+.rk-col-num .rk-tri, .rk-col-droite .rk-tri { justify-content: flex-end; }
+.rk-tri:hover, .rk-tri:active { background: var(--survol); color: var(--texte); }
+.rk-tri:disabled { color: var(--faible); cursor: not-allowed; }
+.rk-tri-chevron { flex: none; width: 12px; height: 12px; stroke-width: 2; opacity: 1; }
+[aria-sort='ascending'] .rk-tri, [aria-sort='descending'] .rk-tri { color: var(--texte); }
+[aria-sort='ascending'] .rk-tri-chevron { transform: rotate(180deg); }
+
+/* Fond atténué et encoche à gauche : la sélection ne repose pas sur la couleur seule. La colonne collante entière porte l'encoche en défilement. */
+.rk-tableau tbody tr[aria-selected='true'] { background: var(--tableau-selection-fond); }
+.rk-tableau tr[aria-selected='true'] > :is(th, td) { color: var(--texte); }
+.rk-tableau:where(:not(.rk-tableau--premiere-collante)) tr[aria-selected='true'] > :first-child:not(.rk-col-collante) { position: relative; }
+.rk-tableau tr[aria-selected='true'] > :first-child::after { content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%); width: var(--encoche-ligne-largeur); height: var(--encoche-ligne-hauteur); border-radius: 0 var(--rayon-pastille) var(--rayon-pastille) 0; background: var(--accent-trait); }
+.rk-ligne-lien { cursor: pointer; }
+.rk-tableau .rk-ligne-lien:active { background: var(--survol); }
+.rk-tableau td.rk-tableau-vide { height: 132px; text-align: center; color: var(--faible); }
+.rk-tableau-vide-message { display: block; position: sticky; left: var(--espace-4); width: calc(100cqw - 2 * var(--espace-4)); text-align: center; white-space: normal; overflow-wrap: anywhere; }
+.rk-tableau-squelette span { display: block; width: 60%; min-width: 32px; height: 12px; border-radius: var(--rayon-pastille); background: var(--bord-champ); animation: rk-tableau-attente 1.8s ease-in-out infinite alternate; }
+.rk-tableau-squelette td:nth-child(2n) span { width: 80%; }
+.rk-tableau-squelette td:nth-child(3n) span { width: 45%; }
+.rk-tableau-squelette:nth-child(2n) td span { width: 70%; }
+.rk-tableau-squelette:nth-child(2n) td:nth-child(2n) span { width: 40%; }
+.rk-tableau-squelette:nth-child(3n) td:nth-child(2n + 1) span { width: 55%; }
+.rk-tableau-squelette :is(.rk-col-num, .rk-col-droite, .rk-col-action) span { margin-inline-start: auto; }
+.rk-tableau .rk-col-num + :is(th, td):not(.rk-col-num, .rk-col-droite, .rk-col-action) { padding-inline-start: var(--espace-6); }
+.rk-tableau .rk-col-num + th:has(.rk-tri) { padding-inline-start: 0; }
+.rk-col-num + th:not(.rk-col-num, .rk-col-droite, .rk-col-action) .rk-tri { padding-inline-start: var(--espace-6); }
+@keyframes rk-tableau-attente { from { opacity: 0.35; } to { opacity: 0.65; } }
+@media (prefers-reduced-motion: reduce) { .rk-tableau-squelette span { animation: none; opacity: 0.5; } }
+/* Le pied suit le cadre dans le DOM mais lui appartient visuellement : même fond, même bord, rayons du bas arrondis, trait de séparation unique. */
+.rk-tableau-pied { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--espace-3); padding: var(--espace-3) var(--espace-4); border: 1px solid var(--bord); border-radius: 0 0 var(--rayon-carte) var(--rayon-carte); background: var(--verre-repli); color: var(--doux); font-size: var(--taille-s); }
+.rk-tableau-cadre:has(+ .rk-tableau-pied) { border-bottom-width: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.rk-tableau-legende-masquee { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+.rk-tableau .rk-col-collante { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 var(--bord); background: var(--verre-repli); }
+.rk-tableau :is(thead, tfoot) > tr > .rk-col-collante { background: var(--tableau-entete-fond); }
+.rk-tableau-collant thead .rk-col-collante { z-index: 3; }
+.rk-tableau tbody tr:hover > .rk-col-collante { background: linear-gradient(var(--survol), var(--survol)), var(--verre-repli); }
+.rk-tableau tbody tr[aria-selected='true'] > .rk-col-collante { background: var(--tableau-selection-fond); }
+@media (max-width: 639px) {
+  .rk-tableau .rk-col-collante { width: 1%; max-width: 45cqw; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Première colonne collante pour toute la table (`premiereCollante`, ou `.rk-tableau--premiere-collante` en HTML nu) : la première cellule de chaque ligne de `thead`, `tbody`
+   et `tfoot` reçoit les fonds, le filet et le plan de `.rk-col-collante`, sans classe colonne par colonne. Le message vide (cellule sur toute la largeur) reste libre. */
+.rk-tableau--premiere-collante > :is(thead, tbody, tfoot) > tr > :first-child:not(.rk-tableau-vide) { position: sticky; left: 0; z-index: 1; box-shadow: inset -1px 0 var(--bord); background: var(--verre-repli); }
+.rk-tableau--premiere-collante > :is(thead, tfoot) > tr > :first-child:not(.rk-tableau-vide) { background: var(--tableau-entete-fond); }
+.rk-tableau-collant.rk-tableau--premiere-collante > thead > tr > :first-child { z-index: 3; }
+.rk-tableau--premiere-collante tbody tr:hover > :first-child:not(.rk-tableau-vide) { background: linear-gradient(var(--survol), var(--survol)), var(--verre-repli); }
+.rk-tableau--premiere-collante tbody tr[aria-selected='true'] > :first-child:not(.rk-tableau-vide) { background: var(--tableau-selection-fond); }
+@media (max-width: 639px) {
+  .rk-tableau--premiere-collante > :is(thead, tbody, tfoot) > tr > :first-child:not(.rk-tableau-vide) { width: 1%; max-width: 45cqw; overflow: clip; text-overflow: ellipsis; white-space: nowrap; }
+}
+/* Pied de totaux (`totaux` : slot Vue, prop React ; `<tfoot>` en HTML nu) : dans la table, donc aligné sur les colonnes et collant avec elles. Même matière que l'en-tête,
+   graisse 600 et filet de 2 px au-dessus ; les paddings sont ceux des cellules. Le dernier rang du corps n'a pas de filet bas : pas de double trait. */
+.rk-tableau tfoot > tr > :is(th, td) { border-top: 2px solid var(--bord); background: var(--tableau-entete-fond); color: var(--texte); font-weight: var(--graisse-semi-grasse); }
+/* Empilement : sous `sm` (640 px), chaque ligne devient une carte et chaque cellule porte le libellé de sa colonne (`data-libelle`, rendu en
+   ::before). Un seul balisage `table` : l'en-tête reste dans l'arbre d'accessibilité (masqué visuellement, visible quand le clavier y entre pour
+   trier) et les composants posent les rôles `table`, `row`, `cell`… que `display: block` fait perdre à certains lecteurs d'écran. */
+@media (max-width: 639px) {
+  .rk-tableau.rk-tableau--empile { display: block; min-width: 0; }
+  .rk-tableau--empile :is(tbody, tfoot, tr, td) { display: block; }
+  .rk-tableau--empile thead { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: clip; clip-path: inset(50%); white-space: nowrap; }
+  .rk-tableau--empile thead:focus-within { position: static; width: auto; height: auto; margin: 0; overflow: visible; clip-path: none; }
+  .rk-tableau--empile thead:focus-within :is(tr, th) { display: block; }
+  .rk-tableau.rk-tableau--empile thead th { position: static; width: auto; height: auto; }
+  .rk-tableau--empile tbody { display: grid; gap: var(--espace-3); padding: var(--espace-3); }
+  .rk-tableau--empile tbody tr { position: relative; overflow: clip; border: 1px solid var(--bord); border-radius: var(--rayon-controle); }
+  .rk-tableau.rk-tableau--empile tbody tr:not(:last-child) > :is(th, td) { border-bottom: 0; }
+  .rk-tableau.rk-tableau--empile td { display: flex; align-items: baseline; gap: var(--espace-3); width: auto; max-width: none; height: auto; padding: var(--espace-2) var(--espace-3); text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .rk-tableau--empile td > * { min-width: 0; }
+  .rk-tableau--empile td::before { content: attr(data-libelle); flex: 0 0 40%; max-width: 40%; color: var(--doux); font-size: var(--taille-xs); font-weight: var(--graisse-moyenne); }
+  .rk-tableau--empile td:not([data-libelle])::before { display: none; }
+  /* Une colonne collante ne l'est plus : la carte ne défile pas. */
+  .rk-tableau.rk-tableau--empile tbody tr > .rk-col-collante { position: static; box-shadow: none; background: transparent; }
+  .rk-tableau.rk-tableau--empile tr[aria-selected='true'] > :is(th, td):first-child { position: static; }
+  .rk-tableau.rk-tableau--empile .rk-col-num + :is(th, td):not(.rk-col-num, .rk-col-droite, .rk-col-action) { padding-inline-start: var(--espace-3); }
+  .rk-tableau.rk-tableau--empile td.rk-tableau-vide { display: block; }
+  /* Le pied de totaux garde son filet sur le bloc entier plutôt que sur chaque cellule. */
+  .rk-tableau.rk-tableau--empile tfoot { border-top: 2px solid var(--bord); background: var(--tableau-entete-fond); }
+  .rk-tableau.rk-tableau--empile tfoot > tr > :is(th, td) { border-top: 0; }
+  /* Une première colonne collante ne l'est plus non plus : la carte ne défile pas. */
+  .rk-tableau.rk-tableau--empile.rk-tableau--premiere-collante > :is(thead, tbody, tfoot) > tr > :first-child { position: static; box-shadow: none; }
+  .rk-tableau.rk-tableau--empile.rk-tableau--premiere-collante > :is(tbody, tfoot) > tr > :first-child { background: transparent; }
+}
+}

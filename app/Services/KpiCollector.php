@@ -6,6 +6,8 @@ use App\Enums\KpiSource;
 use App\Models\KpiSnapshot;
 use App\Models\Monitor;
 use App\Models\Site;
+use App\Support\SafeHttp;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 use Throwable;
@@ -15,8 +17,9 @@ use Throwable;
  *
  * Data sources
  * ─────────────
- * - TTFB  : two curl-style HTTP requests (cold + warm) to the site URL to sample
- *           p50/p95 response time. Uses Laravel Http facade — no external dependency.
+ * - TTFB  : TTFB_SAMPLE_COUNT GET requests to the site URL, each timed to the first
+ *           response byte (curl starttransfer_time). Stores their median (ttfb_p50_ms)
+ *           and their slowest sample (ttfb_p95_ms). Uses Laravel Http facade.
  * - GSC   : Google Search Console Data API v3. Requires GOOGLE_GSC_CLIENT_EMAIL /
  *           GOOGLE_GSC_PRIVATE_KEY env vars (service-account JSON key split into two
  *           env vars). Returns impressions, clicks, CTR, and a *cleaned* average
@@ -36,7 +39,15 @@ use Throwable;
  */
 class KpiCollector
 {
-    /** Number of warm + cold samples to average for TTFB. */
+    /**
+     * Number of TTFB probes per collection.
+     *
+     * ttfb_p50_ms is their median. With five probes a 95th percentile does not
+     * exist: ttfb_p95_ms is the slowest probe, kept under its historical name
+     * for the health score and the UI, and never alerted on (see
+     * KpiRegressionDetector::NOT_ANALYSED). A real p95 would need twenty probes
+     * or more per site and per night, four times the load on every site.
+     */
     private const TTFB_SAMPLE_COUNT = 5;
 
     /** HTTP timeout (seconds) for TTFB probes. */
@@ -55,7 +66,7 @@ class KpiCollector
     private const BING_PERIOD_DAYS = 28;
 
     /** Base URL for the Bing Webmaster Tools REST API. */
-    private const BING_API_BASE = 'https://ssl.bing.com/webmaster/api.svc/json';
+    public const BING_API_BASE = 'https://ssl.bing.com/webmaster/api.svc/json';
 
     // ──────────────────────────────────────────────────────────
     // Public API
@@ -92,10 +103,10 @@ class KpiCollector
      * hostname. We therefore always call siteNameFromUrl() on the resolved
      * primary domain URL so the key is identical regardless of call path.
      *
-     * Example: primary_domain "www.examplestore.com" → resolvedPrimaryDomain()
-     * returns "examplestore.com" → siteNameFromUrl("https://examplestore.com") = "examplestore.com"
-     * Example: domains ["{locale}.examplestore.com"], primary_locale "fr" →
-     * resolvedPrimaryDomain() = "fr.examplestore.com" → site key = "fr.examplestore.com"
+     * Example: primary_domain "www.shopexample.com" → resolvedPrimaryDomain()
+     * returns "shopexample.com" → siteNameFromUrl("https://shopexample.com") = "shopexample.com"
+     * Example: domains ["{locale}.shopexample.com"], primary_locale "fr" →
+     * resolvedPrimaryDomain() = "fr.shopexample.com" → site key = "fr.shopexample.com"
      *
      * @return list<KpiSnapshot>
      */
@@ -117,19 +128,19 @@ class KpiCollector
             ->first();
 
         $ttfbUrl = $httpMonitor ? $httpMonitor->url : $primaryUrl;
-        $snapshots = array_merge($snapshots, $this->collectTtfb($ttfbUrl));
+        $snapshots = array_merge($snapshots, $this->collectTtfb($ttfbUrl, $site->id));
 
         // GSC — use the explicit property from the Site record if set;
         // otherwise skip (we don't want to silently query the wrong property).
         if (! empty($site->gsc_property)) {
             // Pass $primaryUrl so siteNameFromUrl() derives the correct key,
             // and pass gsc_property as the explicit GSC property string.
-            $snapshots = array_merge($snapshots, $this->collectGsc($primaryUrl, $site->gsc_property));
+            $snapshots = array_merge($snapshots, $this->collectGsc($primaryUrl, $site->gsc_property, $site->id));
         }
 
         // GA4 — same rationale: explicit property ID or skip.
         if (! empty($site->ga4_property)) {
-            $snapshots = array_merge($snapshots, $this->collectGa4($primaryUrl, $site->ga4_property));
+            $snapshots = array_merge($snapshots, $this->collectGa4($primaryUrl, $site->ga4_property, $site->id));
         }
 
         // Bing — requires an explicit bing_url on the Site record (the URL-prefix
@@ -137,7 +148,7 @@ class KpiCollector
         // because the key is global; we still need bing_url to identify the right
         // property in the Bing Webmaster account.
         if (! empty($site->bing_url)) {
-            $snapshots = array_merge($snapshots, $this->collectBing($primaryUrl, $site->bing_url));
+            $snapshots = array_merge($snapshots, $this->collectBing($primaryUrl, $site->bing_url, $site->id));
         }
 
         return $snapshots;
@@ -155,7 +166,7 @@ class KpiCollector
             return [];
         }
 
-        return $this->collectTtfb($monitor->url);
+        return $this->collectTtfb($monitor->url, $monitor->site_id);
     }
 
     /**
@@ -169,7 +180,7 @@ class KpiCollector
      */
     public function collectGscQueries(Monitor $monitor, int $rowLimit = 1000): array
     {
-        // Only query an explicit gsc_property (e.g. "sc-domain:webcompare.fr").
+        // Only query an explicit gsc_property (e.g. "sc-domain:wexample.fr").
         // Guessing a URL-prefix property from the monitor URL hit properties the
         // service account has no access to (403 "User does not have sufficient
         // permission") for every monitor whose site has no GSC property, and the
@@ -242,6 +253,88 @@ class KpiCollector
         }
     }
 
+    /**
+     * Fetch raw GSC rows grouped by page ALONE over the last 28 days.
+     *
+     * WHY A SECOND REQUEST
+     * ────────────────────
+     * collectGscQueries() asks for (query, page) pairs capped at 1000 rows: a
+     * site with a long query tail exhausts the cap on its best pages, and a page
+     * with a handful of impressions may not be returned at all. With the single
+     * `page` dimension GSC returns one row per page, so the cap (25 000 by
+     * default) bounds pages rather than query x page combinations.
+     *
+     * Same auth, date window and error handling as collectGscQueries(); returns
+     * data only, never persists.
+     *
+     * @return list<array{page: string, clicks: float, impressions: float, ctr: float, position: float}>
+     */
+    public function collectGscPages(Monitor $monitor, int $rowLimit = 25000): array
+    {
+        $gscProperty = $monitor->site?->gsc_property;
+
+        if (empty($gscProperty)) {
+            Log::debug('KpiCollector GSC pages skipped: no gsc_property configured', [
+                'monitor_id' => $monitor->id,
+            ]);
+
+            return [];
+        }
+
+        $token = $this->getGoogleAccessToken(['https://www.googleapis.com/auth/webmasters.readonly']);
+
+        if ($token === null) {
+            return [];
+        }
+
+        $siteUrl = urlencode($gscProperty);
+        // Same 28-day window as collectGsc() — endDate is yesterday, startDate is 29 days ago.
+        $endDate = now()->subDay()->format('Y-m-d');
+        $startDate = now()->subDays(self::GSC_PERIOD_DAYS + 1)->format('Y-m-d');
+
+        try {
+            $response = Http::timeout(30)
+                ->withToken($token)
+                ->post("https://www.googleapis.com/webmasters/v3/sites/{$siteUrl}/searchAnalytics/query", [
+                    'startDate' => $startDate,
+                    'endDate' => $endDate,
+                    'dimensions' => ['page'],
+                    'rowLimit' => $rowLimit,
+                ]);
+
+            if (! $response->successful()) {
+                Log::warning('KpiCollector GSC pages API error', [
+                    'monitor_id' => $monitor->id,
+                    'status' => $response->status(),
+                    'body' => $response->body(),
+                ]);
+
+                return [];
+            }
+
+            $rows = $response->json('rows') ?? [];
+
+            // GSC returns ctr as a 0–1 fraction; x100 for consistency with collectGscQueries().
+            return array_map(static function (array $row): array {
+                return [
+                    'page' => $row['keys'][0] ?? '',
+                    'clicks' => (float) ($row['clicks'] ?? 0),
+                    'impressions' => (float) ($row['impressions'] ?? 0),
+                    'ctr' => round((float) ($row['ctr'] ?? 0) * 100, 4),
+                    'position' => round((float) ($row['position'] ?? 0), 2),
+                ];
+            }, $rows);
+
+        } catch (Throwable $e) {
+            Log::warning('KpiCollector GSC pages collection failed', [
+                'monitor_id' => $monitor->id,
+                'error' => $e->getMessage(),
+            ]);
+
+            return [];
+        }
+    }
+
     // ──────────────────────────────────────────────────────────
     // TTFB collection
     // ──────────────────────────────────────────────────────────
@@ -249,7 +342,7 @@ class KpiCollector
     /**
      * @return list<KpiSnapshot>
      */
-    private function collectTtfb(string $url): array
+    private function collectTtfb(string $url, ?int $siteId = null): array
     {
         $siteName = $this->siteNameFromUrl($url);
         $samples = [];
@@ -257,10 +350,10 @@ class KpiCollector
         for ($i = 0; $i < self::TTFB_SAMPLE_COUNT; $i++) {
             try {
                 $start = microtime(true);
-                Http::timeout(self::TTFB_TIMEOUT_S)
+                $response = SafeHttp::client()->timeout(self::TTFB_TIMEOUT_S)
                     ->withHeaders(['Cache-Control' => 'no-cache'])
                     ->get($url);
-                $samples[] = (microtime(true) - $start) * 1000; // ms
+                $samples[] = $this->timeToFirstByteMs($response, (microtime(true) - $start) * 1000);
             } catch (Throwable $e) {
                 Log::debug('KpiCollector TTFB sample failed', [
                     'url' => $url,
@@ -284,6 +377,7 @@ class KpiCollector
 
         $snapshots[] = KpiSnapshot::create([
             'site' => $siteName,
+            'site_id' => $siteId,
             'source' => KpiSource::TTFB->value,
             'metric' => 'ttfb_p50_ms',
             'value' => round($p50, 2),
@@ -294,6 +388,7 @@ class KpiCollector
 
         $snapshots[] = KpiSnapshot::create([
             'site' => $siteName,
+            'site_id' => $siteId,
             'source' => KpiSource::TTFB->value,
             'metric' => 'ttfb_p95_ms',
             'value' => round($p95, 2),
@@ -303,6 +398,19 @@ class KpiCollector
         ]);
 
         return $snapshots;
+    }
+
+    /**
+     * Time to the first response byte, in ms: curl's starttransfer_time (DNS,
+     * connect, TLS and server time), not the download of the whole body. On a
+     * redirect it is the final hop. Falls back to the elapsed time of the whole
+     * GET when the handler reports no stats (faked HTTP).
+     */
+    private function timeToFirstByteMs(Response $response, float $elapsedMs): float
+    {
+        $seconds = $response->handlerStats()['starttransfer_time'] ?? null;
+
+        return is_numeric($seconds) && $seconds > 0 ? (float) $seconds * 1000 : $elapsedMs;
     }
 
     // ──────────────────────────────────────────────────────────
@@ -320,7 +428,7 @@ class KpiCollector
      * position_28d — NOT taken from the aggregate row directly. The byProperty
      * aggregate position is the weighted average across ALL queries, including
      * thousands of phantom/spam queries in position 60-98 with zero clicks. On
-     * sites like webcompare.com this drags position_28d to 60+ and produces an
+     * sites like wexample.com this drags position_28d to 60+ and produces an
      * unjustified health grade of F. cleanedAveragePosition() fixes this by
      * issuing a second GSC request (dimensions=['query'], rowLimit=1000) and
      * computing a weighted mean only over queries with clicks>0 OR
@@ -339,7 +447,7 @@ class KpiCollector
      *                                    for backwards compatibility.
      * @return list<KpiSnapshot>
      */
-    private function collectGsc(string $url, ?string $gscProperty = null): array
+    private function collectGsc(string $url, ?string $gscProperty = null, ?int $siteId = null): array
     {
         $siteName = $this->siteNameFromUrl($url);
         $token = $this->getGoogleAccessToken(['https://www.googleapis.com/auth/webmasters.readonly']);
@@ -348,7 +456,7 @@ class KpiCollector
             return [];
         }
 
-        // When an explicit GSC property is supplied (e.g. "sc-domain:examplestore.com")
+        // When an explicit GSC property is supplied (e.g. "sc-domain:shopexample.com")
         // use it directly; otherwise fall back to building the URL-prefix form from
         // $url. This lets operators register sc-domain properties in the Site record
         // instead of relying on the URL-prefix heuristic that only works for some GSC
@@ -390,6 +498,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::GSC->value,
                 'metric' => 'impressions_28d',
                 'value' => (float) ($row['impressions'] ?? 0),
@@ -400,6 +509,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::GSC->value,
                 'metric' => 'clicks_28d',
                 'value' => (float) ($row['clicks'] ?? 0),
@@ -410,6 +520,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::GSC->value,
                 'metric' => 'ctr_28d',
                 'value' => round((float) ($row['ctr'] ?? 0) * 100, 4), // store as percentage
@@ -430,10 +541,12 @@ class KpiCollector
                 endDate: $endDate,
                 fallbackPosition: (float) ($row['position'] ?? 0),
                 minImpressions: $minImpressions,
+                fallbackImpressions: (float) ($row['impressions'] ?? 0),
             );
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::GSC->value,
                 'metric' => 'position_28d',
                 'value' => round($positionResult['position'], 2),
@@ -443,6 +556,7 @@ class KpiCollector
                     'raw_row' => $row,
                     'position_source' => $positionResult['source'],
                     'queries_considered' => $positionResult['queries_considered'],
+                    'impressions_considered' => $positionResult['impressions_considered'],
                 ],
             ]);
 
@@ -467,14 +581,14 @@ class KpiCollector
      *
      * @param  string  $url  Canonical site URL — used ONLY to derive the
      *                       `site` key for kpi_snapshots (via siteNameFromUrl).
-     * @param  string|null  $ga4Property  Explicit GA4 property ID, e.g. "p528945610".
+     * @param  string|null  $ga4Property  Explicit GA4 property ID, e.g. "p123456789".
      *                                    When provided it overrides the global
      *                                    GOOGLE_GA4_PROPERTY_ID config value so each site
      *                                    can report to its own GA4 property. Passing null
      *                                    preserves the original single-property behaviour.
      * @return list<KpiSnapshot>
      */
-    private function collectGa4(string $url, ?string $ga4Property = null): array
+    private function collectGa4(string $url, ?string $ga4Property = null, ?int $siteId = null): array
     {
         $siteName = $this->siteNameFromUrl($url);
 
@@ -487,9 +601,9 @@ class KpiCollector
         }
 
         // Sites imported from the YAML config store the GA4 property with a "p"
-        // prefix (e.g. "p528945610"), but the GA4 Data API path expects the bare
-        // numeric id ("properties/528945610"). Strip a single leading "p" so both
-        // "p528945610" and "528945610" are accepted.
+        // prefix (e.g. "p123456789"), but the GA4 Data API path expects the bare
+        // numeric id ("properties/123456789"). Strip a single leading "p" so both
+        // "p123456789" and "123456789" are accepted.
         $propertyId = preg_replace('/^p(?=\d)/', '', (string) $propertyId);
 
         $token = $this->getGoogleAccessToken(['https://www.googleapis.com/auth/analytics.readonly']);
@@ -509,6 +623,7 @@ class KpiCollector
                         ['name' => 'activeUsers'],
                         ['name' => 'sessions'],
                         ['name' => 'screenPageViews'],
+                        ['name' => 'engagementRate'],
                     ],
                 ]);
 
@@ -536,9 +651,29 @@ class KpiCollector
             foreach ($metricNames as $idx => $metricName) {
                 $snapshots[] = KpiSnapshot::create([
                     'site' => $siteName,
+                    'site_id' => $siteId,
                     'source' => KpiSource::GA4->value,
                     'metric' => $metricName,
                     'value' => (float) ($row[$idx]['value'] ?? 0),
+                    'period_days' => self::GA4_PERIOD_DAYS,
+                    'captured_at' => $capturedAt,
+                    'meta' => null,
+                ]);
+            }
+
+            // engagementRate comes back as a fraction (0.0069); store it as a
+            // percentage like the GSC CTR. Share of sessions that were engaged: a
+            // surge of users with a near-zero rate is non-human traffic. Absent
+            // from the response → no snapshot, the other three stay.
+            $engagementRate = $row[3]['value'] ?? null;
+
+            if (is_numeric($engagementRate)) {
+                $snapshots[] = KpiSnapshot::create([
+                    'site' => $siteName,
+                    'site_id' => $siteId,
+                    'source' => KpiSource::GA4->value,
+                    'metric' => 'engagement_rate_28d',
+                    'value' => round((float) $engagementRate * 100, 2),
                     'period_days' => self::GA4_PERIOD_DAYS,
                     'captured_at' => $capturedAt,
                     'meta' => null,
@@ -580,7 +715,7 @@ class KpiCollector
      *                                When absent the method returns [] immediately.
      * @return list<KpiSnapshot>
      */
-    private function collectBing(string $url, ?string $bingUrl = null): array
+    private function collectBing(string $url, ?string $bingUrl = null, ?int $siteId = null): array
     {
         $siteName = $this->siteNameFromUrl($url);
         $apiKey = config('services.bing.api_key');
@@ -594,7 +729,7 @@ class KpiCollector
         // Normalise the stored bing_url to the "https://host/" form that the
         // GetRankAndTrafficStats endpoint expects. Sites imported from Bing Webmaster
         // dashboard links carry the full dashboard URL
-        // (e.g. "https://www.bing.com/webmasters/sitemaps?siteUrl=https://radiank.com"),
+        // (e.g. "https://www.bing.com/webmasters/sitemaps?siteUrl=https://brand-example.com"),
         // not the bare URL-prefix property. bingApiSiteUrl() handles both forms.
         $apiSiteUrl = $this->bingApiSiteUrl($bingUrl);
 
@@ -685,6 +820,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::BING->value,
                 'metric' => 'bing_impressions_28d',
                 'value' => $totalImpressions,
@@ -695,6 +831,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::BING->value,
                 'metric' => 'bing_clicks_28d',
                 'value' => $totalClicks,
@@ -705,6 +842,7 @@ class KpiCollector
 
             $snapshots[] = KpiSnapshot::create([
                 'site' => $siteName,
+                'site_id' => $siteId,
                 'source' => KpiSource::BING->value,
                 'metric' => 'bing_ctr_28d',
                 'value' => $ctr,
@@ -813,7 +951,7 @@ class KpiCollector
      *
      * Two input forms are handled:
      *
-     *  1. Dashboard URL  — e.g. "https://www.bing.com/webmasters/sitemaps?siteUrl=https://radiank.com"
+     *  1. Dashboard URL  — e.g. "https://www.bing.com/webmasters/sitemaps?siteUrl=https://brand-example.com"
      *     Sites imported from Bing Webmaster dashboard links store the full UI URL. The
      *     actual property is carried in the `siteUrl` query parameter. We extract it with
      *     parse_url() + parse_str() so both url-encoded and literal `https://` forms work.
@@ -824,7 +962,7 @@ class KpiCollector
      * @return string|null Normalised "scheme://host/" string, or null when no host
      *                     can be derived (malformed input or bing_url not set).
      */
-    private function bingApiSiteUrl(string $bingUrl): ?string
+    public function bingApiSiteUrl(string $bingUrl): ?string
     {
         // Detect dashboard form: presence of a `siteUrl` query parameter whose value
         // is the actual property URL. Use parse_str() so both encoded and literal
@@ -861,7 +999,7 @@ class KpiCollector
 
         // Strip a leading "www." PREFIX only. ltrim($host, 'www.') is a bug: it
         // treats "www." as a character set and strips every leading w/./
-        // character, so "webcompare.fr" becomes "ebcompare.fr". preg_replace with
+        // character, so "wexample.fr" becomes "example.fr". preg_replace with
         // an anchored pattern removes the prefix and nothing else.
         return preg_replace('/^www\./i', '', $host);
     }
@@ -871,7 +1009,7 @@ class KpiCollector
      * GSC accepts both "sc-domain:example.com" (domain property) and "https://example.com/"
      * (URL-prefix property). We use the URL-prefix form as it's more widely applicable.
      */
-    private function gscSiteUrl(string $url): string
+    public function gscSiteUrl(string $url): string
     {
         $scheme = parse_url($url, PHP_URL_SCHEME) ?? 'https';
         $host = parse_url($url, PHP_URL_HOST) ?? $url;
@@ -890,7 +1028,7 @@ class KpiCollector
      * ───────────
      * The byProperty aggregate (no dimensions) weights ALL queries equally,
      * including thousands of spam / geotargeting queries ranked in position
-     * 60-98 with zero clicks. On sites like webcompare.com these drag the
+     * 60-98 with zero clicks. On sites like wexample.com these drag the
      * aggregated position_28d to 60+ even when genuine commercial queries sit
      * at position 5-15. This produces an unjustified health-score grade of F.
      *
@@ -921,7 +1059,14 @@ class KpiCollector
      * @param  string  $endDate  ISO date string (YYYY-MM-DD).
      * @param  float  $fallbackPosition  Position from the aggregate byProperty row.
      * @param  int  $minImpressions  Minimum impressions for a query to be counted.
-     * @return array{position: float, source: string, queries_considered: int}
+     * @param  float  $fallbackImpressions  Impressions of the aggregate byProperty row.
+     * @return array{position: float, source: string, queries_considered: int, impressions_considered: float}
+     *
+     * `impressions_considered` is the total impressions of the pool the position was
+     * averaged over (engaged queries, or all queries). It tells how much data stands
+     * behind the number: a position over 3 impressions is noise whatever the site's
+     * total traffic. For the aggregate fallback it is the aggregate row's impressions
+     * (the raw position really is averaged over all of them), 0 when that row has none.
      */
     private function cleanedAveragePosition(
         string $token,
@@ -930,6 +1075,7 @@ class KpiCollector
         string $endDate,
         float $fallbackPosition,
         int $minImpressions,
+        float $fallbackImpressions = 0.0,
     ): array {
         try {
             $response = Http::timeout(30)
@@ -952,6 +1098,7 @@ class KpiCollector
                     'position' => $fallbackPosition,
                     'source' => 'aggregate_fallback',
                     'queries_considered' => 0,
+                    'impressions_considered' => $fallbackImpressions,
                 ];
             }
 
@@ -962,6 +1109,7 @@ class KpiCollector
                     'position' => $fallbackPosition,
                     'source' => 'aggregate_fallback',
                     'queries_considered' => 0,
+                    'impressions_considered' => $fallbackImpressions,
                 ];
             }
 
@@ -1001,6 +1149,7 @@ class KpiCollector
                     'position' => $engagedWeightedSum / $engagedImprTotal,
                     'source' => 'weighted_filtered',
                     'queries_considered' => $engagedCount,
+                    'impressions_considered' => $engagedImprTotal,
                 ];
             }
 
@@ -1011,6 +1160,7 @@ class KpiCollector
                     'position' => $allWeightedSum / $allImprTotal,
                     'source' => 'weighted_all',
                     'queries_considered' => count($rows),
+                    'impressions_considered' => $allImprTotal,
                 ];
             }
 
@@ -1019,6 +1169,7 @@ class KpiCollector
                 'position' => $fallbackPosition,
                 'source' => 'aggregate_fallback',
                 'queries_considered' => 0,
+                'impressions_considered' => $fallbackImpressions,
             ];
 
         } catch (Throwable $e) {
@@ -1031,6 +1182,7 @@ class KpiCollector
                 'position' => $fallbackPosition,
                 'source' => 'aggregate_fallback',
                 'queries_considered' => 0,
+                'impressions_considered' => $fallbackImpressions,
             ];
         }
     }

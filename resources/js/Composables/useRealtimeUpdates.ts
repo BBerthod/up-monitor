@@ -6,8 +6,8 @@ import { router, usePage } from '@inertiajs/vue3'
  * the listed props when relevant events land.
  *
  * Events are debounced (500 ms) per event type, and can be FILTERED:
- * `monitorId` / `serverId` restrict monitor.checked and server.metric.received
- * to one entity. Without the filter, a detail page reloaded its entire payload
+ * `monitorId` / `serverId` restrict monitor.checked, server.metric.received
+ * and server.containers.received to one entity. Without the filter, a detail page reloaded its entire payload
  * every time ANY monitor of the team was checked — on Monitors/Show that was
  * eight heavy props re-fetched once a minute per sibling monitor.
  *
@@ -24,10 +24,11 @@ export function useRealtimeUpdates(options: {
     onIncidentResolved?: string[]
     onServerMetricReceived?: string[]
     onInsightChanged?: string[]
+    onContainersReceived?: string[]
     onRefresh?: () => void
     /** Only react to monitor.checked events for this monitor. */
     monitorId?: number
-    /** Only react to server.metric.received events for this server. */
+    /** Only react to server.metric.received / server.containers.received for this server. */
     serverId?: number
 }): void {
     const {
@@ -38,6 +39,7 @@ export function useRealtimeUpdates(options: {
         onIncidentResolved = [],
         onServerMetricReceived = [],
         onInsightChanged = [],
+        onContainersReceived = [],
         onRefresh,
         monitorId,
         serverId,
@@ -95,6 +97,8 @@ export function useRealtimeUpdates(options: {
         register(channel, '.server.metric.received', onServerMetricReceived,
             serverId !== undefined ? (e) => e?.server?.id === serverId : undefined)
         register(channel, '.insight.changed', onInsightChanged)
+        register(channel, '.server.containers.received', onContainersReceived,
+            serverId !== undefined ? (e) => e?.server?.id === serverId : undefined)
         register(channel, '.warm.run.progress', onWarmRunProgress,
             (e) => Boolean(e?.completed))
     })

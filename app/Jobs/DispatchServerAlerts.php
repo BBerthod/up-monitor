@@ -19,10 +19,10 @@ use Throwable;
  * Fan-out dispatcher for urgent infrastructure alerts.
  *
  * Counterpart to DispatchSeoAlerts, which runs once daily at 05:00 and covers
- * all insight types. SERVER_HEALTH and HEARTBEAT_MISSED alerts are operationally
+ * all insight types. SERVER_HEALTH, HEARTBEAT_MISSED and HEARTBEAT_FAILED alerts are operationally
  * urgent: a server may be on fire, or a critical scheduled task may have stopped
  * running. Neither can wait up to 24 hours to be notified. This job runs every
- * 5 minutes and dispatches only unnotified WARNING/CRITICAL insights of those types,
+ * 5 minutes and dispatches new WARNING/CRITICAL insights and due CRITICAL reminders,
  * reusing SeoAlertService::dispatchForTeam with an onlyTypes filter so notification
  * logic (priority sorting, anti-spam cap, notified_at stamp) is not duplicated.
  *
@@ -77,7 +77,9 @@ class DispatchServerAlerts implements ShouldQueue
                     $team,
                     [
                         InsightType::SERVER_HEALTH->value,
+                        InsightType::CONTAINER_HEALTH->value,
                         InsightType::HEARTBEAT_MISSED->value,
+                        InsightType::HEARTBEAT_FAILED->value,
                     ],
                 );
                 $totalDispatched += $dispatched;

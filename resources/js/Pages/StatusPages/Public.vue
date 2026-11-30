@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3'
+import { Icone } from '../../../theme/src/vue'
 import StatusPageLayout from '@/Layouts/StatusPageLayout.vue'
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { formatDuration } from '@/lib/format'
 
 defineOptions({ layout: StatusPageLayout })
 
@@ -57,33 +59,22 @@ const props = defineProps<{
     meta: { canonical: string; description: string }
 }>()
 
-const isDark = computed(() => props.statusPage.theme !== 'light')
+// ─── Theme ──────────────────────────────────────────────────────────────────
+// The page follows the design system tokens. Light or dark comes from <html>
+// (set before first paint from the page setting, or the visitor's system when
+// the setting is "auto"), so the classes below never branch on the theme.
 
-// ─── Theme tokens (local: the status page carries its own light/dark theme) ──
-
-const t = computed(() =>
-    isDark.value
-        ? {
-              panel: 'bg-[#131417] border-[#26272c]',
-              divide: 'divide-[#26272c]',
-              text: 'text-[#e8e8ea]',
-              muted: 'text-[#9a9aa1]',
-              faint: 'text-[#6b6b72]',
-              label: 'text-[#6b6b72]',
-              tip: 'bg-[#1a1b1f] border-[#34353b] text-[#e8e8ea]',
-              ring: 'focus-visible:ring-[#e8e8ea]',
-          }
-        : {
-              panel: 'bg-white border-[#e4e4e7]',
-              divide: 'divide-[#e4e4e7]',
-              text: 'text-[#18181b]',
-              muted: 'text-[#52525b]',
-              faint: 'text-[#71717a]',
-              label: 'text-[#71717a]',
-              tip: 'bg-white border-[#d4d4d8] text-[#18181b] shadow-sm',
-              ring: 'focus-visible:ring-[#18181b]',
-          },
-)
+const t = {
+    panel: 'carte',
+    divide: 'divide-bord',
+    text: 'text-texte',
+    muted: 'text-doux',
+    faint: 'text-faible',
+    label: 'text-zinc-200',
+    onRelief: 'text-zinc-200',
+    tip: 'verre-flottant infobulle-opaque border border-[var(--bord-verre)] text-texte',
+    ring: 'focus-visible:ring-accent',
+}
 
 // ─── Banner: one sentence, coloured only when something is wrong ────────────
 
@@ -116,19 +107,15 @@ const banner = computed(() => {
 })
 
 const bannerClass = computed(() => {
-    if (banner.value.tone === 'down') {
-        return isDark.value ? 'bg-[#ef4444]/10 border-[#ef4444]/40' : 'bg-[#fef2f2] border-[#fca5a5]'
-    }
-    if (banner.value.tone === 'warn') {
-        return isDark.value ? 'bg-[#f59e0b]/10 border-[#f59e0b]/40' : 'bg-[#fffbeb] border-[#fcd34d]'
-    }
-    return t.value.panel
+    if (banner.value.tone === 'down') return 'encoche encoche-erreur bg-danger-fond'
+    if (banner.value.tone === 'warn') return 'encoche encoche-avert bg-alerte-fond'
+    return 'encoche encoche-ok'
 })
 
 const bannerIconClass = computed(() => {
-    if (banner.value.tone === 'down') return 'text-[#ef4444]'
-    if (banner.value.tone === 'warn') return 'text-[#f59e0b]'
-    return isDark.value ? 'text-[#10b981]' : 'text-[#059669]'
+    if (banner.value.tone === 'down') return 'text-danger'
+    if (banner.value.tone === 'warn') return 'text-alerte'
+    return 'text-succes'
 })
 
 // ─── Formatting ─────────────────────────────────────────────────────────────
@@ -141,24 +128,14 @@ const formatTime = (iso: string) => timeFmt.format(new Date(iso))
 const formatDay = (date: string) => dayFmt.format(new Date(`${date}T00:00:00Z`))
 const formatShortDay = (iso: string) => shortDayFmt.format(new Date(iso))
 
-function formatDuration(seconds: number): string {
-    if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`
-    const minutes = Math.round(seconds / 60)
-    if (minutes < 60) return `${minutes} min`
-    const hours = Math.floor(minutes / 60)
-    if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
-    const days = Math.floor(hours / 24)
-    return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
-}
-
 const formatUptime = (value: number | null, digits = 2) => (value === null ? '—' : `${value.toFixed(digits)}%`)
 
 // ─── Service status word ────────────────────────────────────────────────────
 
 function statusWord(monitor: Monitor) {
-    if (monitor.current_status === 'down') return { label: 'Down', cls: 'text-[#ef4444]' }
-    if (monitor.current_status === 'unknown') return { label: 'No data', cls: t.value.faint }
-    return { label: 'Operational', cls: t.value.muted }
+    if (monitor.current_status === 'down') return { label: 'Down', cls: 'text-danger' }
+    if (monitor.current_status === 'unknown') return { label: 'No data', cls: t.faint }
+    return { label: 'Operational', cls: t.muted }
 }
 
 // ─── 90-day strip ───────────────────────────────────────────────────────────
@@ -185,11 +162,11 @@ const firstVisible = (m: Monitor) => (isWide.value ? 0 : Math.max(0, m.daily_bre
 function cellClass(day: Day): string {
     switch (day.status) {
         case 'up':
-            return isDark.value ? 'bg-[#10b981]/55' : 'bg-[#10b981]/70'
+            return 'bg-etat-ok/60'
         case 'partial':
-            return 'bg-[#f59e0b]'
+            return 'bg-etat-avert'
         case 'down':
-            return 'bg-[#ef4444]'
+            return 'bg-etat-erreur'
         default:
             return 'cell-no-data'
     }
@@ -299,24 +276,16 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
     <div class="space-y-8">
         <header>
             <h1 class="text-2xl font-semibold tracking-tight sm:text-[32px] sm:leading-tight" :class="t.text">{{ statusPage.name }}</h1>
-            <p v-if="statusPage.description" class="mt-2 text-[15px]" :class="t.muted">{{ statusPage.description }}</p>
+            <p v-if="statusPage.description" class="mt-2 text-[15px]" :class="t.onRelief">{{ statusPage.description }}</p>
         </header>
 
         <!-- Overall state: one sentence -->
         <section
             aria-live="polite"
-            class="flex items-start gap-3 rounded-md border px-4 py-4 sm:items-center sm:px-5"
+            class="carte flex items-start gap-3 px-4 py-4 sm:items-center sm:px-5"
             :class="bannerClass"
         >
-            <svg v-if="banner.tone === 'ok'" class="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" :class="bannerIconClass" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <circle cx="10" cy="10" r="8.25" stroke="currentColor" stroke-width="1.5" />
-                <path d="M6.5 10.25 8.75 12.5 13.5 7.5" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" />
-            </svg>
-            <svg v-else class="mt-0.5 h-5 w-5 shrink-0 sm:mt-0" :class="bannerIconClass" viewBox="0 0 20 20" fill="none" aria-hidden="true">
-                <path d="M10 2.75 18 16.75H2L10 2.75Z" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" />
-                <path d="M10 8v4" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" />
-                <circle cx="10" cy="14.4" r="0.95" fill="currentColor" />
-            </svg>
+            <Icone :nom="banner.tone === 'ok' ? 'succes' : 'alerte'" taille="md" class="mt-0.5 sm:mt-0" :class="bannerIconClass" />
             <p class="text-base font-medium sm:text-lg" :class="t.text">
                 {{ banner.title }}<template v-if="banner.detail"><span :class="t.muted"> — {{ banner.detail }}</span></template>
             </p>
@@ -325,11 +294,11 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
         <!-- Active incidents first -->
         <section v-if="activeIncidents.length > 0" aria-labelledby="active-incidents">
             <h2 id="active-incidents" class="mb-3 text-xs font-medium uppercase tracking-[0.08em]" :class="t.label">Active incidents</h2>
-            <ul class="divide-y rounded-md border" :class="[t.panel, t.divide]">
-                <li v-for="incident in activeIncidents" :key="incident.id" class="flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+            <ul class="carte divide-y p-0" :class="t.divide">
+                <li v-for="incident in activeIncidents" :key="incident.id" class="encoche-ligne encoche-erreur flex flex-col gap-1 px-4 py-3 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                     <div class="min-w-0">
                         <p class="font-medium" :class="t.text">
-                            <span class="mr-2 inline-block h-2 w-2 rounded-[2px] bg-[#ef4444] align-middle" aria-hidden="true" />{{ incident.monitor_name }}
+                            <span class="mr-2 inline-block h-2 w-2 rounded-[2px] bg-etat-erreur align-middle" aria-hidden="true" />{{ incident.monitor_name }}
                         </p>
                         <p class="mt-0.5 text-sm" :class="t.muted">{{ incident.cause_label }}</p>
                     </div>
@@ -344,11 +313,11 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
         <section aria-labelledby="services">
             <div class="mb-3 flex items-baseline justify-between gap-4">
                 <h2 id="services" class="text-xs font-medium uppercase tracking-[0.08em]" :class="t.label">Services</h2>
-                <p class="text-xs" :class="t.faint">Uptime over the last {{ isWide ? 90 : MOBILE_DAYS }} days</p>
+                <p class="text-xs" :class="t.onRelief">Uptime over the last {{ isWide ? 90 : MOBILE_DAYS }} days</p>
             </div>
 
-            <ul class="divide-y rounded-md border" :class="[t.panel, t.divide]">
-                <li v-for="monitor in monitors" :key="monitor.id" class="px-4 py-4 sm:px-5">
+            <ul class="carte divide-y p-0" :class="t.divide">
+                <li v-for="monitor in monitors" :key="monitor.id" :class="['encoche-ligne px-4 py-4 sm:px-5', monitor.current_status === 'down' ? 'encoche-erreur' : monitor.current_status === 'up' ? 'encoche-ok' : '[--encoche:var(--faible)]']">
                     <div class="flex items-baseline justify-between gap-4">
                         <h3 class="min-w-0 truncate font-medium" :class="t.text" :title="monitor.name">{{ monitor.name }}</h3>
                         <span class="shrink-0 text-sm" :class="statusWord(monitor).cls">{{ statusWord(monitor).label }}</span>
@@ -387,7 +356,7 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
                             v-if="activeDay(monitor)"
                             :id="`tip-${monitor.id}`"
                             role="tooltip"
-                            class="pointer-events-none absolute bottom-full z-10 mb-2 w-64 -translate-x-1/2 rounded-md border px-3 py-2.5 text-[13px]"
+                            class="pointer-events-none absolute bottom-full z-10 mb-2 w-64 -translate-x-1/2 rounded-carte px-3 py-2.5 text-[13px]"
                             :class="t.tip"
                             :style="tipStyle(monitor)"
                         >
@@ -395,12 +364,12 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
                             <p class="mt-0.5 font-mono tabular-nums" :class="t.muted">
                                 {{ activeDay(monitor)!.uptime === null ? 'No data recorded' : `${activeDay(monitor)!.uptime!.toFixed(2)}% uptime` }}
                             </p>
-                            <ul v-if="activeDay(monitor)!.incidents.length" class="mt-2 space-y-1 border-t pt-2" :class="isDark ? 'border-[#34353b]' : 'border-[#e4e4e7]'">
+                            <ul v-if="activeDay(monitor)!.incidents.length" class="mt-2 space-y-1 border-t border-bord pt-2">
                                 <li v-for="(incident, k) in activeDay(monitor)!.incidents" :key="k" class="flex items-baseline justify-between gap-3">
                                     <span class="min-w-0">
                                         <span
                                             class="mr-1.5 inline-block h-1.5 w-1.5 rounded-[1px] align-middle"
-                                            :class="incident.ongoing ? 'bg-[#ef4444]' : 'bg-[#f59e0b]'"
+                                            :class="incident.ongoing ? 'bg-etat-erreur' : 'bg-etat-avert'"
                                             aria-hidden="true"
                                         />{{ incident.cause_label }}
                                     </span>
@@ -425,10 +394,10 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
                 </li>
             </ul>
 
-            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" :class="t.faint" aria-hidden="true">
-                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px]" :class="isDark ? 'bg-[#10b981]/55' : 'bg-[#10b981]/70'" />No issues</span>
-                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px] bg-[#f59e0b]" />Incident</span>
-                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px] bg-[#ef4444]" />Outage</span>
+            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs" :class="t.onRelief" aria-hidden="true">
+                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px] bg-etat-ok/60" />No issues</span>
+                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px] bg-etat-avert" />Incident</span>
+                <span class="inline-flex items-center gap-1.5"><span class="h-2.5 w-2.5 rounded-[1px] bg-etat-erreur" />Outage</span>
                 <span class="inline-flex items-center gap-1.5"><span class="cell-no-data h-2.5 w-2.5 rounded-[1px]" />No data</span>
             </div>
         </section>
@@ -437,10 +406,10 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
         <section aria-labelledby="past-incidents">
             <div class="mb-3 flex items-baseline justify-between gap-4">
                 <h2 id="past-incidents" class="text-xs font-medium uppercase tracking-[0.08em]" :class="t.label">Past incidents</h2>
-                <p v-if="pastIncidents.length" class="text-xs" :class="t.faint">Last {{ past_incident_days }} days</p>
+                <p v-if="pastIncidents.length" class="text-xs" :class="t.onRelief">Last {{ past_incident_days }} days</p>
             </div>
 
-            <ul v-if="pastIncidents.length" class="divide-y rounded-md border" :class="[t.panel, t.divide]">
+            <ul v-if="pastIncidents.length" class="carte divide-y p-0" :class="t.divide">
                 <li v-for="incident in pastIncidents" :key="incident.id" class="grid gap-1 px-4 py-3 sm:grid-cols-[5.5rem_1fr_auto] sm:items-baseline sm:gap-4">
                     <time :datetime="incident.started_at" class="font-mono text-[13px] tabular-nums" :class="t.muted">{{ formatShortDay(incident.started_at) }}</time>
                     <p class="min-w-0">
@@ -452,7 +421,7 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
                     </p>
                 </li>
             </ul>
-            <p v-else class="rounded-md border px-4 py-4 text-sm" :class="[t.panel, t.muted]">
+            <p v-else class="carte px-4 py-4 text-sm" :class="t.muted">
                 {{ activeIncidents.length ? `No resolved incidents in the past ${past_incident_days} days.` : quietSentence }}
             </p>
         </section>
@@ -461,17 +430,9 @@ const pageTitle = computed(() => `${props.statusPage.name} status`)
 
 <style>
 /* Days without any check (monitor not created yet, pruned data): a faint hatch,
-   clearly different from a measured day. Unscoped: keyed on the layout's theme class. */
+   clearly different from a measured day. */
 .status-page .cell-no-data {
-    background-color: var(--nd-bg);
-    background-image: repeating-linear-gradient(135deg, var(--nd-line) 0 1px, transparent 1px 4px);
-}
-.status-dark .cell-no-data {
-    --nd-bg: #131417;
-    --nd-line: #25262b;
-}
-.status-light .cell-no-data {
-    --nd-bg: #fafafa;
-    --nd-line: #e0e0e4;
+    background-color: var(--surface-2);
+    background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--faible) 40%, transparent) 0 1px, transparent 1px 4px);
 }
 </style>

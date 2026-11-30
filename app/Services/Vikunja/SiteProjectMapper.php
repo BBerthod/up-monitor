@@ -21,7 +21,7 @@ use Throwable;
  * WHY THE MATCHING IS STRICT
  * ──────────────────────────
  * Exact title, or title equal to the domain minus its TLD — nothing fuzzier.
- * A looser match silently filed "radiank.com" under the sphere container
+ * A looser match silently filed "brand-example.com" under the sphere container
  * project "Radiank" before this rule was tightened (see
  * VikunjaDoctorCommandTest::test_mapping_prefers_the_site_project_over_the_sphere_container).
  * Do not relax it without re-reading that regression test.

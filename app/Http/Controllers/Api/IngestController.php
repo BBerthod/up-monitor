@@ -4,19 +4,18 @@ namespace App\Http\Controllers\Api;
 
 use App\Enums\IngestEventLevel;
 use App\Enums\IngestEventType;
-use App\Events\IngestEventReceived;
 use App\Http\Controllers\Controller;
-use App\Jobs\SendIngestNotification;
-use App\Models\IngestEvent;
 use App\Models\IngestSource;
+use App\Services\Ingest\IngestEventRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Validation\Rule;
 
 class IngestController extends Controller
 {
+    public function __construct(private readonly IngestEventRecorder $recorder) {}
+
     public function receive(Request $request, ?string $token = null): JsonResponse
     {
         $source = $this->resolveSource($request, $token);
@@ -37,11 +36,13 @@ class IngestController extends Controller
     {
         $validated = $this->validateEvent($request);
 
-        $event = $this->createEvent($source, $validated);
+        $result = $this->recorder->record($source, $validated);
 
-        $this->broadcastAndNotify($source, $event);
+        if ($result->ignored) {
+            return response()->json(['id' => null, 'issue_id' => $result->issue->id, 'ignored' => true], 202);
+        }
 
-        return response()->json(['id' => $event->id], 201);
+        return response()->json(['id' => $result->event->id], 201);
     }
 
     private function storeBatch(Request $request, IngestSource $source): JsonResponse
@@ -51,52 +52,29 @@ class IngestController extends Controller
         ]);
 
         $created = [];
+        $ignored = 0;
 
         foreach ($request->input('events') as $eventData) {
             $validated = $this->validateEventArray($eventData);
-            $event = $this->createEvent($source, $validated);
-            $this->broadcastAndNotify($source, $event);
-            $created[] = $event->id;
+            $result = $this->recorder->record($source, $validated);
+
+            if ($result->ignored) {
+                $ignored++;
+
+                continue;
+            }
+
+            $created[] = $result->event->id;
         }
 
-        return response()->json(['ids' => $created, 'count' => count($created)], 201);
-    }
+        $body = ['ids' => $created, 'count' => count($created)];
 
-    private function createEvent(IngestSource $source, array $data): IngestEvent
-    {
-        return IngestEvent::create([
-            'source_id' => $source->id,
-            'type' => $data['type'],
-            'level' => $data['level'],
-            'message' => $data['message'],
-            'context' => $data['context'] ?? null,
-            'occurred_at' => $data['occurred_at'] ?? now(),
-            'created_at' => now(),
-        ]);
-    }
-
-    private function broadcastAndNotify(IngestSource $source, IngestEvent $event): void
-    {
-        IngestEventReceived::dispatch($source, $event);
-
-        if (! $event->shouldNotify()) {
-            return;
+        if ($ignored > 0) {
+            $body['ignored'] = $ignored;
         }
 
-        $cooldownKey = "ingest_notify:{$source->id}:{$event->level->value}";
-        $cooldownMinutes = $event->level->notificationCooldownMinutes();
-
-        if (Cache::has($cooldownKey)) {
-            return;
-        }
-
-        $channels = $source->notificationChannels()->where('is_active', true)->get();
-
-        foreach ($channels as $channel) {
-            SendIngestNotification::dispatch($channel, $source, $event);
-        }
-
-        Cache::put($cooldownKey, true, now()->addMinutes($cooldownMinutes));
+        // Nothing stored: every event belonged to an ignored issue.
+        return response()->json($body, $created === [] ? 202 : 201);
     }
 
     /**

@@ -59,7 +59,10 @@ class DispatchInsights implements ShouldQueue
 
     public int $timeout = 300;
 
-    public function __construct()
+    /**
+     * @param  int|null  $teamId  Restrict the run to one team (on-demand API calls). Null = every team (scheduler).
+     */
+    public function __construct(public readonly ?int $teamId = null)
     {
         $this->onQueue('monitors');
     }
@@ -72,6 +75,7 @@ class DispatchInsights implements ShouldQueue
         $monitors = Monitor::withoutGlobalScopes()
             ->active()
             ->where('type', MonitorType::HTTP->value)
+            ->when($this->teamId, fn ($q, int $teamId) => $q->where('team_id', $teamId))
             ->orderBy('id')
             ->get();
 
@@ -205,7 +209,7 @@ class DispatchInsights implements ShouldQueue
 
         $siteDispatched = array_fill_keys(array_keys($siteDetectors), 0);
 
-        foreach (Site::withoutGlobalScopes()->where('is_active', true)->get() as $site) {
+        foreach (Site::withoutGlobalScopes()->active()->when($this->teamId, fn ($q, int $teamId) => $q->where('team_id', $teamId))->get() as $site) {
             foreach ($siteDetectors as $name => $detector) {
                 if (! $detector['applies']($site)) {
                     continue;
@@ -234,16 +238,17 @@ class DispatchInsights implements ShouldQueue
             'failed' => $failed,
         ]);
 
-        // Team-wide detector: runs once regardless of the number of monitors.
-        DetectOrphanMonitors::dispatch();
+        // Team-wide detector: runs once regardless of the number of monitors, within
+        // the requested team on an on-demand run.
+        DetectOrphanMonitors::dispatch($this->teamId);
     }
 
     /**
      * Normalize a monitor's URL to a bare hostname for per-site grouping.
      *
      * IMPORTANT: never use ltrim($host, 'www.') here — ltrim strips a *character
-     * set*, not a prefix, and would corrupt a hostname like "webcompare.com" into
-     * "ebcompare.com" (every leading character present in the set "w.mco" gets
+     * set*, not a prefix, and would corrupt a hostname like "wexample.com" into
+     * "example.com" (every leading character present in the set "w.mco" gets
      * trimmed). Always match the literal "www." prefix with str_starts_with()
      * and remove it with substr(). This exact trap is already documented in
      * PerfRegressionDetector.

@@ -36,7 +36,7 @@ class MonitorApiControllerTest extends TestCase
         Monitor::factory()->count(3)->for($userA->team)->create();
         Monitor::factory()->count(2)->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->getJson(route('api.monitors.index'));
 
@@ -61,7 +61,7 @@ class MonitorApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $monitor = Monitor::factory()->for($user->team)->create();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->getJson(route('api.monitors.show', $monitor));
 
@@ -74,7 +74,7 @@ class MonitorApiControllerTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $monitors = [
             'ping' => Monitor::factory()->ping()->for($user->team)->create(),
@@ -96,7 +96,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->getJson(route('api.monitors.show', $monitorB));
 
@@ -113,7 +113,7 @@ class MonitorApiControllerTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson(route('api.monitors.store'), [
             'name' => 'My API Monitor',
@@ -143,7 +143,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->patchJson(route('api.monitors.update', $monitorB), [
             'name' => 'Hacked',
@@ -158,7 +158,7 @@ class MonitorApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $monitor = Monitor::factory()->for($user->team)->create(['name' => 'Original']);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->patchJson(route('api.monitors.update', $monitor), [
             'name' => 'Updated',
@@ -179,7 +179,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->deleteJson(route('api.monitors.destroy', $monitorB));
 
@@ -193,7 +193,7 @@ class MonitorApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $monitor = Monitor::factory()->for($user->team)->create();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->deleteJson(route('api.monitors.destroy', $monitor));
 
@@ -212,7 +212,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->for($userB->team)->create(['is_active' => true]);
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->postJson(route('api.monitors.pause', $monitorB));
 
@@ -227,7 +227,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->inactive()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->postJson(route('api.monitors.resume', $monitorB));
 
@@ -240,7 +240,7 @@ class MonitorApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $monitor = Monitor::factory()->for($user->team)->create(['is_active' => true]);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $this->postJson(route('api.monitors.pause', $monitor))->assertOk();
         $monitor->refresh();
@@ -262,7 +262,7 @@ class MonitorApiControllerTest extends TestCase
 
         $monitorB = Monitor::factory()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->getJson(route('api.monitors.checks', $monitorB));
 
@@ -275,7 +275,7 @@ class MonitorApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $monitor = Monitor::factory()->for($user->team)->create();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->getJson(route('api.monitors.checks', $monitor));
 

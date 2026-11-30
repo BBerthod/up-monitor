@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
 import SegmentedControl from '@/Components/SegmentedControl.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { TONE_TEXT, monitorState, uptimeTone } from '@/lib/state'
+import { fitLabelCount } from '@/lib/chartAxis'
+import { useMeasuredWidth } from '@/Composables/useMeasuredWidth'
 
 const props = defineProps<{
     chartData: Array<{
@@ -25,14 +29,19 @@ const emit = defineEmits<{
 
 const periods = ['6mo', '3mo', '1mo', '7d', '24h', '1h'] as const
 
-const viewBoxWidth = 800
-const viewBoxHeight = 300
-const paddingLeft = 60
-const paddingRight = 20
+// The viewBox is as wide as the chart really is (1 unit = 1 px), so the 11 px labels stay 11 px on a phone;
+// below COMPACT_W the margins, the height and the number of x labels shrink to fit.
+const COMPACT_W = 560
+const X_LABEL_PX = 60
+const { el: chartBox, width: viewW } = useMeasuredWidth(800)
+const compact = computed(() => viewW.value < COMPACT_W)
+const viewH = computed(() => (compact.value ? 220 : 300))
+const paddingLeft = computed(() => (compact.value ? 52 : 60))
+const paddingRight = computed(() => (compact.value ? 24 : 20))
 const paddingTop = 20
 const paddingBottom = 40
-const chartWidth = viewBoxWidth - paddingLeft - paddingRight
-const chartHeight = viewBoxHeight - paddingTop - paddingBottom
+const chartWidth = computed(() => viewW.value - paddingLeft.value - paddingRight.value)
+const chartHeight = computed(() => viewH.value - paddingTop - paddingBottom)
 
 interface NormalizedDataPoint {
     x: number
@@ -117,14 +126,14 @@ const xLabels = computed(() => {
     const timestamps = normalizedData.value.map((d) => d.x)
     const minTs = Math.min(...timestamps)
     const maxTs = Math.max(...timestamps)
-    const labelCount = Math.min(7, normalizedData.value.length)
+    const labelCount = Math.min(fitLabelCount(chartWidth.value, X_LABEL_PX, 7), normalizedData.value.length)
     const labels: { x: number; label: string }[] = []
 
     for (let i = 0; i < labelCount; i++) {
         const ratio = labelCount > 1 ? i / (labelCount - 1) : 0.5
         const ts = minTs + (maxTs - minTs) * ratio
         labels.push({
-            x: paddingLeft + chartWidth * ratio,
+            x: paddingLeft.value + chartWidth.value * ratio,
             label: formatXLabel(new Date(ts)),
         })
     }
@@ -154,19 +163,19 @@ function formatXLabel(date: Date): string {
 
 function scaleY(value: number): number {
     const maxY = Math.max(...yTicks.value)
-    if (maxY === 0) return paddingTop + chartHeight
-    return paddingTop + chartHeight - (value / maxY) * chartHeight
+    if (maxY === 0) return paddingTop + chartHeight.value
+    return paddingTop + chartHeight.value - (value / maxY) * chartHeight.value
 }
 
 function scaleX(timestamp: number): number {
-    if (normalizedData.value.length === 0) return paddingLeft
+    if (normalizedData.value.length === 0) return paddingLeft.value
 
     const timestamps = normalizedData.value.map((d) => d.x)
     const minTs = Math.min(...timestamps)
     const maxTs = Math.max(...timestamps)
 
-    if (maxTs === minTs) return paddingLeft + chartWidth / 2
-    return paddingLeft + ((timestamp - minTs) / (maxTs - minTs)) * chartWidth
+    if (maxTs === minTs) return paddingLeft.value + chartWidth.value / 2
+    return paddingLeft.value + ((timestamp - minTs) / (maxTs - minTs)) * chartWidth.value
 }
 
 const smoothPath = (points: { x: number; y: number }[]): string => {
@@ -198,7 +207,7 @@ const areaD = computed(() => {
     if (normalizedData.value.length === 0) return ''
 
     const sortedData = [...normalizedData.value].sort((a, b) => a.x - b.x)
-    const bottomY = paddingTop + chartHeight
+    const bottomY = paddingTop + chartHeight.value
     const points = sortedData.map((d) => ({ x: scaleX(d.x), y: scaleY(d.y) }))
 
     const curvePath = smoothPath(points)
@@ -327,10 +336,22 @@ function formatTooltipDate(data: NormalizedDataPoint): string {
 }
 
 function getStatusColor(status?: 'up' | 'down'): string {
-    if (status === 'up') return '#10b981'
-    if (status === 'down') return '#ef4444'
-    return '#10b981'
+    if (status === 'up') return 'var(--etat-ok)'
+    if (status === 'down') return 'var(--etat-erreur)'
+    return 'var(--accent-trait)'
 }
+
+const ariaLabel = computed(() => {
+    const data = normalizedData.value
+    if (data.length === 0) return `Response time chart, period ${props.currentPeriod}: no data.`
+    const sorted = [...data].sort((a, b) => a.x - b.x)
+    const values = sorted.map((d) => d.y)
+    const min = Math.round(Math.min(...values))
+    const latest = Math.round(sorted[sorted.length - 1].y)
+    const downs = data.filter((d) => d.status === 'down').length
+    const downText = downs > 0 ? `, ${downs} failed ${downs === 1 ? 'check' : 'checks'}` : ''
+    return `Response time chart, period ${props.currentPeriod}: ${data.length} points, average ${stats.value.avg} ms, minimum ${min} ms, maximum ${Math.round(stats.value.max)} ms, latest ${latest} ms${downText}.`
+})
 </script>
 
 <template>
@@ -346,23 +367,25 @@ function getStatusColor(status?: 'up' | 'down'): string {
             </div>
         </div>
 
-        <div class="relative">
+        <div :ref="(e) => (chartBox = e as HTMLElement | null)" class="relative">
             <svg
                 v-if="normalizedData.length > 0"
                 ref="svgRef"
-                viewBox="0 0 800 300"
+                :viewBox="`0 0 ${viewW} ${viewH}`"
                 preserveAspectRatio="xMidYMid meet"
                 class="w-full h-auto"
+                role="img"
+                :aria-label="ariaLabel"
             >
                 <defs>
                     <linearGradient id="areaGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.3" />
-                        <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                        <stop offset="0%" stop-color="var(--accent-trait)" stop-opacity="0.3" />
+                        <stop offset="100%" stop-color="var(--accent-trait)" stop-opacity="0" />
                     </linearGradient>
                     <linearGradient id="verticalLineGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                        <stop offset="0%" stop-color="#10b981" stop-opacity="0.6" />
-                        <stop offset="50%" stop-color="#10b981" stop-opacity="0.3" />
-                        <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                        <stop offset="0%" stop-color="var(--accent-trait)" stop-opacity="0.6" />
+                        <stop offset="50%" stop-color="var(--accent-trait)" stop-opacity="0.3" />
+                        <stop offset="100%" stop-color="var(--accent-trait)" stop-opacity="0" />
                     </linearGradient>
                 </defs>
 
@@ -372,7 +395,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
                         :key="'grid-' + tick"
                         :x1="paddingLeft"
                         :y1="scaleY(tick)"
-                        :x2="viewBoxWidth - paddingRight"
+                        :x2="viewW - paddingRight"
                         :y2="scaleY(tick)"
                         stroke="white"
                         stroke-opacity="0.05"
@@ -387,7 +410,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
                         :x="paddingLeft - 10"
                         :y="scaleY(tick) + 4"
                         text-anchor="end"
-                        style="font-size: 11px; fill: #64748b"
+                        style="font-size: 11px; fill: var(--faible)"
                     >
                         {{ tick }}ms
                     </text>
@@ -398,9 +421,9 @@ function getStatusColor(status?: 'up' | 'down'): string {
                         v-for="(label, index) in xLabels"
                         :key="'xlabel-' + index"
                         :x="label.x"
-                        :y="viewBoxHeight - 10"
+                        :y="viewH - 10"
                         text-anchor="middle"
-                        style="font-size: 11px; fill: #64748b"
+                        style="font-size: 11px; fill: var(--faible)"
                     >
                         {{ label.label }}
                     </text>
@@ -410,7 +433,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
 
                 <path
                     :d="pathD"
-                    stroke="#10b981"
+                    stroke="var(--accent-trait)"
                     stroke-width="2"
                     fill="none"
                     stroke-linecap="round"
@@ -423,8 +446,8 @@ function getStatusColor(status?: 'up' | 'down'): string {
                     :cx="scaleX(point.x)"
                     :cy="scaleY(point.y)"
                     r="4"
-                    fill="#ef4444"
-                    stroke="#0f172a"
+                    fill="var(--etat-erreur)"
+                    stroke="var(--fond)"
                     stroke-width="2"
                 />
 
@@ -433,7 +456,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
                     :x1="tooltip.svgX"
                     :y1="paddingTop"
                     :x2="tooltip.svgX"
-                    :y2="viewBoxHeight - paddingBottom"
+                    :y2="viewH - paddingBottom"
                     stroke="url(#verticalLineGradient)"
                     stroke-width="1"
                     stroke-dasharray="4 2"
@@ -446,7 +469,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
                     :cy="tooltip.svgY"
                     r="6"
                     :fill="getStatusColor(tooltip.data.status)"
-                    stroke="rgba(255,255,255,0.3)"
+                    stroke="color-mix(in srgb, var(--texte) 30%, transparent)"
                     stroke-width="2"
                     class="transition-opacity duration-150"
                 />
@@ -454,9 +477,9 @@ function getStatusColor(status?: 'up' | 'down'): string {
                 <rect
                     v-for="(point, index) in normalizedData"
                     :key="'hit-' + index"
-                    :x="scaleX(point.x) - Math.max(8, 800 / normalizedData.length / 2)"
+                    :x="scaleX(point.x) - Math.max(8, viewW / normalizedData.length / 2)"
                     :y="paddingTop"
-                    :width="Math.max(16, 800 / normalizedData.length)"
+                    :width="Math.max(16, viewW / normalizedData.length)"
                     :height="chartHeight"
                     fill="transparent"
                     class="cursor-pointer"
@@ -486,15 +509,8 @@ function getStatusColor(status?: 'up' | 'down'): string {
         >
             <div
                 v-if="tooltip.show && tooltip.data"
-                class="fixed z-50 px-4 py-3 rounded-xl pointer-events-none shadow-2xl min-w-[180px]"
-                :style="{
-                    left: `${tooltip.x}px`,
-                    top: `${tooltip.y}px`,
-                    background: 'linear-gradient(135deg, rgba(26, 26, 29, 0.95) 0%, rgba(17, 17, 19, 0.98) 100%)',
-                    backdropFilter: 'blur(12px)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
-                }"
+                class="verre-flottant infobulle-opaque fixed z-50 px-4 py-3 rounded-carte border border-bord-verre pointer-events-none min-w-[180px]"
+                :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
             >
                 <div class="text-xs font-medium text-slate-400 mb-2 tracking-wide uppercase">
                     {{ formatTooltipDate(tooltip.data) }}
@@ -517,7 +533,7 @@ function getStatusColor(status?: 'up' | 'down'): string {
                         </div>
                         <div v-if="tooltip.data.uptime_percent !== undefined" class="flex items-center justify-between gap-4">
                             <span class="text-xs text-slate-500">Uptime</span>
-                            <span class="text-xs font-mono text-emerald-400">{{ Number(tooltip.data.uptime_percent).toFixed(1) }}%</span>
+                            <span class="text-xs font-mono" :class="TONE_TEXT[uptimeTone(Number(tooltip.data.uptime_percent))]">{{ Number(tooltip.data.uptime_percent).toFixed(1) }}%</span>
                         </div>
                     </template>
 
@@ -529,9 +545,9 @@ function getStatusColor(status?: 'up' | 'down'): string {
                         <div v-if="tooltip.data.status" class="flex items-center justify-between gap-4">
                             <span class="text-xs text-slate-500">State</span>
                             <span class="flex items-center gap-1.5">
-                                <span class="w-1.5 h-1.5 rounded-full" :class="tooltip.data.status === 'up' ? 'bg-emerald-400' : 'bg-red-400'"></span>
-                                <span :class="tooltip.data.status === 'up' ? 'text-emerald-400' : 'text-red-400'" class="text-xs font-medium">
-                                    {{ tooltip.data.status === 'up' ? 'Up' : 'Down' }}
+                                <StateDot :tone="monitorState(tooltip.data.status).tone" :label="monitorState(tooltip.data.status).label" size="sm" decorative />
+                                <span :class="TONE_TEXT[monitorState(tooltip.data.status).tone]" class="text-xs font-medium">
+                                    {{ monitorState(tooltip.data.status).label }}
                                 </span>
                             </span>
                         </div>

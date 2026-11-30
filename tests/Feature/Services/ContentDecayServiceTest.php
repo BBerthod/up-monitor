@@ -664,7 +664,7 @@ class ContentDecayServiceTest extends TestCase
     }
 
     /**
-     * Mirrors alert #39 (jokes-site): comparing the two extreme points
+     * Mirrors alert #39 (jokes-example): comparing the two extreme points
      * exaggerated the decline (~-60 %) versus GSC's own 4-week/4-week
      * comparison (~-24 %). Averaging both windows brings the computed
      * decline back under the alerting threshold.
@@ -693,7 +693,7 @@ class ContentDecayServiceTest extends TestCase
     }
 
     /**
-     * Mirrors alert #44 (garden-site-a): 1 click → 0 clicks is a "-100 %"
+     * Mirrors alert #44 (garden-example): 1 click → 0 clicks is a "-100 %"
      * decline in relative terms but is not a meaningful content-decay
      * signal. The min_click_volume floor must suppress it even though the
      * averaged-window comparison correctly measures a genuine 100 % drop.
@@ -747,7 +747,7 @@ class ContentDecayServiceTest extends TestCase
     }
 
     /**
-     * Mirrors the blague-coquine false negative: a real, sustained drop
+     * Mirrors the jokes-coquine false negative: a real, sustained drop
      * (55 clicks per snapshot down to ~0) spread across many days must still be
      * detected under the averaged-window comparison — the fix must not
      * trade false positives for missed real decay.
@@ -761,7 +761,7 @@ class ContentDecayServiceTest extends TestCase
         ]);
 
         // Baseline window: healthy ~55 clicks per snapshot, matching the real
-        // blague-coquine baseline before the drop.
+        // jokes-coquine baseline before the drop.
         $this->createDailySnapshots('/l', [60, 55, 50, 55], startDaysAgo: 70, impressionsPerClick: 25.0);
 
         // Current window: collapsed to near-zero across every day, not just

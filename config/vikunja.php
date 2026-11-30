@@ -18,7 +18,7 @@ return [
 
     'enabled' => env('VIKUNJA_ENABLED', false),
 
-    'base_url' => env('VIKUNJA_BASE_URL', 'https://vikunja.example.com/api/v1'),
+    'base_url' => env('VIKUNJA_BASE_URL'),
 
     'token' => env('VIKUNJA_API_TOKEN'),
 
@@ -168,6 +168,7 @@ return [
             'uptime_incident',
             'server_health',
             'heartbeat_missed',
+            'heartbeat_failed',
         ],
 
         'transient_persistence_hours' => (int) env('VIKUNJA_TRANSIENT_PERSISTENCE_HOURS', 24),

@@ -10,6 +10,7 @@ use App\Http\Traits\FiltersBySiteScope;
 use App\Jobs\RunWarmSite;
 use App\Models\Monitor;
 use App\Models\WarmRun;
+use App\Models\WarmRunUrl;
 use App\Models\WarmSite;
 use App\Services\NotificationService;
 use App\Services\WarmingService;
@@ -26,6 +27,7 @@ class WarmSiteController extends Controller
         return [
             ['value' => 15, 'label' => '15 minutes'],
             ['value' => 30, 'label' => '30 minutes'],
+            ['value' => 50, 'label' => '50 minutes'],
             ['value' => 60, 'label' => '1 hour'],
             ['value' => 120, 'label' => '2 hours'],
             ['value' => 360, 'label' => '6 hours'],
@@ -60,7 +62,15 @@ class WarmSiteController extends Controller
             });
         }
 
-        $warmSites = $query->get()
+        $sites = $query->get();
+
+        $bypassCounts = WarmRunUrl::whereIn('warm_run_id', $sites->pluck('latestCompletedRun.id')->filter())
+            ->where('cache_status', 'bypass')
+            ->groupBy('warm_run_id')
+            ->selectRaw('warm_run_id, COUNT(*) as aggregate')
+            ->pluck('aggregate', 'warm_run_id');
+
+        $warmSites = $sites
             ->map(fn ($site) => [
                 'id' => $site->id,
                 'name' => $site->name,
@@ -77,7 +87,14 @@ class WarmSiteController extends Controller
                     'urls_hit' => $site->latestCompletedRun->urls_hit,
                     'urls_miss' => $site->latestCompletedRun->urls_miss,
                     'urls_error' => $site->latestCompletedRun->urls_error,
+                    'urls_bypass' => (int) ($bypassCounts[$site->latestCompletedRun->id] ?? 0),
+                    'cdn_not_caching' => WarmRun::isCdnBypassed(
+                        (int) ($bypassCounts[$site->latestCompletedRun->id] ?? 0),
+                        $site->latestCompletedRun->urls_total,
+                        $site->latestCompletedRun->urls_error,
+                    ),
                     'hit_ratio' => $site->latestCompletedRun->hit_ratio,
+                    'first_access_hit_ratio' => $site->latestCompletedRun->first_access_hit_ratio,
                     'avg_response_ms' => $site->latestCompletedRun->avg_response_ms,
                     'status' => $site->latestCompletedRun->status->value,
                 ] : null,
@@ -121,6 +138,7 @@ class WarmSiteController extends Controller
                 'urls_miss' => $run->urls_miss,
                 'urls_error' => $run->urls_error,
                 'hit_ratio' => $run->hit_ratio,
+                'first_access_hit_ratio' => $run->first_access_hit_ratio,
                 'avg_response_ms' => $run->avg_response_ms,
                 'status' => $run->status->value,
                 'error_message' => $run->error_message,
@@ -133,11 +151,11 @@ class WarmSiteController extends Controller
             ->where('status', 'completed')
             ->orderBy('started_at')
             ->limit(50)
-            ->get(['urls_total', 'urls_hit', 'avg_response_ms', 'started_at'])
+            ->get(['urls_total', 'urls_hit', 'verify_total', 'verify_hit', 'avg_response_ms', 'started_at'])
             ->map(fn ($run) => [
                 'date' => $run->started_at->toIso8601String(),
-                'hit_ratio' => $run->urls_total > 0
-                    ? round(($run->urls_hit / $run->urls_total) * 100, 1)
+                'hit_ratio' => $run->hit_ratio !== null
+                    ? round($run->hit_ratio * 100, 1)
                     : 0,
                 'avg_ms' => $run->avg_response_ms,
             ]);
@@ -150,6 +168,8 @@ class WarmSiteController extends Controller
                 COUNT(*) as runs_completed,
                 SUM(urls_total) as total_urls,
                 SUM(urls_hit) as total_hits,
+                SUM(CASE WHEN verify_total > 0 THEN verify_hit ELSE urls_hit END) as ratio_hits,
+                SUM(CASE WHEN verify_total > 0 THEN verify_total ELSE urls_total END) as ratio_base,
                 SUM(urls_miss) as total_misses,
                 SUM(urls_error) as total_errors,
                 AVG(avg_response_ms) as avg_response_ms
@@ -164,6 +184,10 @@ class WarmSiteController extends Controller
             ->where('status', 'completed')
             ->orderByDesc('started_at')
             ->first();
+
+        $lastBypass = $lastSuccessfulRun
+            ? $lastSuccessfulRun->urls()->where('cache_status', 'bypass')->count()
+            : 0;
 
         return Inertia::render('CacheWarming/Show', [
             'warmSite' => [
@@ -192,7 +216,11 @@ class WarmSiteController extends Controller
                 'runs_completed' => (int) ($stats24h->runs_completed ?? 0),
                 'runs_total' => $totalRuns24h,
                 'total_urls' => (int) ($stats24h->total_urls ?? 0),
-                'hit_ratio' => ($stats24h->total_urls ?? 0) > 0
+                // Per run: the verification pass when it exists, first access otherwise.
+                'hit_ratio' => ($stats24h->ratio_base ?? 0) > 0
+                    ? (float) round(($stats24h->ratio_hits / $stats24h->ratio_base) * 100, 1)
+                    : null,
+                'first_access_hit_ratio' => ($stats24h->total_urls ?? 0) > 0
                     ? (float) round(($stats24h->total_hits / $stats24h->total_urls) * 100, 1)
                     : null,
                 'avg_response_ms' => (int) ($stats24h->avg_response_ms ?? 0),
@@ -202,6 +230,9 @@ class WarmSiteController extends Controller
                 'started_at' => $lastSuccessfulRun->started_at->toIso8601String(),
                 'urls_total' => $lastSuccessfulRun->urls_total,
                 'hit_ratio' => $lastSuccessfulRun->hit_ratio,
+                'first_access_hit_ratio' => $lastSuccessfulRun->first_access_hit_ratio,
+                'urls_bypass' => $lastBypass,
+                'cdn_not_caching' => WarmRun::isCdnBypassed($lastBypass, $lastSuccessfulRun->urls_total, $lastSuccessfulRun->urls_error),
             ] : null,
         ]);
     }
@@ -288,7 +319,11 @@ class WarmSiteController extends Controller
                 'urls_hit' => $warmRun->urls_hit,
                 'urls_miss' => $warmRun->urls_miss,
                 'urls_error' => $warmRun->urls_error,
+                'urls_bypass' => $urlResults->where('cache_status', 'bypass')->count(),
                 'hit_ratio' => $warmRun->hit_ratio,
+                'first_access_hit_ratio' => $warmRun->first_access_hit_ratio,
+                'verify_total' => $warmRun->verify_total,
+                'verify_hit' => $warmRun->verify_hit,
                 'avg_response_ms' => $warmRun->avg_response_ms,
                 'status' => $warmRun->status->value,
                 'error_message' => $warmRun->error_message,

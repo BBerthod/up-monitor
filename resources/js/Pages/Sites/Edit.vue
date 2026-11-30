@@ -27,12 +27,18 @@ interface Site {
     dokploy_app_id: string | null
     dokploy_resource_type: string | null
     is_active: boolean
+    domain_auto_renew: boolean
+    tracking_status: string | null
+    tracking_reason: string | null
+    seo_alert_min_impressions: number | null
+    seo_alert_min_users: number | null
     report_frequency: string
     report_recipients: string[] | null
 }
 
 const props = defineProps<{
     site: Site
+    seoAlertDefaults: { min_impressions: number; min_users: number }
 }>()
 
 const form = useForm({
@@ -56,6 +62,11 @@ const form = useForm({
     dokploy_app_id: props.site.dokploy_app_id ?? '',
     dokploy_resource_type: props.site.dokploy_resource_type ?? '',
     is_active: props.site.is_active,
+    domain_auto_renew: props.site.domain_auto_renew ?? false,
+    tracking_status: props.site.tracking_status ?? 'tracked',
+    tracking_reason: props.site.tracking_reason ?? '',
+    seo_alert_min_impressions: props.site.seo_alert_min_impressions ?? '',
+    seo_alert_min_users: props.site.seo_alert_min_users ?? '',
     report_frequency: props.site.report_frequency ?? 'none',
     report_recipients: [...(props.site.report_recipients ?? [])],
 })
@@ -73,6 +84,6 @@ const submit = () => form.put(route('sites.update', props.site.id))
             :description="`Update settings for ${site.primary_domain}.`"
         />
 
-        <SiteForm :form="form" submit-label="Update Site" @submit="submit" />
+        <SiteForm :form="form" :seo-alert-defaults="seoAlertDefaults" submit-label="Update Site" @submit="submit" />
     </div>
 </template>

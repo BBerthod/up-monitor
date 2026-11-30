@@ -4,13 +4,19 @@ namespace Tests\Feature\Http\Controllers;
 
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Enums\KpiSource;
 use App\Models\Insight;
+use App\Models\KpiSnapshot;
+use App\Models\Monitor;
+use App\Models\MonitorCheck;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Site;
 use App\Models\Team;
 use App\Models\User;
+use App\Services\HealthScoreService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Tests\TestCase;
 
 /**
@@ -396,6 +402,145 @@ class DashboardControllerTest extends TestCase
                 ->has('domainHealth.infrastructure.worst_server')
                 ->where('domainHealth.infrastructure.worst_server.id', $server->id)
                 ->where('domainHealth.infrastructure.worst_server.disk', 55.5)
+            );
+    }
+
+    public function test_seo_worst_site_is_a_site_not_an_auxiliary_monitor(): void
+    {
+        $user = $this->userWithTeam();
+
+        $site = Site::factory()->create([
+            'team_id' => $user->team_id,
+            'alias' => 'Wexample',
+            'primary_domain' => 'wexample.com',
+            'domains' => ['wexample.com'],
+        ]);
+        $primary = Monitor::factory()->create([
+            'team_id' => $user->team_id,
+            'site_id' => $site->id,
+            'name' => 'wexample.com',
+            'url' => 'https://wexample.com/',
+        ]);
+        $guard = Monitor::factory()->create([
+            'team_id' => $user->team_id,
+            'site_id' => $site->id,
+            'name' => 'Affiliate /go/ guard — wexample.com',
+            'url' => 'https://wexample.com/go/guard',
+        ]);
+        MonitorCheck::factory()->create(['monitor_id' => $primary->id]);
+        MonitorCheck::factory()->down()->count(5)->create(['monitor_id' => $guard->id]);
+
+        $scores = app(HealthScoreService::class)->scoreForTeam($user->team)['sites'];
+        $primaryScore = collect($scores)->firstWhere('monitor_id', $primary->id)['score'];
+        $guardScore = collect($scores)->firstWhere('monitor_id', $guard->id)['score'];
+        $this->assertNotSame($primaryScore, $guardScore);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('domainHealth.seo_business.worst_site.id', $site->id)
+                ->where('domainHealth.seo_business.worst_site.name', 'Wexample')
+                ->where('domainHealth.seo_business.worst_site.score', $primaryScore)
+            );
+    }
+
+    // ── SEO trend counts ──────────────────────────────────────────────────────
+
+    /** A site whose root monitor is up, with an optional GSC clicks history. */
+    private function siteWithRootMonitor(User $user, string $domain, ?array $clicks = null): Site
+    {
+        $site = Site::factory()->create([
+            'team_id' => $user->team_id,
+            'primary_domain' => $domain,
+            'domains' => [$domain],
+        ]);
+        $monitor = Monitor::factory()->create([
+            'team_id' => $user->team_id,
+            'site_id' => $site->id,
+            'url' => 'https://'.$domain.'/',
+        ]);
+        MonitorCheck::factory()->create(['monitor_id' => $monitor->id]);
+
+        if ($clicks !== null) {
+            [$current, $previous] = $clicks;
+            foreach ([[$current, 0], [$previous, 28]] as [$value, $daysAgo]) {
+                KpiSnapshot::create([
+                    'site' => $domain,
+                    'site_id' => $site->id,
+                    'source' => KpiSource::GSC->value,
+                    'metric' => 'clicks_28d',
+                    'value' => $value,
+                    'period_days' => 28,
+                    'captured_at' => now()->subDays($daysAgo)->subMinutes(5),
+                ]);
+            }
+        }
+
+        return $site;
+    }
+
+    public function test_dashboard_counts_sites_by_seo_trend_level(): void
+    {
+        $user = $this->userWithTeam();
+        $this->siteWithRootMonitor($user, 'rising.example.com', [115, 100]);
+        $this->siteWithRootMonitor($user, 'quiet.example.com');
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('domainHealth.seo_business.seo_trend_counts.up', 1)
+                ->where('domainHealth.seo_business.seo_trend_counts.insufficient_data', 1)
+                ->where('domainHealth.seo_business.seo_trend_counts.strong_down', 0)
+            );
+    }
+
+    public function test_seo_trend_counts_count_each_site_once(): void
+    {
+        $user = $this->userWithTeam();
+        $site = $this->siteWithRootMonitor($user, 'rising.example.com', [115, 100]);
+        $second = Monitor::factory()->create([
+            'team_id' => $user->team_id,
+            'site_id' => $site->id,
+            'url' => 'https://rising.example.com/go/guard',
+        ]);
+        MonitorCheck::factory()->create(['monitor_id' => $second->id]);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertInertia(fn ($page) => $page
+                ->where('domainHealth.seo_business.seo_trend_counts.up', 1)
+                ->where('domainHealth.seo_business.seo_trend_counts.insufficient_data', 0)
+            );
+    }
+
+    public function test_dashboard_tolerates_cached_entry_without_seo_trend(): void
+    {
+        $user = $this->userWithTeam();
+        $site = $this->siteWithRootMonitor($user, 'cached.example.com');
+        $monitor = $site->monitors()->first();
+
+        // Shape written by the previous release, still cached for 5 minutes.
+        Cache::put("health:team:{$user->team_id}", [
+            'sites' => [[
+                'monitor_id' => $monitor->id,
+                'site' => 'cached.example.com',
+                'name' => $monitor->name,
+                'score' => 90,
+                'grade' => 'A',
+                'trend' => 'flat',
+                'coverage' => ['available' => ['uptime'], 'missing' => [], 'ratio' => 0.4],
+                'breakdown' => [],
+            ]],
+            'computed_at' => now()->toIso8601String(),
+        ], 300);
+
+        $this->actingAs($user)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('domainHealth.seo_business.worst_site.id', $site->id)
+                ->where('domainHealth.seo_business.seo_trend_counts.up', 0)
+                ->where('domainHealth.seo_business.seo_trend_counts.insufficient_data', 0)
             );
     }
 

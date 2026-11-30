@@ -1,41 +1,140 @@
 <script setup lang="ts">
-import { defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
-import { router } from '@inertiajs/vue3'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { Link, router, usePage } from '@inertiajs/vue3'
 
-import Toast from 'primevue/toast'
-import Menu from 'primevue/menu'
-import Drawer from 'primevue/drawer'
+import {
+    BlocCompte,
+    CoqueRadiank,
+    fournirLienRadiank,
+    Icone,
+    Marque,
+    PanneauLateral,
+    PhotoProfil,
+    ZoneToasts,
+    type LibellesCoque,
+} from '../../theme/src/vue'
+import { closeLabel } from '@/lib/radiank-labels'
 import { useFlashToast } from '@/Composables/useFlashToast'
-import { useAuth } from '@/Composables/useAuth'
 import { useEcho } from '@/Composables/useEcho'
+import { useAuth } from '@/Composables/useAuth'
+import { usePageMeta } from '@/Composables/usePageMeta'
+import { useUpTheme } from '@/Composables/useTheme'
+import { navContextFor } from '@/Components/Nav/navMap'
+import { groupNavEntries, navIcon, NAV_RUBRIQUES, useInboxNotifications, useNavEntries } from '@/Components/Nav/navEntries'
 
 import InstallPrompt from '@/Components/InstallPrompt.vue'
-import SidebarNav from '@/Components/Nav/SidebarNav.vue'
-import SiteSelector from '@/Components/Nav/SiteSelector.vue'
-import Icon from '@/Components/Icon.vue'
-import type { IconName } from '@/Components/Icon.vue'
-
-const { user, team } = useAuth()
+import AccountBlock from '@/Components/Nav/AccountBlock.vue'
+import NavLinks from '@/Components/Nav/NavLinks.vue'
 
 useFlashToast()
 useEcho()
 
+const page = usePage()
+
+// Design system wiring, once for the whole shell: its links go through
+// Inertia's <Link>, and a link is current when the URL starts with its href.
+fournirLienRadiank({ composant: Link, prop: 'href', actif: (href) => page.url.startsWith(href) })
+// The theme is stored as `up-theme`; `dark:` follows the `dark` class.
+const { choix: themeChoice, definir: setTheme } = useUpTheme()
+
+const LIBELLES: LibellesCoque = {
+    menu: { menu: 'Sidebar', navigation: 'Main', rechercher: 'Search', accueil: 'Up by Radiank, overview', critique: 'critical' },
+    accueil: 'Up, overview',
+    rechercher: 'Open search',
+    navigation: 'Tabs',
+    notifications: 'Notifications',
+    nombreNotifications: (n) => (n === 1 ? '1 notification' : `${n} notifications`),
+}
+
 const sidebarOpen = ref(true)
 const mobileMenuOpen = ref(false)
-const userMenu = ref()
 const searchLoaded = ref(false)
+
+// Scroll cues for the sidebar nav region (the design system's scroller): a soft
+// fade on the edge that still hides items, so a short viewport never looks like
+// the menu is cut off.
+const coque = ref<InstanceType<typeof CoqueRadiank> | null>(null)
+let navScroller: HTMLElement | null = null
+let navObserver: ResizeObserver | null = null
+// Bottom edge (from the top of the region) of the last row drawn whole: the row the viewport cuts
+// through would otherwise show as a half-erased line under the fade. The last 24px of the region are
+// kept free for the "more below" chevron (as the top band is): without that reserve the last whole
+// row could end flush with the edge, leaving under 16px for the cue, so it was dropped while the
+// row above it was still being faded out.
+const CUE_BAND = 24
+function lastWholeRowBottom(el: HTMLElement): number {
+    const box = el.getBoundingClientRect()
+    let bottom = el.clientHeight - CUE_BAND
+    for (const row of el.querySelectorAll<HTMLElement>('a, button, .menu-rubrique')) {
+        const rect = row.getBoundingClientRect()
+        if (rect.bottom > box.bottom - CUE_BAND) break
+        if (rect.bottom > box.top) bottom = rect.bottom - box.top
+    }
+    return bottom
+}
+function updateNavFade() {
+    const el = navScroller
+    if (!el) return
+    const hiddenBelow = el.scrollTop + el.clientHeight < el.scrollHeight - 2
+    el.toggleAttribute('data-fade-top', el.scrollTop > 2)
+    el.toggleAttribute('data-fade-bottom', hiddenBelow)
+    const coupe = hiddenBelow ? lastWholeRowBottom(el) : 0
+    if (hiddenBelow) el.style.setProperty('--rk-menu-coupe', `${coupe}px`)
+    else el.style.removeProperty('--rk-menu-coupe')
+    // Chevrons drawn by the sidebar (CSS on `.menu-lateral`): the masked scroller cannot draw its own
+    // cue, and the strip left under the last whole row is where "there is more" has to show.
+    const rail = el.parentElement
+    if (!rail) return
+    rail.style.setProperty('--rk-indice-haut', `${el.offsetTop}px`)
+    rail.style.setProperty('--rk-indice-bas', `${el.offsetTop + coupe}px`)
+    rail.toggleAttribute('data-indice-haut', el.scrollTop > 2)
+    rail.toggleAttribute('data-indice-bas', hiddenBelow && el.clientHeight - coupe >= 16)
+}
+// The current page's entry can sit below the visible part of the scrolling menu on a short
+// viewport: bring it into view, without animation, on arrival and after each Inertia visit.
+// The entry is centred (not just brought to the edge) so it sits clear of both fades; the scroller
+// is moved directly, which leaves the page itself alone. The fade is recomputed right after.
+function revealActiveEntry() {
+    const el = navScroller
+    const active = el?.querySelector<HTMLElement>('[aria-current="page"]')
+    if (!el || !active) return
+    const box = el.getBoundingClientRect()
+    const rect = active.getBoundingClientRect()
+    const top = rect.top - box.top
+    // Bottom edge of the area clear of the fade: the last whole row (`--rk-menu-coupe`) when set.
+    const clearBottom = (parseFloat(el.style.getPropertyValue('--rk-menu-coupe')) || el.clientHeight) - 24
+    if (top >= 32 && top + rect.height <= clearBottom) return
+    el.scrollTop += top - (el.clientHeight - rect.height) / 2
+    updateNavFade()
+}
+const stopNavigateListener = router.on('navigate', () => { void nextTick(revealActiveEntry) })
+onMounted(() => {
+    navScroller = coque.value?.$el.querySelector('.rk-menu-defilement') ?? null
+    if (!navScroller) return
+    revealActiveEntry()
+    updateNavFade()
+    navScroller.addEventListener('scroll', updateNavFade, { passive: true })
+    if (typeof ResizeObserver !== 'undefined') {
+        navObserver = new ResizeObserver(updateNavFade)
+        navObserver.observe(navScroller)
+        if (navScroller.firstElementChild) navObserver.observe(navScroller.firstElementChild)
+    }
+})
+onUnmounted(() => {
+    stopNavigateListener()
+    navScroller?.removeEventListener('scroll', updateNavFade)
+    navObserver?.disconnect()
+    navScroller?.parentElement?.removeAttribute('data-indice-haut')
+    navScroller?.parentElement?.removeAttribute('data-indice-bas')
+})
 
 let searchModule: Promise<typeof import('@/Components/GlobalSearch.vue')> | null = null
 const loadGlobalSearch = () => searchModule ??= import('@/Components/GlobalSearch.vue')
 const GlobalSearch = defineAsyncComponent(loadGlobalSearch)
 
-const preloadSearch = () => {
-    searchLoaded.value = true
-    return loadGlobalSearch()
-}
-
 const openSearch = async () => {
-    await preloadSearch()
+    searchLoaded.value = true
+    await loadGlobalSearch()
     await nextTick()
     window.setTimeout(() => document.dispatchEvent(new Event('open-global-search')), 0)
 }
@@ -47,27 +146,30 @@ const handleSearchShortcut = (event: KeyboardEvent) => {
     }
 }
 
-const toggleUserMenu = (event: Event) => {
-    userMenu.value.toggle(event)
-}
+const meta = usePageMeta()
+const context = computed(() => navContextFor(page.url))
+const title = computed(() => meta.title.value ?? context.value?.label ?? 'Up')
+const section = computed(() => meta.section.value ?? context.value?.section)
+const icon = computed(() => navIcon(meta.icon.value ?? context.value?.icon ?? 'grille'))
 
-const userMenuItems: { label: string; icon: IconName; command: () => void }[] = [
-    {
-        label: 'My Profile',
-        icon: 'user',
-        command: () => router.get(route('profile.edit'))
-    },
-    {
-        label: 'Settings',
-        icon: 'cog',
-        command: () => router.get(route('settings.index'))
-    },
-    {
-        label: 'Log Out',
-        icon: 'log-out',
-        command: () => router.post('/logout')
-    }
-]
+const { entries, footerEntries } = useNavEntries()
+const notifications = useInboxNotifications()
+const drawerGroups = computed(() => groupNavEntries(entries.value, NAV_RUBRIQUES))
+
+// The tab bar shows the first four entries; "More" opens the drawer and is the
+// current tab whenever none of them is (Settings, account...).
+const moreCurrent = computed(() => !entries.value.slice(0, 4).some(e => page.url.startsWith(e.href)))
+
+const { user } = useAuth()
+const accountHref = route('profile.edit')
+const logout = () => {
+    mobileMenuOpen.value = false
+    router.post('/logout')
+}
+// BlocCompte's account link is the design system's; close the drawer when it is used.
+const closeOnLink = (event: MouseEvent) => {
+    if ((event.target as HTMLElement).closest('a')) mobileMenuOpen.value = false
+}
 
 onMounted(() => {
     document.addEventListener('keydown', handleSearchShortcut)
@@ -84,162 +186,108 @@ onUnmounted(() => {
 
 <template>
     <GlobalSearch v-if="searchLoaded" />
-    <Toast position="top-right">
-        <template #message="slotProps">
-            <div class="flex items-start justify-between gap-3 w-full">
-                <div class="flex flex-col gap-1 flex-1 min-w-0">
-                    <span class="font-semibold text-sm">{{ slotProps.message.summary }}</span>
-                    <span class="text-sm opacity-90">{{ slotProps.message.detail }}</span>
-                </div>
-                <button
-                    v-if="slotProps.message.data?.link && slotProps.message.data?.linkText"
-                    @click="router.visit(slotProps.message.data.link)"
-                    class="shrink-0 px-3 py-1.5 text-xs font-medium rounded-md bg-white/10 hover:bg-white/20 text-white transition-colors"
-                >
-                    {{ slotProps.message.data.linkText }}
-                </button>
+    <ZoneToasts position="haut-droite" :libelle-fermer="closeLabel" />
+
+    <CoqueRadiank
+        ref="coque"
+        produit="up"
+        href-accueil="/dashboard"
+        :entrees="entries"
+        :rubriques="NAV_RUBRIQUES"
+        :titre="title"
+        :rubrique="section"
+        :icone="icon"
+        :replie="!sidebarOpen"
+        :particules="10"
+        libelle-plus="More"
+        libelle-evitement="Skip to content"
+        :plus-ouvert="mobileMenuOpen"
+        :plus-actif="moreCurrent"
+        :libelles="LIBELLES"
+        :notifications="notifications"
+        class="font-sans text-zinc-100 selection:bg-accent-trait/30 selection:text-white"
+        @rechercher="openSearch"
+        @plus="mobileMenuOpen = true"
+    >
+        <!-- Sidebar footer: settings links, then the account block. Collapse /
+             expand lives here, away from the logo row. -->
+        <template #pied-menu="{ replie }">
+            <div class="menu-groupe">
+                <NavLinks :entries="footerEntries" :replie="replie" />
+            </div>
+            <AccountBlock :collapsed="replie" @expand="sidebarOpen = true" />
+            <button
+                type="button"
+                @click="sidebarOpen = !sidebarOpen"
+                :aria-label="sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'"
+                :aria-expanded="sidebarOpen"
+                :title="sidebarOpen ? undefined : 'Expand sidebar'"
+                class="menu-lien cursor-pointer"
+            >
+                <Icone nom="chevron-gauche" taille="sm" :class="['transition-transform', !sidebarOpen && 'rotate-180']" />
+                <span class="rk-libelle">Collapse</span>
+            </button>
+        </template>
+
+        <!-- Compact header (below lg): the photo opens the account -->
+        <template #photo>
+            <a :href="accountHref" class="flex h-11 w-11 items-center justify-center" aria-label="My account">
+                <PhotoProfil compacte />
+            </a>
+        </template>
+
+        <div class="mx-auto max-w-7xl">
+            <slot />
+
+            <!-- Thin, closable, in-flow banner — never `fixed`, so it can
+                 never float over page content or sidebar nav items. -->
+            <InstallPrompt />
+        </div>
+    </CoqueRadiank>
+
+    <!-- ─── "More" drawer (below lg): the whole menu, which the tab bar cannot hold ─── -->
+    <PanneauLateral v-model:ouvert="mobileMenuOpen" titre="Menu" cote="gauche" largeur="etroite" :libelle-fermer="closeLabel" class="lg:hidden">
+        <template #entete>
+            <div class="flex items-center gap-2">
+                <Marque produit="up" :taille="28" />
+                <span class="menu-nom">Up</span>
             </div>
         </template>
-    </Toast>
 
-    <div class="min-h-screen bg-page text-zinc-100 font-sans lg:flex selection:bg-emerald-500/30 selection:text-white">
-
-        <!-- ─── Mobile drawer ─── -->
-        <Drawer v-model:visible="mobileMenuOpen" header="Menu" class="lg:hidden border-r border-zinc-800 bg-page">
-            <template #header>
-                <div class="flex items-center gap-2">
-                    <span class="flex items-center justify-center w-7 h-7 rounded-md border border-zinc-800 bg-zinc-950">
-                        <svg class="w-4 h-4 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-                            <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"/>
-                        </svg>
-                    </span>
-                    <span class="text-base font-semibold text-zinc-100">Up <span class="text-xs font-normal text-zinc-500">by Radiank</span></span>
-                </div>
-            </template>
-
-            <div class="mt-2 flex flex-col h-full">
-                <SidebarNav :collapsed="false" :on-item-click="() => mobileMenuOpen = false" />
+        <nav aria-label="Main" class="flex flex-col gap-5">
+            <div v-for="group in drawerGroups" :key="group.titre ?? 'top'" class="menu-groupe">
+                <p v-if="group.titre" class="menu-rubrique rk-menu-groupe-titre">{{ group.titre }}</p>
+                <NavLinks :entries="group.liens" @navigate="mobileMenuOpen = false" />
             </div>
-        </Drawer>
+            <div class="menu-groupe">
+                <NavLinks :entries="footerEntries" @navigate="mobileMenuOpen = false" />
+            </div>
+        </nav>
 
-        <!-- ─── Desktop sidebar ───
-             The column stretches with the page (so its border and background run
-             to the very bottom of long pages); the inner panel sticks to the
-             viewport so the navigation stays reachable while scrolling. -->
-        <aside :class="[
-            'hidden lg:block shrink-0 bg-page border-r border-zinc-800 transition-[width] duration-200',
-            sidebarOpen ? 'w-60' : 'w-16'
-        ]">
-            <div class="sticky top-0 h-screen flex flex-col">
-                <!-- Logo -->
-                <div :class="['flex items-center h-14 shrink-0 border-b border-zinc-800', sidebarOpen ? 'px-5' : 'justify-center']">
-                    <a href="/dashboard" class="flex items-center gap-2">
-                        <span class="flex items-center justify-center w-7 h-7 rounded-md border border-zinc-800 bg-zinc-950">
-                            <svg class="w-4 h-4 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true">
-                                <path d="M12 19V5M5 12l7-7 7 7" stroke-linecap="round" stroke-linejoin="round"/>
-                            </svg>
-                        </span>
-                        <span v-if="sidebarOpen" class="text-base font-semibold text-zinc-100">Up <span class="text-xs font-normal text-zinc-500">by Radiank</span></span>
-                        <span v-else class="sr-only">Up by Radiank</span>
-                    </a>
-                </div>
-
-                <!-- Nav — scrollable region. `min-h-0` is required: a flex
-                     child's default min-height is `auto`, which ignores
-                     `overflow-y-auto` and lets the nav's true content height
-                     push (and get covered by) whatever comes after it. -->
-                <div class="flex-1 min-h-0 flex flex-col overflow-y-auto overflow-x-hidden py-2">
-                    <SidebarNav :collapsed="!sidebarOpen" />
-                </div>
-
-                <!-- Collapse toggle -->
-                <div class="p-3 border-t border-zinc-800 shrink-0">
-                    <button
-                        @click="sidebarOpen = !sidebarOpen"
-                        :aria-label="sidebarOpen ? 'Collapse sidebar' : 'Expand sidebar'"
-                        class="flex items-center justify-center w-full p-2 text-zinc-500 hover:text-zinc-100 rounded-md hover:bg-zinc-900 transition-colors"
-                    >
-                        <Icon name="chevron-left" :class="['transition-transform', !sidebarOpen && 'rotate-180']" />
-                    </button>
+        <template #pied>
+            <div class="w-full">
+                <div @click="closeOnLink">
+                    <BlocCompte
+                        :nom="user?.name ?? ''"
+                        en-ligne
+                        :href-compte="accountHref"
+                        :theme="themeChoice"
+                        :libelles="{
+                            compte: 'Account',
+                            ouvrir: 'Open the account menu',
+                            apparence: 'Appearance',
+                            clair: 'Light',
+                            sombre: 'Dark',
+                            systeme: 'System',
+                            monCompte: 'My account',
+                            deconnexion: 'Log Out',
+                        }"
+                        initiales=""
+                        @update:theme="setTheme"
+                        @deconnexion="logout"
+                    />
                 </div>
             </div>
-        </aside>
-
-        <!-- ─── Main content area ─── -->
-        <div class="flex-1 min-w-0">
-
-            <!-- Top bar -->
-            <header class="sticky top-0 z-30 h-14 bg-page border-b border-zinc-800">
-                <div class="flex items-center justify-between h-full px-4 sm:px-6 lg:px-8">
-
-                    <!-- Left: hamburger (mobile) + search + site selector -->
-                    <div class="flex items-center gap-3">
-                        <button
-                            @click="mobileMenuOpen = true"
-                            class="lg:hidden p-2 -ml-2 text-zinc-400 hover:text-zinc-100 rounded-md hover:bg-zinc-900"
-                            aria-label="Open navigation menu"
-                            :aria-expanded="mobileMenuOpen"
-                        >
-                            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
-                                <line x1="3" y1="6" x2="21" y2="6"/>
-                                <line x1="3" y1="12" x2="21" y2="12"/>
-                                <line x1="3" y1="18" x2="21" y2="18"/>
-                            </svg>
-                        </button>
-
-                        <!-- Site selector -->
-                        <SiteSelector class="hidden sm:block" />
-
-                        <!-- Global search -->
-                        <button
-                            @click="openSearch"
-                            @focus="preloadSearch"
-                            class="hidden sm:flex items-center gap-2 h-8 px-3 text-[13px] text-zinc-400 bg-zinc-950 border border-zinc-800 rounded-md hover:border-[#34353b] hover:text-zinc-100 transition-colors"
-                            aria-label="Open search"
-                        >
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
-                                <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
-                            </svg>
-                            <span class="hidden md:inline">Search…</span>
-                            <kbd class="hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 font-mono text-[11px] text-zinc-400 rounded border border-zinc-800">
-                                ⌘K
-                            </kbd>
-                        </button>
-                    </div>
-
-                    <!-- Right: team + user menu -->
-                    <div class="flex items-center gap-3">
-                        <span v-if="team" class="hidden md:inline-flex items-center h-8 px-3 rounded-md border border-zinc-800 text-xs font-medium text-zinc-400">
-                            {{ team.name }}
-                        </span>
-
-                        <div class="relative">
-                            <Menu ref="userMenu" :model="userMenuItems" :popup="true" class="!min-w-40">
-                                <template #itemicon="{ item }">
-                                    <Icon :name="(item.icon as IconName)" class="text-zinc-400" />
-                                </template>
-                            </Menu>
-                            <button
-                                @click="toggleUserMenu"
-                                class="flex items-center justify-center w-8 h-8 rounded-md border border-zinc-800 bg-zinc-900 text-sm font-medium text-zinc-200 hover:border-[#34353b] hover:text-white transition-colors"
-                                aria-label="Open user menu"
-                                aria-haspopup="true"
-                            >
-                                {{ user?.name?.charAt(0)?.toUpperCase() || 'U' }}
-                            </button>
-                        </div>
-                    </div>
-                </div>
-            </header>
-
-            <!-- Page content -->
-            <main class="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto">
-                <slot />
-
-                <!-- Thin, closable, in-flow banner — never `fixed`, so it can
-                     never float over page content or sidebar nav items. -->
-                <InstallPrompt />
-            </main>
-        </div>
-    </div>
+        </template>
+    </PanneauLateral>
 </template>

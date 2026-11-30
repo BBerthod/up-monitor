@@ -7,7 +7,10 @@ use App\Enums\InsightType;
 use App\Enums\KpiSource;
 use App\Models\Insight;
 use App\Models\KpiSnapshot;
+use App\Models\SearchEngineUpdate;
+use App\Models\Site;
 use App\Models\Team;
+use App\Support\SearchEngineClicks;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -45,10 +48,57 @@ use Illuminate\Support\Facades\Log;
  * IMPLAUSIBLE SURGE NOTE
  * ──────────────────────
  * A rise is not automatically good news. isImplausibleSurge() re-files a large GA4
- * users increase as WARNING when GSC clicks did not rise with it: analytics counts
+ * users increase as WARNING when search clicks did not rise with it: analytics counts
  * whoever loads the page, search counts who chose the site, and a gap between the two
- * usually means bots. Production filed webcompare.com "Users +416%" as a positive INFO
+ * usually means bots. Production filed wexample.com "Users +416%" as a positive INFO
  * while its search clicks were falling.
+ *
+ * SEARCH CLICKS NOTE
+ * ──────────────────
+ * Site-level clicks are Google + Bing: the clicks change, the surge corroboration
+ * and the broken-GA4 check read both engines. A comparison counts an engine only
+ * when it has a value in both weeks (SearchEngineClicks::compare()), so Bing
+ * arriving on a site is never read as a traffic rise. Everything else (impressions,
+ * CTR, position, the impressions-based volume proxies) stays Google only.
+ *
+ * LOW ENGAGEMENT NOTE
+ * ───────────────────
+ * A rise in GA4 users on a site whose latest engagement rate is below
+ * monitoring.what_changed.low_engagement_rate (a percentage) is bot traffic, not
+ * growth. lowEngagementRate() flags it: the insight is kept, titled "likely
+ * non-human traffic", payload.likely_non_human = true with payload.engagement_rate,
+ * impact_score 0. A users DECLINE is flagged too (windowEchoEngagementRate(): robots
+ * leaving the rolling 28-day window) when the engagement rate was bot-like at any
+ * moment of the compared fortnight, i.e. its lowest snapshot over the last 14 days is
+ * below the threshold; filed INFO with impact_score 0. Sites without an engagement
+ * snapshot are untouched.
+ *
+ * DILUTED REFERENCE NOTE
+ * ──────────────────────
+ * A robot spike can sit in the reference window while its engagement rate stays above
+ * the low-engagement threshold (12.5 % with 12 000 robots among 4 500 users). When no
+ * echo is found by rate, dilutedDecline() compares engaged sessions (sessions × rate)
+ * of both windows: if the users fell at least traffic_change.non_human_gap_pts points
+ * more than the engaged sessions, the decline is flagged likely_non_human with the
+ * engaged_* payload keys, and is WARNING only when the engaged sessions fell by
+ * min_decline_pct themselves. Missing snapshots leave the behaviour unchanged.
+ *
+ * SEASONALITY NOTE
+ * ────────────────
+ * A clicks or users decline that merely repeats the same week-over-week move one year
+ * back (monitoring.seasonality) is the calendar, not a regression: seasonalDecline()
+ * files it INFO, impact_score 0, payload.seasonal, with a title suffix. Inert without
+ * data that old (kpi_snapshots keep 400 days).
+ *
+ * POSITION NOTE
+ * ─────────────
+ * The site position (position_28d) is an average over a pool of queries, and the pool can
+ * be tiny (1 to 5 impressions) or swap between runs (engaged queries, then phantom-laden
+ * all-query fallback): production filed "4.5 → 38.5" on a site with plenty of total
+ * impressions. positionWindow() therefore weights each snapshot by the impressions behind
+ * it, and positionWindowsComparable() raises no insight when a window rests on fewer than
+ * what_changed.position_min_considered_impressions impressions or when the two weeks come
+ * from different position sources. Snapshots without those meta keys keep the older floors only.
  *
  * IDEMPOTENCE
  * ───────────
@@ -125,15 +175,16 @@ class WhatChangedService
      * suitable for consumption by the weekly digest job or the copilot dashboard.
      *
      * @return array{
-     *   changes: list<array{site: string, metric: string, label: string, previous: float, current: float, delta_pct: float, direction: string}>,
+     *   changes: list<array{site: string, metric: string, label: string, previous: float, current: float, delta_pct: float, direction: string, likely_non_human: bool, engagement_rate: float|null}>,
      *   core_update_suspected: bool,
+     *   known_google_updates: list<array{name: string, started_at: string, ended_at: ?string, source_url: ?string}>,
      *   ga4_broken_sites: list<string>,
      * }
      */
     public function forTeam(Team $team): array
     {
         $config = config('monitoring.what_changed');
-        $significancePct = (float) ($config['significance_pct'] ?? 10);
+        $significancePct = (float) app(TeamSettings::class)->get($team, 'what_changed_significance_pct');
 
         /** @var array<string,float> $minVolume Absolute volume floors — keyed by metric name. */
         $minVolume = $config['min_volume'] ?? [
@@ -148,13 +199,17 @@ class WhatChangedService
         // Multiple monitors may point at the same hostname (e.g. HTTP + ping).
         // We keep the first monitor encountered as the anchor for monitor_id on
         // Insights — any monitor from the same site is equivalent for linking.
+        // A monitor linked to a Site wins over one without: snapshots are read
+        // for the anchor's site_id, and a read without a site never sees the
+        // rows of a site sharing the hostname.
         $siteMonitorMap = [];  // site => monitor_id
         $siteSiteIdMap = [];  // site => site_id (nullable — null when monitor has no linked Site)
 
         foreach ($team->monitors as $monitor) {
             $site = $this->kpiCollector->siteNameFromUrl($monitor->url);
 
-            if (! isset($siteMonitorMap[$site])) {
+            if (! isset($siteMonitorMap[$site])
+                || ($siteSiteIdMap[$site] === null && $monitor->site_id !== null)) {
                 $siteMonitorMap[$site] = $monitor->id;
                 $siteSiteIdMap[$site] = $monitor->site_id;
             }
@@ -183,17 +238,36 @@ class WhatChangedService
 
         foreach ($sites as $site) {
             $monitorId = $siteMonitorMap[$site];
+            // Snapshots are read for this site only; null for a monitor without a site.
+            $siteId = $siteSiteIdMap[$site] ?? null;
+            $siteModel = $this->resolveSite($site, $siteId, $team->id);
 
             foreach (self::METRICS as $def) {
                 $source = $def['source'];
                 $metric = $def['metric'];
                 $lowerIsBetter = $def['lower_is_better'];
 
-                // This week: last 7 days anchored to now().
-                $current = KpiSnapshot::averageOver($site, $source, $metric, 7);
+                // Clicks are judged on Google + Bing (see SEARCH CLICKS NOTE); every
+                // threshold below then applies to that total.
+                $search = null;
 
-                // Last week: the 7-day window ending 7 days ago (days -14 → -7).
-                $previous = KpiSnapshot::averageBetween($site, $source, $metric, 14, 7);
+                if ($metric === 'clicks_28d') {
+                    $search = $this->searchClicks($site, $siteId);
+                    $current = $search['current'] ?? null;
+                    $previous = $search['previous'] ?? null;
+                } elseif ($metric === 'position_28d') {
+                    // Weighted by the impressions behind each snapshot (see POSITION NOTE).
+                    $positionNow = $this->positionWindow($site, $siteId, 7, null);
+                    $positionBefore = $this->positionWindow($site, $siteId, 14, 7);
+                    $current = $positionNow['position'] ?? null;
+                    $previous = $positionBefore['position'] ?? null;
+                } else {
+                    // This week: last 7 days anchored to now().
+                    $current = KpiSnapshot::averageOver($site, $source, $metric, 7, $siteId);
+
+                    // Last week: the 7-day window ending 7 days ago (days -14 → -7).
+                    $previous = KpiSnapshot::averageBetween($site, $source, $metric, 14, 7, $siteId);
+                }
 
                 // Skip if data is absent or previous is zero (division by zero risk).
                 if ($current === null || $previous === null || $previous == 0.0) {
@@ -226,7 +300,19 @@ class WhatChangedService
                 // sites. A 3→2 click move is -33% but carries zero signal. meetsVolumeFloor()
                 // checks max(current, previous) for direct metrics; for position/ctr it proxies
                 // through GSC impressions because those metrics have no intrinsic "volume".
-                if (! $this->meetsVolumeFloor($site, $metric, $current, $previous, $minVolume)) {
+                if (! $this->meetsVolumeFloor($site, $siteId, $metric, $current, $previous, $minVolume)) {
+                    continue;
+                }
+
+                // Reference-period volume gate (seo_alert_min_impressions / _users): a swing
+                // measured against a tiny reference period is noise whatever its size.
+                if (! $this->meetsReferenceVolume($site, $siteId, $metric, $previous, $siteModel)) {
+                    continue;
+                }
+
+                // Position only: the number must rest on enough impressions, and both weeks
+                // must have been computed the same way (see POSITION NOTE).
+                if ($metric === 'position_28d' && ! $this->positionWindowsComparable($positionNow, $positionBefore)) {
                     continue;
                 }
 
@@ -242,14 +328,31 @@ class WhatChangedService
                     $sitesWithPositionMovement++;
                 }
 
+                // A users rise on a bot-like engagement rate is not growth (see LOW
+                // ENGAGEMENT NOTE). Null when the rise is credible or the rate is unknown.
+                // A users drop on a bot-like rate is the same suspicion seen from the other
+                // side: robots leaving the rolling 28-day window, not real visitors lost.
+                $engagementRate = $direction === 'improvement'
+                    ? $this->lowEngagementRate($site, $siteId, $metric)
+                    : $this->windowEchoEngagementRate($site, $siteId, $metric);
+
+                // No echo by rate: a reference window diluted by robots still shows when
+                // the engaged sessions fell far less than the users did (see DILUTED
+                // REFERENCE NOTE).
+                $engaged = $direction === 'decline' && $engagementRate === null
+                    ? $this->dilutedDecline($site, $siteId, $metric, $deltaPct)
+                    : null;
+
                 $changes[] = [
                     'site' => $site,
                     'metric' => $metric,
-                    'label' => $def['label'],
+                    'label' => $this->changeLabel($def, $search),
                     'previous' => $previous,
                     'current' => $current,
                     'delta_pct' => round($deltaPct, 2),
                     'direction' => $direction,
+                    'likely_non_human' => $engagementRate !== null || $engaged !== null,
+                    'engagement_rate' => $engagementRate,
                 ];
 
                 // Severity: WARNING for regressions, INFO for improvements.
@@ -259,17 +362,44 @@ class WhatChangedService
                     ? InsightSeverity::WARNING
                     : InsightSeverity::INFO;
 
+                // A decline that is only an echo of non-human traffic leaving the window
+                // is not a regression: a real search loss still raises clicks_28d.
+                if ($direction === 'decline' && $engagementRate !== null) {
+                    $severity = InsightSeverity::INFO;
+                }
+
+                // A diluted decline stays a regression only when the engaged sessions fell
+                // by min_decline_pct themselves.
+                if ($engaged !== null) {
+                    $minDeclinePct = max($significancePct, (float) ($config['traffic_change']['min_decline_pct'] ?? 30));
+
+                    $severity = abs($engaged['delta_pct']) >= $minDeclinePct
+                        ? InsightSeverity::WARNING
+                        : InsightSeverity::INFO;
+                }
+
                 $implausible = $direction === 'improvement'
-                    && $this->isImplausibleSurge($site, $metric, $deltaPct);
+                    && $this->isImplausibleSurge($site, $siteId, $metric, $deltaPct);
 
                 if ($implausible) {
                     $severity = InsightSeverity::WARNING;
                 }
 
+                // A decline that repeats last year's seasonal pattern is not a regression
+                // (see SEASONALITY NOTE). A non-human explanation is the stronger one and
+                // keeps its own title and score.
+                $seasonal = $direction === 'decline' && $engagementRate === null && $engaged === null
+                    ? $this->seasonalDecline($site, $siteId, $metric, $deltaPct, $minVolume)
+                    : null;
+
+                if ($seasonal !== null) {
+                    $severity = InsightSeverity::INFO;
+                }
+
                 $this->persistChangeInsight(
                     team: $team,
                     site: $site,
-                    siteId: $siteSiteIdMap[$site] ?? null,
+                    siteId: $siteId,
                     monitorId: $monitorId,
                     def: $def,
                     previous: $previous,
@@ -279,6 +409,10 @@ class WhatChangedService
                     severity: $severity,
                     detectedAt: $detectedAt,
                     implausible: $implausible,
+                    engagementRate: $engagementRate,
+                    search: $search,
+                    engaged: $engaged,
+                    seasonal: $seasonal,
                 );
             }
         }
@@ -312,7 +446,21 @@ class WhatChangedService
             'ga4_broken_sites' => $ga4BrokenSites,
         ]);
 
+        $knownUpdates = SearchEngineUpdate::query()
+            ->where('engine', 'google')
+            ->where('started_at', '<=', $detectedAt)
+            ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>=', $detectedAt->copy()->subDays(14)))
+            ->orderByDesc('started_at')
+            ->get()
+            ->map(fn (SearchEngineUpdate $update): array => [
+                'name' => $update->name,
+                'started_at' => $update->started_at->toIso8601String(),
+                'ended_at' => $update->ended_at?->toIso8601String(),
+                'source_url' => $update->source_url,
+            ])->all();
+
         return [
+            'known_google_updates' => $knownUpdates,
             'changes' => $changes,
             'core_update_suspected' => $coreUpdateSuspected,
             'ga4_broken_sites' => $ga4BrokenSites,
@@ -326,9 +474,21 @@ class WhatChangedService
     /**
      * Persist a single week-over-week change as an Insight row.
      *
-     * impact_score = |delta_pct| so the digest can rank insights by magnitude.
+     * impact_score = |delta_pct| so the digest can rank insights by magnitude, except
+     * for a rise flagged likely non-human ($engagementRate set): it is not a gain, so
+     * it carries no magnitude. Its severity is never raised on its own (a standing
+     * bot-like site would re-notify every week); it only stays WARNING when the
+     * implausible-surge guard already made it one.
+     *
+     * A clicks change ($search set) keeps metric clicks_28d and source gsc, so its
+     * French text and every key reading the payload stay as they were; it adds the
+     * engines counted and each engine's own values (null where it has none).
      *
      * @param  array{source: KpiSource, metric: string, label: string, type: InsightType, lower_is_better: bool}  $def
+     * @param  float|null  $engagementRate  Latest engagement rate (%) when it is below the low-engagement threshold.
+     * @param  array{previous: float, current: float, engines: list<string>, points: array<string, array{previous: ?float, current: ?float}>}|null  $search  Google + Bing clicks, for clicks_28d only.
+     * @param  array{previous: float, current: float, delta_pct: float}|null  $engaged  Engaged sessions of both windows, when robots dilute a users decline.
+     * @param  array{previous: float, current: float, delta_pct: float, offset_days: int}|null  $seasonal  Same week-over-week move one year back, when this decline repeats it (impact_score 0).
      */
     private function persistChangeInsight(
         Team $team,
@@ -343,9 +503,15 @@ class WhatChangedService
         InsightSeverity $severity,
         \DateTimeInterface $detectedAt,
         bool $implausible = false,
+        ?float $engagementRate = null,
+        ?array $search = null,
+        ?array $engaged = null,
+        ?array $seasonal = null,
     ): void {
+        $nonHuman = $engagementRate !== null || $engaged !== null;
+
         $title = $this->buildTitle(
-            label: $def['label'],
+            label: $this->changeLabel($def, $search),
             site: $site,
             previous: $previous,
             current: $current,
@@ -356,8 +522,23 @@ class WhatChangedService
 
         // Name the suspicion in the title. A bare "Users +416%" filed as WARNING would
         // read as a reporting bug; the operator needs to know why it is not good news.
-        if ($implausible) {
+        if ($engaged !== null) {
+            $title .= sprintf(
+                ' — engaged sessions %s%.0f%% (%s → %s), the rest is non-human traffic leaving the 28-day window',
+                $engaged['delta_pct'] >= 0 ? '+' : '',
+                $engaged['delta_pct'],
+                number_format((int) round($engaged['previous'])),
+                number_format((int) round($engaged['current'])),
+            );
+        } elseif ($nonHuman && $direction === 'decline') {
+            $title .= sprintf(' — likely non-human traffic leaving the 28-day window (engagement %.1f%%)', $engagementRate);
+        } elseif ($nonHuman) {
+            // The measured rate is the stronger evidence, so it replaces the click-based suffix.
+            $title .= sprintf(' — likely non-human traffic (engagement %.1f%%)', $engagementRate);
+        } elseif ($implausible) {
             $title .= ' — not corroborated by search clicks, check for bot traffic';
+        } elseif ($seasonal !== null) {
+            $title .= sprintf(' — same seasonal decline as last year (−%.0f%%)', abs($seasonal['delta_pct']));
         }
 
         Insight::create([
@@ -376,8 +557,20 @@ class WhatChangedService
                 'delta_pct' => $deltaPct,
                 'direction' => $direction,
                 'implausible_surge' => $implausible,
-            ],
-            'impact_score' => abs($deltaPct),
+                'likely_non_human' => $nonHuman,
+            ] + ($engagementRate !== null ? ['engagement_rate' => $engagementRate] : [])
+              + ($engaged !== null ? [
+                  'engaged_sessions_previous' => $engaged['previous'],
+                  'engaged_sessions_current' => $engaged['current'],
+                  'engaged_delta_pct' => round($engaged['delta_pct'], 2),
+              ] : [])
+              + ($search !== null ? ['engines' => $search['engines']] + $search['points'] : [])
+              + ($seasonal !== null ? ['seasonal' => $seasonal] : []),
+            // A diluted decline weighs what the human visitors lost, a pure echo weighs nothing,
+            // and neither does a decline last year already showed.
+            'impact_score' => $engaged !== null
+                ? ($severity === InsightSeverity::WARNING ? abs($engaged['delta_pct']) : 0.0)
+                : ($nonHuman || $seasonal !== null ? 0.0 : abs($deltaPct)),
             'detected_at' => $detectedAt,
         ]);
     }
@@ -398,7 +591,7 @@ class WhatChangedService
      * A genuine campaign or viral spike will also trip it, which is acceptable: the
      * insight says "check this", not "this is bots".
      */
-    private function isImplausibleSurge(string $site, string $metric, float $deltaPct): bool
+    private function isImplausibleSurge(string $site, ?int $siteId, string $metric, float $deltaPct): bool
     {
         if ($metric !== 'users_28d') {
             return false;
@@ -411,19 +604,315 @@ class WhatChangedService
             return false;
         }
 
-        $clicksCurrent = KpiSnapshot::averageBetween($site, KpiSource::GSC, 'clicks_28d', 7, 0);
-        $clicksPrevious = KpiSnapshot::averageBetween($site, KpiSource::GSC, 'clicks_28d', 14, 7);
+        // Google + Bing clicks (see SEARCH CLICKS NOTE): a rise carried by Bing visitors
+        // is corroborated too.
+        $clicks = $this->searchClicks($site, $siteId);
 
-        // No GSC coverage to compare against — cannot judge, so stay silent rather
+        // No search coverage to compare against — cannot judge, so stay silent rather
         // than accuse.
-        if ($clicksCurrent === null || $clicksPrevious === null || $clicksPrevious <= 0.0) {
+        if ($clicks === null || $clicks['previous'] <= 0.0) {
             return false;
         }
 
-        $clicksDeltaPct = ($clicksCurrent - $clicksPrevious) / abs($clicksPrevious) * 100;
+        $clicksDeltaPct = ($clicks['current'] - $clicks['previous']) / abs($clicks['previous']) * 100;
         $corroborationPct = (float) ($config['corroboration_pct'] ?? 10);
 
         return $clicksDeltaPct < $corroborationPct;
+    }
+
+    /**
+     * The same week-over-week move one year back, when this clicks/users DECLINE repeats it.
+     *
+     * Windows shifted by monitoring.seasonality.offset_days: this week = [now - offset - 7,
+     * now - offset], last week = [now - offset - 14, now - offset - 7]. Clicks use Google
+     * alone (Bing is too young to have a year of history); users use GA4. Last year is
+     * usable only when its reference week reaches the metric's own min_volume floor. The
+     * decline is seasonal when last year fell too (delta < 0) and this year's fall does not
+     * exceed it by more than monitoring.seasonality.tolerance_pts. Null otherwise, and
+     * always null while no data that old exists.
+     *
+     * @param  array<string,float>  $minVolume
+     * @return array{previous: float, current: float, delta_pct: float, offset_days: int}|null
+     */
+    private function seasonalDecline(string $site, ?int $siteId, string $metric, float $deltaPct, array $minVolume): ?array
+    {
+        if (! in_array($metric, ['clicks_28d', 'users_28d'], true)) {
+            return null;
+        }
+
+        $offsetDays = (int) config('monitoring.seasonality.offset_days', 364);
+        $tolerancePts = (float) config('monitoring.seasonality.tolerance_pts', 15);
+        $source = $metric === 'clicks_28d' ? KpiSource::GSC : KpiSource::GA4;
+
+        $current = KpiSnapshot::averageBetween($site, $source, $metric, $offsetDays + 7, $offsetDays, $siteId);
+        $previous = KpiSnapshot::averageBetween($site, $source, $metric, $offsetDays + 14, $offsetDays + 7, $siteId);
+
+        if ($current === null || $previous === null || $previous <= 0.0 || $previous < (float) ($minVolume[$metric] ?? 0.0)) {
+            return null;
+        }
+
+        $lastYearDeltaPct = ($current - $previous) / $previous * 100;
+
+        if ($lastYearDeltaPct >= 0 || abs($deltaPct) > abs($lastYearDeltaPct) + $tolerancePts) {
+            return null;
+        }
+
+        return [
+            'previous' => $previous,
+            'current' => $current,
+            'delta_pct' => round($lastYearDeltaPct, 2),
+            'offset_days' => $offsetDays,
+        ];
+    }
+
+    /**
+     * Site position over a window, weighted by the impressions behind each snapshot.
+     *
+     * Window: [now - $fromDaysAgo, now - $toDaysAgo], open-ended when $toDaysAgo is null
+     * (same bounds as KpiSnapshot::averageBetween() / averageOver()). The weight of a
+     * snapshot is its meta.impressions_considered, else the GSC impressions_28d captured
+     * at the same instant for the same site, else 1. Without any weight information the
+     * result is the plain mean, as before. A snapshot without weight among weighted ones
+     * counts for 1 impression: it is outvoted rather than trusted.
+     *
+     * `considered` is the mean of the known meta.impressions_considered (null when no
+     * snapshot of the window carries it: old snapshots). `source` is the most frequent
+     * meta.position_source (null when none carries it).
+     *
+     * @return array{position: float, considered: float|null, source: string|null}|null
+     */
+    private function positionWindow(string $site, ?int $siteId, int $fromDaysAgo, ?int $toDaysAgo): ?array
+    {
+        $window = function ($query) use ($fromDaysAgo, $toDaysAgo) {
+            return $toDaysAgo === null
+                ? $query->where('captured_at', '>=', now()->subDays($fromDaysAgo))
+                : $query->whereBetween('captured_at', [now()->subDays($fromDaysAgo), now()->subDays($toDaysAgo)]);
+        };
+
+        $positions = $window(KpiSnapshot::forSite($site, $siteId)
+            ->where('source', KpiSource::GSC->value)
+            ->where('metric', 'position_28d'))
+            ->get();
+
+        if ($positions->isEmpty()) {
+            return null;
+        }
+
+        $impressions = $window(KpiSnapshot::forSite($site, $siteId)
+            ->where('source', KpiSource::GSC->value)
+            ->where('metric', 'impressions_28d'))
+            ->get()
+            ->mapWithKeys(fn (KpiSnapshot $snapshot): array => [$snapshot->captured_at->toDateTimeString() => (float) $snapshot->value]);
+
+        $weightedSum = 0.0;
+        $weightTotal = 0.0;
+        $known = [];
+        $sources = [];
+
+        foreach ($positions as $snapshot) {
+            $meta = $snapshot->meta ?? [];
+            $considered = isset($meta['impressions_considered']) && is_numeric($meta['impressions_considered'])
+                ? (float) $meta['impressions_considered']
+                : null;
+
+            if ($considered !== null) {
+                $known[] = $considered;
+            }
+
+            if (isset($meta['position_source']) && is_string($meta['position_source'])) {
+                $sources[] = $meta['position_source'];
+            }
+
+            $weight = max(0.0, $considered ?? $impressions->get($snapshot->captured_at->toDateTimeString()) ?? 1.0);
+
+            $weightedSum += (float) $snapshot->value * $weight;
+            $weightTotal += $weight;
+        }
+
+        $counts = array_count_values($sources);
+        arsort($counts);
+
+        return [
+            'position' => $weightTotal > 0.0
+                ? $weightedSum / $weightTotal
+                : (float) $positions->avg('value'),
+            'considered' => $known === [] ? null : array_sum($known) / count($known),
+            'source' => $counts === [] ? null : (string) array_key_first($counts),
+        ];
+    }
+
+    /**
+     * Are the two position windows fit to be compared?
+     *
+     * Not when either rests on fewer than what_changed.position_min_considered_impressions
+     * impressions (mean of the known impressions_considered), nor when they were computed
+     * from different pools (position_source: engaged queries on one side, phantom-laden
+     * all-query or aggregate fallback on the other). Unknown values (snapshots captured
+     * before the field existed) never block: only the older floors apply to them.
+     *
+     * @param  array{position: float, considered: float|null, source: string|null}|null  $now
+     * @param  array{position: float, considered: float|null, source: string|null}|null  $before
+     */
+    private function positionWindowsComparable(?array $now, ?array $before): bool
+    {
+        if ($now === null || $before === null) {
+            return true;
+        }
+
+        $minConsidered = (float) config('monitoring.what_changed.position_min_considered_impressions', 100);
+
+        foreach ([$now, $before] as $window) {
+            if ($minConsidered > 0.0 && $window['considered'] !== null && $window['considered'] < $minConsidered) {
+                return false;
+            }
+        }
+
+        return $now['source'] === null || $before['source'] === null || $now['source'] === $before['source'];
+    }
+
+    /**
+     * Google + Bing clicks of this week (last 7 days) against last week (days -14 → -7),
+     * by the shared rule of SearchEngineClicks::compare(): an engine counts only with a
+     * value in both weeks. Null when no engine has both. `points` holds every engine's
+     * own averages, counted or not.
+     *
+     * @return array{previous: float, current: float, engines: list<string>, points: array<string, array{previous: ?float, current: ?float}>}|null
+     */
+    private function searchClicks(string $site, ?int $siteId): ?array
+    {
+        $points = [];
+
+        foreach (SearchEngineClicks::SERIES as $engine => [$source, $metric]) {
+            $points[$engine] = [
+                'previous' => KpiSnapshot::averageBetween($site, $source, $metric, 14, 7, $siteId),
+                'current' => KpiSnapshot::averageOver($site, $source, $metric, 7, $siteId),
+            ];
+        }
+
+        $comparison = SearchEngineClicks::compare($points);
+
+        return $comparison === null ? null : $comparison + ['points' => $points];
+    }
+
+    /**
+     * Title label of a change: the metric's own, except for clicks that include Bing,
+     * which name the engines counted ("Search clicks (Google + Bing)").
+     *
+     * @param  array{source: KpiSource, metric: string, label: string, type: InsightType, lower_is_better: bool}  $def
+     * @param  array{engines: list<string>}|null  $search
+     */
+    private function changeLabel(array $def, ?array $search): string
+    {
+        if ($search === null || ! in_array('bing', $search['engines'], true)) {
+            return $def['label'];
+        }
+
+        return sprintf('Search clicks (%s)', implode(' + ', SearchEngineClicks::names($search['engines'])));
+    }
+
+    /**
+     * The site's latest GA4 engagement rate (%, 0-100) when it is bot-like, else null.
+     *
+     * Applies to GA4 users only. Null too when no engagement snapshot exists
+     * (nothing to judge by, behaviour unchanged) or when the guard is disabled.
+     * Decided on the value rounded to one decimal, strictly below the threshold,
+     * exactly as the UI does (isLowEngagement): 9.94 is shown "9.9%" and is low,
+     * 9.95 is shown "10%" and is not.
+     */
+    private function lowEngagementRate(string $site, ?int $siteId, string $metric): ?float
+    {
+        if ($metric !== 'users_28d') {
+            return null;
+        }
+
+        $rate = KpiSnapshot::latestFor($site, KpiSource::GA4, 'engagement_rate_28d', $siteId)?->value;
+
+        return $this->botLikeEngagementRate($rate === null ? null : (float) $rate);
+    }
+
+    /**
+     * Engagement rate (%) that makes a users DECLINE an echo of non-human traffic, else null.
+     *
+     * users_28d is itself a rolling 28-day value: when a robot spike leaves the window
+     * the metric falls although no real visitor was lost. As the robots leave, the
+     * rate climbs back (a latest rate of 16 % or an averaged week above the threshold
+     * does not clear the series), so the decline is judged on the LOWEST rate of the
+     * compared fortnight (reference + current windows): a bot-like reading at any
+     * moment of it marks the users series as contaminated. Same shared rule
+     * (botLikeEngagementRate) and same guard switch as lowEngagementRate(); the
+     * returned value is that minimum.
+     */
+    private function windowEchoEngagementRate(string $site, ?int $siteId, string $metric): ?float
+    {
+        if ($metric !== 'users_28d') {
+            return null;
+        }
+
+        $lowest = KpiSnapshot::minimumOver($site, KpiSource::GA4, 'engagement_rate_28d', 14, $siteId);
+
+        return $this->botLikeEngagementRate($lowest);
+    }
+
+    /**
+     * Engaged sessions of both windows when a users DECLINE is diluted by robots, else null.
+     *
+     * Engaged sessions = sessions_28d × engagement_rate_28d / 100, each averaged like
+     * users_28d (last 7 days against days -14 → -7). The decline is diluted when the
+     * users fell at least monitoring.what_changed.traffic_change.non_human_gap_pts points
+     * more than the engaged sessions did. Null when any of the four snapshots is missing,
+     * when the reference has no engaged session, or when the gap is smaller.
+     *
+     * @return array{previous: float, current: float, delta_pct: float}|null
+     */
+    private function dilutedDecline(string $site, ?int $siteId, string $metric, float $usersDeltaPct): ?array
+    {
+        if ($metric !== 'users_28d') {
+            return null;
+        }
+
+        $gapPts = (float) config('monitoring.what_changed.traffic_change.non_human_gap_pts', 20);
+
+        $sessionsCurrent = KpiSnapshot::averageOver($site, KpiSource::GA4, 'sessions_28d', 7, $siteId);
+        $rateCurrent = KpiSnapshot::averageOver($site, KpiSource::GA4, 'engagement_rate_28d', 7, $siteId);
+        $sessionsPrevious = KpiSnapshot::averageBetween($site, KpiSource::GA4, 'sessions_28d', 14, 7, $siteId);
+        $ratePrevious = KpiSnapshot::averageBetween($site, KpiSource::GA4, 'engagement_rate_28d', 14, 7, $siteId);
+
+        if ($sessionsCurrent === null || $rateCurrent === null || $sessionsPrevious === null || $ratePrevious === null) {
+            return null;
+        }
+
+        $previous = $sessionsPrevious * $ratePrevious / 100;
+        $current = $sessionsCurrent * $rateCurrent / 100;
+
+        if ($previous <= 0.0) {
+            return null;
+        }
+
+        $engagedDeltaPct = ($current - $previous) / $previous * 100;
+
+        if ($usersDeltaPct - $engagedDeltaPct > -$gapPts) {
+            return null;
+        }
+
+        return ['previous' => $previous, 'current' => $current, 'delta_pct' => $engagedDeltaPct];
+    }
+
+    /**
+     * The given GA4 engagement rate (%, 0-100) when it is bot-like, else null.
+     *
+     * The shared rule (see lowEngagementRate()): null when the rate is unknown or
+     * the guard is disabled; otherwise decided on the value rounded to one decimal,
+     * strictly below monitoring.what_changed.low_engagement_rate.
+     */
+    public function botLikeEngagementRate(?float $rate): ?float
+    {
+        $threshold = (float) config('monitoring.what_changed.low_engagement_rate', 10);
+
+        if ($threshold <= 0.0 || $rate === null) {
+            return null;
+        }
+
+        return round($rate, 1) < $threshold ? $rate : null;
     }
 
     /**
@@ -551,9 +1040,10 @@ class WhatChangedService
      *
      * A site is flagged when:
      *   - GA4 users_28d average over the last 7 days == 0 (or null / absent)
-     *   - GSC clicks_28d average over the last 7 days > 0
+     *   - Google + Bing clicks (clicks_28d + bing_clicks_28d) averaged over the last
+     *     7 days > 0
      *
-     * Real traffic is reaching the site (GSC confirms search clicks) but GA4 is
+     * Real traffic is reaching the site (search confirms clicks) but GA4 is
      * reporting nothing — the most likely explanation is a broken or missing tag.
      * This is surfaced as a WARNING because it silently invalidates all GA4-based
      * decisions while producing no obvious error in the app.
@@ -573,12 +1063,28 @@ class WhatChangedService
         $brokenSites = [];
 
         foreach ($sites as $site) {
-            $ga4Users = KpiSnapshot::averageOver($site, KpiSource::GA4, 'users_28d', 7);
-            $gscClicks = KpiSnapshot::averageOver($site, KpiSource::GSC, 'clicks_28d', 7);
+            $ga4Users = KpiSnapshot::averageOver($site, KpiSource::GA4, 'users_28d', 7, $siteSiteIdMap[$site] ?? null);
 
-            // GA4 absent or zero while GSC shows real traffic → probable broken tag.
-            if (($ga4Users === null || $ga4Users == 0.0) && $gscClicks !== null && $gscClicks > 0.0) {
+            // Google + Bing clicks of the last 7 days. Nothing is compared here, so an
+            // engine counts as soon as it has a value.
+            $clicks = [];
+
+            foreach (SearchEngineClicks::SERIES as $engine => [$source, $metric]) {
+                $clicks[$engine] = KpiSnapshot::averageOver($site, $source, $metric, 7, $siteSiteIdMap[$site] ?? null);
+            }
+
+            $searchClicks = (float) array_sum(array_filter($clicks, static fn (?float $value): bool => $value !== null));
+
+            // GA4 absent or zero while search shows real traffic → probable broken tag.
+            if (($ga4Users === null || $ga4Users == 0.0) && $searchClicks > 0.0) {
                 $brokenSites[] = $site;
+
+                // The engines that actually show traffic. Google alone keeps the title
+                // of the insights already open; otherwise the title names the engines.
+                $engines = array_keys(array_filter($clicks, static fn (?float $value): bool => $value !== null && $value > 0.0));
+                $shownBy = $engines === ['google']
+                    ? 'Search Console'
+                    : sprintf('search (%s)', implode(', ', SearchEngineClicks::names($engines)));
 
                 Insight::create([
                     'team_id' => $team->id,
@@ -588,14 +1094,19 @@ class WhatChangedService
                     'type' => InsightType::TRAFFIC_CHANGE,
                     'severity' => InsightSeverity::WARNING,
                     'title' => sprintf(
-                        'GA4 reporting zero users while Search Console shows traffic on %s — tracking tag likely broken',
+                        'GA4 reporting zero users while %s shows traffic on %s — tracking tag likely broken',
+                        $shownBy,
                         $site,
                     ),
                     'payload' => [
-                        'gsc_clicks' => $gscClicks,
+                        // gsc_clicks + ga4_users is the shape InsightReportText recognises.
+                        'gsc_clicks' => $clicks['google'] ?? 0.0,
+                        'bing_clicks' => $clicks['bing'],
+                        'search_clicks' => $searchClicks,
+                        'engines' => $engines,
                         'ga4_users' => $ga4Users ?? 0,
                     ],
-                    'impact_score' => $gscClicks,  // magnitude proxy: how much traffic is untracked
+                    'impact_score' => $searchClicks,  // magnitude proxy: how much traffic is untracked
                     'detected_at' => $detectedAt,
                 ]);
             }
@@ -635,6 +1146,7 @@ class WhatChangedService
      */
     private function meetsVolumeFloor(
         string $site,
+        ?int $siteId,
         string $metric,
         float $current,
         float $previous,
@@ -650,7 +1162,7 @@ class WhatChangedService
         if ($metric === 'position_28d' || $metric === 'ctr_28d') {
             // Proxy: use the site's most recent 7-day GSC impressions average.
             // If impressions data is absent the site has no GSC coverage — skip.
-            $impressions = KpiSnapshot::averageOver($site, KpiSource::GSC, 'impressions_28d', 7);
+            $impressions = KpiSnapshot::averageOver($site, KpiSource::GSC, 'impressions_28d', 7, $siteId);
 
             if ($impressions === null || $impressions < $floor) {
                 return false;
@@ -663,7 +1175,7 @@ class WhatChangedService
                 $minClicks = (float) config('monitoring.what_changed.min_ctr_clicks', 10);
 
                 if ($minClicks > 0.0) {
-                    $clicks = KpiSnapshot::averageOver($site, KpiSource::GSC, 'clicks_28d', 7);
+                    $clicks = KpiSnapshot::averageOver($site, KpiSource::GSC, 'clicks_28d', 7, $siteId);
 
                     return $clicks !== null && $clicks >= $minClicks;
                 }
@@ -674,5 +1186,59 @@ class WhatChangedService
 
         // Direct metrics: max(current, previous) must reach the floor.
         return max($current, $previous) >= $floor;
+    }
+
+    /**
+     * The Site behind a monitored hostname, to read its per-site SEO alert floors.
+     * Null when no Site matches (global defaults apply).
+     */
+    private function resolveSite(string $hostname, ?int $siteId, int $teamId): ?Site
+    {
+        return ($siteId !== null ? Site::withoutGlobalScopes()->find($siteId) : null)
+            ?? Site::findByHostname($hostname, $teamId);
+    }
+
+    /**
+     * Does the reference (previous-week) period carry enough volume for a variation
+     * to be worth an alert? Complements meetsVolumeFloor(), which only looks at
+     * max(current, previous) and at the *current* impressions for position/ctr — a
+     * site ramping 1 -> 10 impressions/day passes both while its position and users
+     * are statistically meaningless.
+     *
+     * Floors come from the Site overrides, else monitoring.seo_alert_min_*.
+     *
+     * - users_28d: the reference users value must reach seo_alert_min_users.
+     * - impressions_28d: the reference value must reach seo_alert_min_impressions.
+     * - every other GSC metric: the reference GSC impressions_28d must. When it is
+     *   unknown (also for the current week), position/ctr are suppressed (no volume
+     *   evidence at all) while clicks stay governed by their own floor.
+     */
+    private function meetsReferenceVolume(string $site, ?int $siteId, string $metric, float $previous, ?Site $siteModel): bool
+    {
+        $minImpressions = $siteModel?->seoAlertMinImpressions() ?? (float) config('monitoring.seo_alert_min_impressions', 100);
+        $minUsers = $siteModel?->seoAlertMinUsers() ?? (float) config('monitoring.seo_alert_min_users', 200);
+
+        if ($metric === 'users_28d') {
+            return $minUsers <= 0.0 || $previous >= $minUsers;
+        }
+
+        if ($minImpressions <= 0.0) {
+            return true;
+        }
+
+        if ($metric === 'impressions_28d') {
+            return $previous >= $minImpressions;
+        }
+
+        // No reference-week impressions captured: fall back to the current week, the
+        // same proxy meetsVolumeFloor() uses.
+        $reference = KpiSnapshot::averageBetween($site, KpiSource::GSC, 'impressions_28d', 14, 7, $siteId)
+            ?? KpiSnapshot::averageOver($site, KpiSource::GSC, 'impressions_28d', 7, $siteId);
+
+        if ($reference === null) {
+            return ! in_array($metric, ['position_28d', 'ctr_28d'], true);
+        }
+
+        return $reference >= $minImpressions;
     }
 }

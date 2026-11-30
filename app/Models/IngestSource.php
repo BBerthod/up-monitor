@@ -35,6 +35,11 @@ class IngestSource extends Model
         return $this->hasMany(IngestEvent::class, 'source_id');
     }
 
+    public function issues(): HasMany
+    {
+        return $this->hasMany(IngestIssue::class, 'source_id');
+    }
+
     public function notificationChannels(): BelongsToMany
     {
         return $this->belongsToMany(NotificationChannel::class, 'ingest_source_notification_channel');

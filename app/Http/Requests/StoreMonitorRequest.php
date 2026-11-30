@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Enums\MonitorType;
 use App\Models\Monitor;
 use App\Rules\HttpHeadersMap;
+use App\Rules\SafeUrl;
 use App\Support\UrlNormalizer;
 use Illuminate\Contracts\Validation\Validator;
 use Illuminate\Foundation\Http\FormRequest;
@@ -85,7 +86,7 @@ class StoreMonitorRequest extends FormRequest
                 'dns_expected_value' => 'required|string|max:255',
             ]),
             default => array_merge($rules, [
-                'url' => ['required', 'url', 'regex:#^https?://#i', 'max:2048'],
+                'url' => ['required', 'url', 'regex:#^https?://#i', 'max:2048', new SafeUrl],
                 'method' => 'required|in:GET,POST,HEAD',
                 'expected_status_code' => 'required|integer|min:100|max:599',
                 'keyword' => 'nullable|string|max:255',

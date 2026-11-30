@@ -8,6 +8,7 @@ use App\Models\IngestSource;
 use App\Models\NotificationChannel;
 use App\Models\PushSubscription;
 use App\Support\NtfyPublisher;
+use App\Support\SafeHttp;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -46,6 +47,9 @@ class SendIngestNotification implements ShouldQueue
             ChannelType::PUSH => $this->sendPush(),
             ChannelType::TELEGRAM => $this->sendTelegram(),
             ChannelType::NTFY => $this->sendNtfy(),
+            ChannelType::CLAUDE => Log::debug('Ingest notification skipped — Claude channels do not receive ingest events', [
+                'channel_id' => $this->channel->id,
+            ]),
         };
     }
 
@@ -137,7 +141,7 @@ class SendIngestNotification implements ShouldQueue
 
     private function sendWebhook(): void
     {
-        Http::timeout(10)->post($this->channel->settings['url'], $this->buildPayload())->throw();
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['url'], $this->buildPayload())->throw();
     }
 
     private function sendSlack(): void
@@ -160,7 +164,7 @@ class SendIngestNotification implements ShouldQueue
             $fields[] = ['type' => 'mrkdwn', 'text' => "*Context:*\n`{$contextSummary}`"];
         }
 
-        Http::timeout(10)->post($this->channel->settings['webhook_url'], [
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['webhook_url'], [
             'attachments' => [[
                 'color' => $color,
                 'blocks' => [
@@ -190,7 +194,7 @@ class SendIngestNotification implements ShouldQueue
             default => 2461868,
         };
 
-        Http::timeout(10)->post($this->channel->settings['webhook_url'], [
+        SafeHttp::client()->timeout(10)->post($this->channel->settings['webhook_url'], [
             'embeds' => [[
                 'title' => "[{$this->source->name}] {$this->event->level->label()}: {$this->event->type->label()}",
                 'description' => $this->event->message,

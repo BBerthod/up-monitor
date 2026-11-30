@@ -5,9 +5,10 @@ namespace App\Services;
 use App\DTOs\WarmUrlResult;
 use App\Enums\WarmSiteMode;
 use App\Models\WarmSite;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 
 class WarmingService
@@ -34,10 +35,20 @@ class WarmingService
      * shuffled before selection, ensuring every URL has a chance to be warmed
      * over successive runs even though we never download the full sitemap tree.
      *
+     * Before the sitemap rotation, SITEMAP mode first selects "priority pages":
+     * pages of the site with Search Console clicks (latest snapshot of the
+     * last 14 days, clicks > 0), sorted by clicks descending, up to max_urls.
+     * They go through the same safety/domain filters. When they fill max_urls
+     * the sitemap is not downloaded at all; otherwise the remaining slots are
+     * filled by the rotation described above (priority URLs excluded). Output
+     * order: priority pages first, then the rotation. Without page_metrics
+     * data the behaviour is the pure rotation.
+     *
      * In URLS mode the manually-configured array is used directly.
      *
      * URLs are deduplicated, filtered for safety (no private IPs / cloud
-     * metadata addresses), domain-filtered, and finally clamped to max_urls.
+     * metadata addresses), domain-filtered, and finally clamped to max_urls
+     * (only the rotation part is shuffled and truncated).
      * Because dedup/filter may reduce the count below max_urls, parsing fetches
      * up to 2× max_urls (capped at 500) to leave headroom for those filters.
      *
@@ -45,7 +56,17 @@ class WarmingService
      */
     public function resolveUrls(WarmSite $site): array
     {
+        $priority = [];
+
         if ($site->mode === WarmSiteMode::SITEMAP) {
+            $priority = $this->applyUrlFilters($this->priorityPages($site), $site->domain);
+            $priority = array_slice($priority, 0, $site->max_urls);
+
+            // Priority pages already fill the budget: no need to download the sitemap.
+            if (count($priority) >= $site->max_urls) {
+                return $priority;
+            }
+
             // Fetch with a 2× over-budget so that dedup/filter/domain-filter
             // still leave us with ≈ max_urls candidates after trimming.
             // Hard ceiling of 500 avoids downloading an unreasonably large set.
@@ -55,17 +76,28 @@ class WarmingService
             $urls = (array) ($site->urls ?? []);
         }
 
-        $urls = $this->deduplicateUrls($urls);
-        $urls = $this->filterSafeUrls($urls);
-        $urls = $this->filterByDomain($urls, $site->domain);
+        $urls = $this->applyUrlFilters($urls, $site->domain);
 
-        // Final safety clamp — cheap on the small post-filter list.
-        if (count($urls) > $site->max_urls) {
-            shuffle($urls);
-            $urls = array_slice($urls, 0, $site->max_urls);
+        if ($priority !== []) {
+            $taken = [];
+            foreach ($priority as $url) {
+                $taken[$this->normalizeUrl($url)] = true;
+            }
+            $urls = array_values(array_filter(
+                $urls,
+                fn (string $url): bool => ! isset($taken[$this->normalizeUrl($url)]),
+            ));
         }
 
-        return array_values($urls);
+        // Final safety clamp — cheap on the small post-filter list. Only the
+        // rotation part is shuffled and truncated: priority pages are never dropped.
+        $slots = max($site->max_urls - count($priority), 0);
+        if (count($urls) > $slots) {
+            shuffle($urls);
+            $urls = array_slice($urls, 0, $slots);
+        }
+
+        return array_values(array_merge($priority, $urls));
     }
 
     /**
@@ -90,7 +122,7 @@ class WarmingService
         }
 
         try {
-            $response = Http::timeout($timeoutSeconds)
+            $response = SafeHttp::client()->timeout($timeoutSeconds)
                 ->connectTimeout(5)
                 ->withoutVerifying()
                 ->maxRedirects(3)
@@ -148,6 +180,51 @@ class WarmingService
     // -------------------------------------------------------------------------
 
     /**
+     * Dedup, SSRF-safety and domain filters shared by every URL source.
+     *
+     * @param  string[]  $urls
+     * @return string[]
+     */
+    private function applyUrlFilters(array $urls, string $domain): array
+    {
+        $urls = $this->deduplicateUrls($urls);
+        $urls = $this->filterSafeUrls($urls);
+
+        return $this->filterByDomain($urls, $domain);
+    }
+
+    /**
+     * Pages of the site that receive traffic, most-clicked first.
+     *
+     * Takes the most recent snapshot of each page among those captured in the
+     * last 14 days (one DISTINCT ON pass, PostgreSQL), keeps clicks > 0 and
+     * returns at most max_urls absolute URLs. Empty when no data exists.
+     *
+     * @return string[]
+     */
+    private function priorityPages(WarmSite $site): array
+    {
+        return $this->priorityPagesQuery($site)->pluck('page')->all();
+    }
+
+    private function priorityPagesQuery(WarmSite $site): \Illuminate\Database\Query\Builder
+    {
+        $latest = DB::table('page_metrics')
+            ->selectRaw('DISTINCT ON (page) page, clicks, captured_at')
+            ->where('site', $site->domain)
+            ->where('captured_at', '>=', now()->subDays(14))
+            ->orderBy('page')
+            ->orderByDesc('captured_at');
+
+        return DB::query()
+            ->fromSub($latest, 'latest')
+            ->where('clicks', '>', 0)
+            ->orderByDesc('clicks')
+            ->orderBy('page')
+            ->limit($site->max_urls);
+    }
+
+    /**
      * Fetch and parse a sitemap XML document, returning at most $limit <loc> values.
      *
      * Supports both flat sitemaps (<urlset>) and sitemap index files
@@ -184,15 +261,23 @@ class WarmingService
             return [];
         }
 
+        if (! UrlSafetyValidator::isSafe($sitemapUrl)) {
+            Log::warning('WarmingService: sitemap URL blocked by SSRF guard', ['url' => $sitemapUrl]);
+
+            return [];
+        }
+
         try {
-            $response = Http::timeout(30)
+            $response = SafeHttp::client()->timeout(30)
                 ->connectTimeout(5)
                 // One retry on connection/timeout/5xx to tolerate cold-cache
                 // sitemaps. throw:false keeps 4xx as a normal response (handled
                 // by the successful() check below) instead of an exception, and
-                // the when-callback avoids wasting a retry on 4xx.
+                // the when-callback avoids wasting a retry on 4xx and on an
+                // unsafe target refused by SafeHttp.
                 ->retry(2, 1000, throw: false, when: function (\Throwable $e): bool {
-                    return $e instanceof \Illuminate\Http\Client\ConnectionException;
+                    return $e instanceof \Illuminate\Http\Client\ConnectionException
+                        && ! SafeHttp::isRefusal($e);
                 })
                 ->withoutVerifying()
                 ->withHeaders([
@@ -296,6 +381,10 @@ class WarmingService
      *   2. x-cache-status   (Nginx)
      *   3. x-cache          (Varnish / CloudFront)
      *   4. age              (generic CDN/proxy)
+     *
+     * Returns 'hit', 'miss' (cold cache, the warm fills it) or 'bypass'
+     * (explicit signal that the page is not cacheable: warming is useless),
+     * or 'unknown' when no recognised cache header is present.
      */
     private function detectCacheStatus(array $headers): string
     {
@@ -303,12 +392,20 @@ class WarmingService
         if (isset($headers['cf-cache-status'])) {
             $value = strtoupper(trim($headers['cf-cache-status']));
 
-            return in_array($value, ['HIT', 'STALE'], true) ? 'hit' : 'miss';
+            return match (true) {
+                in_array($value, ['HIT', 'STALE', 'REVALIDATED', 'UPDATING'], true) => 'hit',
+                in_array($value, ['MISS', 'EXPIRED'], true) => 'miss',
+                default => 'bypass', // DYNAMIC, BYPASS, anything else: page is not cacheable
+            };
         }
 
         // Nginx proxy_cache_status
         if (isset($headers['x-cache-status'])) {
             $value = strtoupper(trim($headers['x-cache-status']));
+
+            if ($value === 'BYPASS') {
+                return 'bypass';
+            }
 
             return $value === 'HIT' ? 'hit' : 'miss';
         }
@@ -316,6 +413,10 @@ class WarmingService
         // Varnish / CloudFront / generic x-cache
         if (isset($headers['x-cache'])) {
             $value = strtolower($headers['x-cache']);
+
+            if (str_contains($value, 'bypass')) {
+                return 'bypass';
+            }
 
             return str_contains($value, 'hit') ? 'hit' : 'miss';
         }
@@ -325,6 +426,8 @@ class WarmingService
             return 'hit';
         }
 
+        // No recognised cache header: unknown (the site may sit behind a cache
+        // that exposes none), so it must not be reported as a bypass.
         return 'unknown';
     }
 

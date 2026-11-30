@@ -22,6 +22,13 @@ class LighthouseService
      */
     private const DAILY_QUOTA_CAP = 400;
 
+    /**
+     * Cooldown applied to a key after a 429. Google's 429 is usually the
+     * per-100-seconds rate limit, not the daily quota, so the key is only
+     * parked briefly instead of until midnight.
+     */
+    private const RATE_LIMIT_COOLDOWN_MINUTES = 15;
+
     public function audit(Monitor $monitor): MonitorLighthouseScore
     {
         $keys = $this->resolveApiKeys();
@@ -31,6 +38,12 @@ class LighthouseService
 
         foreach ($this->keyRotationOrder($keys) as $idx => $key) {
             if ($this->isKeyDisabled($idx)) {
+                continue;
+            }
+
+            if ($this->isKeyCoolingDown($idx)) {
+                Log::info('PSI key in rate-limit cooldown, rotating', ['key_index' => $idx]);
+
                 continue;
             }
 
@@ -53,19 +66,28 @@ class LighthouseService
                 $this->disableKey($idx);
                 $lastException = $e;
             } catch (GooglePSI429Exception $e) {
-                Log::warning('PSI API key quota exceeded — rotating', [
+                Log::warning('PSI API key rate limited (429) — cooling down and rotating', [
                     'key_index' => $idx,
                     'error' => $e->getMessage(),
                 ]);
-                $this->markKeyQuotaExhausted($idx);
+                $this->startKeyCooldown($idx);
                 $lastException = $e;
             }
         }
 
+        // Every key was skipped (disabled, cooling down or at the daily cap) without
+        // any call being made: transient, let the job release and retry later.
+        if ($lastException === null) {
+            throw new GooglePSI429Exception('*', 'all PSI API keys are disabled, cooling down or at the daily cap');
+        }
+
+        // The last call was rate limited: keep the 429 type so the job releases.
+        if ($lastException instanceof GooglePSI429Exception) {
+            throw $lastException;
+        }
+
         // All keys failed.
-        $message = $lastException
-            ? 'All PSI API keys exhausted or disabled: '.$lastException->getMessage()
-            : 'No PSI API keys available.';
+        $message = 'All PSI API keys exhausted or disabled: '.$lastException->getMessage();
 
         throw new RuntimeException($message, 0, $lastException);
     }
@@ -209,6 +231,7 @@ class LighthouseService
                 data_get($lighthouseResult, 'environment.benchmarkIndex'),
                 1,
             ),
+            lcpElement: $this->parseLcpElement($audits),
         );
 
         $field = $this->parseFieldData($data);
@@ -225,6 +248,7 @@ class LighthouseService
             'cls' => $result->cls,
             'tbt' => $result->tbt,
             'benchmark_index' => $result->benchmarkIndex,
+            'lcp_element' => $result->lcpElement,
             'speed_index' => $result->speedIndex,
             ...$field,
             'scored_at' => now(),
@@ -296,10 +320,14 @@ class LighthouseService
         }
     }
 
-    private function markKeyQuotaExhausted(int $keyIdx): void
+    private function isKeyCoolingDown(int $keyIdx): bool
     {
-        $secondsUntilMidnight = strtotime('tomorrow midnight UTC') - time();
-        Cache::put($this->quotaKey($keyIdx), self::DAILY_QUOTA_CAP, $secondsUntilMidnight);
+        return Cache::has($this->cooldownKey($keyIdx));
+    }
+
+    private function startKeyCooldown(int $keyIdx): void
+    {
+        Cache::put($this->cooldownKey($keyIdx), true, now()->addMinutes(self::RATE_LIMIT_COOLDOWN_MINUTES));
     }
 
     private function isKeyDisabled(int $keyIdx): bool
@@ -316,6 +344,11 @@ class LighthouseService
     private function quotaKey(int $keyIdx): string
     {
         return 'psi:quota:'.$keyIdx.':'.now()->format('Y-m-d');
+    }
+
+    private function cooldownKey(int $keyIdx): string
+    {
+        return 'psi:cooldown:'.$keyIdx;
     }
 
     private function disabledKey(int $keyIdx): string
@@ -346,5 +379,56 @@ class LighthouseService
         return is_numeric($value)
             ? round((float) $value, $precision)
             : null;
+    }
+
+    /**
+     * CSS selector (else label) of the element Lighthouse picked as the LCP, so a
+     * consent dialog counted as the LCP shows up as such. Lighthouse 13 reports it
+     * in the lcp-breakdown-insight audit, older versions in
+     * largest-contentful-paint-element; both nest it as a `type: node` item.
+     *
+     * @param  array<string, mixed>  $audits
+     */
+    private function parseLcpElement(array $audits): ?string
+    {
+        foreach (['lcp-breakdown-insight', 'largest-contentful-paint-element'] as $auditId) {
+            $node = $this->findNode($audits[$auditId]['details'] ?? null) ?? [];
+
+            foreach (['selector', 'nodeLabel'] as $key) {
+                $element = $node[$key] ?? null;
+
+                if (is_string($element) && trim($element) !== '') {
+                    return mb_substr(trim($element), 0, 255);
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * First `type: node` item found depth-first in an audit's details.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function findNode(mixed $details): ?array
+    {
+        if (! is_array($details)) {
+            return null;
+        }
+
+        if (($details['type'] ?? null) === 'node') {
+            return $details;
+        }
+
+        foreach ($details as $value) {
+            $node = $this->findNode($value);
+
+            if ($node !== null) {
+                return $node;
+            }
+        }
+
+        return null;
     }
 }

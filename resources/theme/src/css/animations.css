@@ -1,0 +1,106 @@
+@layer radiank {
+
+.corps-carte {
+  --delai-apparition: 0;
+  transition: transform var(--duree-normale) var(--courbe-sortie), opacity var(--duree-rapide) ease;
+}
+.corps-carte-saisie {
+  transform: scale(1.02) rotate(1deg);
+  box-shadow: var(--ombre-elevee);
+  z-index: 2;
+  position: relative;
+}
+.corps-carte-cible-avant {
+  transform: translateY(-10px);
+}
+.corps-carte-cible-apres {
+  transform: translateY(10px);
+}
+.corps-carte-apparition {
+  animation: apparition-carte var(--duree-lente) var(--courbe-sortie) both;
+  animation-delay: calc(var(--delai-apparition) * 50ms);
+}
+.corps-carte-atterrissage {
+  animation: atterrissage-carte var(--duree-normale) ease-out;
+}
+.corps-carte-edition {
+  animation: tremblement-edition var(--duree-lente) ease-out 1;
+}
+.repere-insertion {
+  background: var(--accent-trait);
+}
+.emplacement-carte:not(.mouvement-reduit) .repere-insertion {
+  animation: apparition-repere var(--duree-rapide) ease-out, pulse-repere 1.4s ease-in-out var(--duree-rapide) infinite;
+}
+.poignees-enter-active,
+.poignees-leave-active {
+  transition: opacity var(--duree-normale) ease;
+}
+.poignees-enter-from,
+.poignees-leave-to {
+  opacity: 0;
+}
+@keyframes apparition-carte {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+@keyframes atterrissage-carte {
+  from { transform: scale(1.02); }
+  to { transform: scale(1); }
+}
+@keyframes tremblement-edition {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-0.6deg); }
+  75% { transform: rotate(0.5deg); }
+}
+@keyframes apparition-repere {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes pulse-repere {
+  0%, 100% { opacity: 1; transform: scaleX(1); }
+  50% { opacity: 0.55; transform: scaleX(0.96); }
+}
+@media (hover: hover) and (pointer: fine) {
+  .corps-carte:hover:not(.corps-carte-saisie):not(.corps-carte-cible-avant):not(.corps-carte-cible-apres):not(.corps-carte-apparition):not(.corps-carte-atterrissage) {
+    transform: translateY(-2px);
+    box-shadow: var(--ombre-elevee);
+    transition: transform var(--duree-normale) ease;
+  }
+}
+.mouvement-reduit .corps-carte,
+.mouvement-reduit .repere-insertion {
+  animation: none !important;
+  transition: none !important;
+  transform: none !important;
+  box-shadow: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .corps-carte,
+  .repere-insertion,
+  .poignees-enter-active,
+  .poignees-leave-active {
+    animation: none !important;
+    transition: none !important;
+  }
+  .corps-carte:hover {
+    transform: none !important;
+    box-shadow: none !important;
+  }
+}
+
+.maconnerie { transition: transform var(--duree-lente) var(--courbe-sortie), opacity var(--duree-lente) var(--courbe-sortie); }
+@keyframes barre-semaine { from { transform: scaleY(0); } to { transform: scaleY(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .maconnerie, .barre-gelule, .corps-carte, .repere-insertion { animation: none !important; transition: none !important; transform: none !important; }
+}
+
+.mouvement-reduit .maconnerie,
+.mouvement-reduit .barre-gelule { animation: none !important; transition: none !important; transform: none !important; }
+}

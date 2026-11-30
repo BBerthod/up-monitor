@@ -4,9 +4,9 @@ namespace App\Services\Checkers\Functional;
 
 use App\DTOs\FunctionalResult;
 use App\Models\FunctionalCheck;
+use App\Support\SafeHttp;
 use App\Support\SitemapChildSelector;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 
 class SitemapChecker
 {
@@ -15,7 +15,7 @@ class SitemapChecker
     /**
      * How many index levels to follow before giving up.
      *
-     * Two is what this fleet actually uses (examplestore: root → locale → part),
+     * Two is what this fleet actually uses (shopexample: root → locale → part),
      * three leaves room without letting a malformed or self-referential index
      * walk the checker down forever.
      */
@@ -27,7 +27,7 @@ class SitemapChecker
         $url = $check->resolveUrl();
 
         try {
-            $response = Http::timeout(30)->connectTimeout(10)
+            $response = SafeHttp::client()->timeout(30)->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($url);
 
@@ -80,7 +80,7 @@ class SitemapChecker
      * <url>/<loc> xpath (the only thing this checker used to try) always
      * finds zero URLs, so `min_urls` failed permanently on any site using an
      * index — which is the common case for anything past a few thousand
-     * pages. fr.examplestore.com and us.examplestore.com sat on two incidents open
+     * pages. fr.shopexample.com and us.shopexample.com sat on two incidents open
      * since 2026-03-22 for exactly this: a perfectly healthy, daily-refreshed
      * index that this checker was structurally unable to see past.
      *
@@ -118,7 +118,7 @@ class SitemapChecker
      *
      * NESTING IS NOT HYPOTHETICAL
      * ───────────────────────────
-     * An index may point at another index. Every examplestore locale does exactly
+     * An index may point at another index. Every shopexample locale does exactly
      * that — sitemap.xml lists sitemap-{locale}.xml, which lists
      * sitemap-{locale}-N.xml, and only that third file holds any <url>. A
      * single-level descent reads zero there and fails a healthy sitemap, which
@@ -175,7 +175,7 @@ class SitemapChecker
     private function fetchChildSitemapUrls(string $url, int $depth = 0, ?int &$budget = null): ?array
     {
         try {
-            $response = Http::timeout(10)->connectTimeout(5)
+            $response = SafeHttp::client()->timeout(10)->connectTimeout(5)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($url);
 
@@ -268,7 +268,7 @@ class SitemapChecker
             try {
                 // withoutRedirecting(): observe the hop rather than resolving it,
                 // otherwise a 301 is silently reported as the 200 it lands on.
-                $status = Http::withoutRedirecting()->timeout(10)->head($url)->status();
+                $status = SafeHttp::client()->withoutRedirecting()->timeout(10)->head($url)->status();
                 $checked++;
 
                 if (! in_array($status, [200, 204, 304], true)) {
@@ -298,7 +298,7 @@ class SitemapChecker
      * On an editorial site that publishes regularly the sitemap changes on nearly
      * every run, so the check failed continuously: three consecutive failures opened
      * a FUNCTIONAL incident, and because the sitemap kept moving it never returned to
-     * PASSED, so the incident never resolved. altipiani-corse.com sat "active" for
+     * PASSED, so the incident never resolved. hiking-example.com sat "active" for
      * 14 days this way. Nothing was broken — the site was simply publishing.
      *
      * A growing sitemap is healthy; it is the opposite signal that matters, and that

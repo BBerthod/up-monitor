@@ -6,6 +6,7 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Site;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -221,7 +222,7 @@ class WordPressVersionService
     private function detectInstalledVersion(string $url, array $releases): ?string
     {
         try {
-            $response = Http::timeout(20)
+            $response = SafeHttp::client()->timeout(20)
                 ->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($url);
@@ -309,7 +310,7 @@ class WordPressVersionService
         }
 
         try {
-            $response = Http::timeout(15)
+            $response = SafeHttp::client()->timeout(15)
                 ->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($readmeUrl);

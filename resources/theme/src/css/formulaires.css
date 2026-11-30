@@ -1,0 +1,227 @@
+/* Boutons et formulaires natifs, utilisables sans moteur de composants. */
+@layer radiank {
+/* Le verre blanc ouvre la saisie en clair ; le sombre conserve sa surface profonde.
+   États du bouton principal, en couleurs explicites de la charte : repos `--action`, survol `--action-survol`, appui `--action-presse`,
+   en aplat d'encre (presque noir en clair, presque blanc en sombre), sans lueur ni reflet. */
+:root {
+  --rk-fond-saisie: var(--verre);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --rk-fond-saisie: color-mix(in srgb, var(--surface) 60%, var(--fond));
+  }
+}
+:root[data-theme='dark'] {
+  --rk-fond-saisie: color-mix(in srgb, var(--surface) 60%, var(--fond));
+}
+.rk-bouton {
+  box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center;
+  gap: var(--espace-2); min-width: 0; min-height: var(--hauteur-controle); padding: var(--espace-1) var(--espace-3);
+  border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle);
+  background: var(--rk-fond-saisie); color: var(--texte); font: var(--graisse-moyenne) var(--taille-s)/var(--interligne-compact) var(--font-sans);
+  text-decoration: none; overflow-wrap: anywhere; cursor: pointer;
+  transition: transform var(--duree-rapide), opacity var(--duree-rapide);
+}
+/* Bouton principal : aplat d'encre (`--action`), bordé de la même couleur, texte `--sur-action`. L'aplat tient 3:1 seul sur le fond, la
+   surface et la carte. Désactivé, la règle commune plus spécifique reprend surface et texte atténués ; chargé, le spinner suit
+   `currentColor` donc `--sur-action` ; le focus garde l'anneau commun. */
+.rk-bouton-primaire { background: var(--action); border-color: var(--action); color: var(--sur-action); }
+.rk-bouton-secondaire { background: var(--rk-fond-saisie); border-color: var(--bord-champ); }
+.rk-bouton-discret { background: transparent; border-color: transparent; }
+.rk-bouton-danger { background: var(--danger-fond); border-color: var(--danger); color: var(--danger); }
+.rk-bouton:hover { background: linear-gradient(var(--survol), var(--survol)), var(--rk-fond-saisie); }
+.rk-bouton-primaire:hover { background: var(--action-survol); }
+.rk-bouton-discret:hover { background: var(--survol); }
+.rk-bouton-danger:hover { background: var(--danger-fond); box-shadow: inset 0 0 0 1px var(--danger); }
+.rk-bouton:active { transform: translateY(1px); }
+.rk-bouton-primaire:active { background: var(--action-presse); }
+.rk-bouton-moyen { min-height: var(--hauteur-controle); padding-inline: var(--espace-3); }
+.rk-bouton-petit { min-height: var(--hauteur-controle-s); padding-block: 0; padding-inline: var(--espace-2); }
+.rk-bouton-large { min-height: var(--hauteur-controle-l); padding-inline: var(--espace-4); font-size: var(--taille-m); }
+.rk-bouton-bloc { width: 100%; }
+.rk-bouton .rk-icone { display: inline-flex; flex: none; width: 16px; height: 16px; }
+.rk-bouton .rk-icone > svg { width: 100%; height: 100%; }
+.rk-bouton .rk-icone > svg, .rk-bouton svg.rk-icone { stroke-width: 1.5; }
+.rk-bouton[aria-pressed='true'] { background: var(--accent-voile); border-color: var(--accent); color: var(--accent); box-shadow: none; }
+/* Désactivé : surface, bord et texte atténués par jetons (jamais par opacité). Un bouton en chargement garde ses couleurs. */
+.rk-bouton:disabled:not([aria-busy='true']), .rk-bouton[aria-disabled='true']:not([aria-busy='true']) { background: var(--surface-2); border-color: var(--bord); color: var(--faible); box-shadow: none; cursor: not-allowed; transform: none; }
+/* Un bouton discret désactivé reste nu : la règle ci-dessus lui poserait fond et cadre, alors qu'un discret actif n'en a pas. */
+.rk-bouton-discret:disabled:not([aria-busy='true']), .rk-bouton-discret[aria-disabled='true']:not([aria-busy='true']) { background: transparent; border-color: transparent; }
+/* Un lien désactivé en HTML nu n'a pas de `disabled` natif : seul `pointer-events: none` le rend inerte (il perd donc le curseur `not-allowed`). */
+a.rk-bouton[aria-disabled='true'] { pointer-events: none; }
+.rk-bouton[aria-busy='true'] { opacity: 1; cursor: progress; pointer-events: none; transform: none; }
+.rk-bouton-contenu { display: inline-flex; align-items: center; justify-content: center; gap: var(--espace-2); min-width: 0; }
+.rk-bouton[aria-busy='true'] .rk-bouton-contenu { visibility: hidden; }
+.rk-bouton[aria-busy='true']::before {
+  content: ''; position: absolute; inset: 0; margin: auto; box-sizing: border-box; width: 16px; height: 16px;
+  border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%;
+  animation: rk-chargement var(--duree-lente) linear infinite;
+}
+@keyframes rk-chargement { to { transform: rotate(360deg); } }
+.rk-groupe-boutons { display: flex; flex-wrap: wrap; align-items: center; gap: var(--espace-2); }
+/* Enveloppe et messages partagés par les champs. */
+.rk-champ { display: flex; flex-direction: column; gap: var(--espace-2); min-width: 0; color: var(--texte); font: var(--graisse-normale) var(--taille-s)/var(--interligne-compact) var(--font-sans); }
+.rk-champ-libelle { font-weight: var(--graisse-moyenne); }
+.rk-champ-facultatif, .rk-champ-aide { color: var(--doux); font-size: var(--taille-s); }
+.rk-champ-aide, .rk-champ-erreur { margin: 0; }
+.rk-champ-erreur { color: var(--danger); font-size: var(--taille-s); }
+.rk-champ-erreur::before { content: '!'; display: inline-grid; place-items: center; width: 1.1em; height: 1.1em; vertical-align: -0.1em; border: 1px solid currentColor; border-radius: 50%; margin-inline-end: var(--espace-1); font-weight: var(--graisse-semi-grasse); }
+.rk-saisie {
+  box-sizing: border-box; width: 100%; min-width: 0; min-height: var(--hauteur-controle);
+  padding: var(--espace-1) var(--espace-2); border: 1px solid var(--bord-champ);
+  border-radius: var(--rayon-controle); background: var(--rk-fond-saisie); color: var(--texte);
+  font: var(--graisse-normale) var(--taille-s)/var(--interligne-compact) var(--font-sans);
+}
+.rk-saisie::placeholder { color: var(--doux); opacity: 1; }
+.rk-saisie:hover:not(:disabled):not([readonly]):not([aria-invalid='true']) { border-color: var(--texte); }
+.rk-saisie[aria-invalid='true'] { border-color: var(--danger); box-shadow: 0 0 0 1px var(--danger); }
+.rk-saisie:disabled { background: var(--surface-2); border-color: var(--bord); color: var(--faible); cursor: not-allowed; }
+.rk-saisie[readonly] { background: transparent; border-color: var(--bord); color: var(--texte); }
+textarea.rk-saisie { min-height: 100px; resize: vertical; }
+/* Le chevron est dessiné sur le groupe du select natif. */
+.rk-saisie-selection { position: relative; }
+.rk-saisie-selection::after { content: ''; position: absolute; right: var(--espace-3); top: calc(50% - 2px); width: 6px; height: 6px; border-right: 2px solid var(--doux); border-bottom: 2px solid var(--doux); transform: translateY(-50%) rotate(45deg); pointer-events: none; }
+.rk-saisie-selection:has(select:disabled)::after { border-right-color: var(--faible); border-bottom-color: var(--faible); }
+select.rk-saisie { appearance: none; padding-inline-end: var(--espace-6); }
+/* Invite : l'option vide désactivée est affichée, le select prend la couleur d'un placeholder ; la liste ouverte garde `--texte`. */
+select.rk-saisie:not(:disabled):has(option:checked:disabled) { color: var(--doux); }
+select.rk-saisie option { color: var(--texte); }
+/* Bouton « Effacer » : posé dans le groupe, à gauche du chevron ; le select réserve sa place pour que le texte ne passe pas dessous. */
+select.rk-saisie-effacable { padding-inline-end: calc(var(--espace-6) + var(--hauteur-controle-s)); }
+.rk-saisie-effacer {
+  position: absolute; top: 50%; right: var(--espace-6); display: grid; place-items: center; width: var(--hauteur-controle-s); height: var(--hauteur-controle-s);
+  padding: 0; border: 0; border-radius: var(--rayon-controle); background: transparent; color: var(--doux); font: inherit; cursor: pointer; transform: translateY(-50%);
+}
+.rk-saisie-effacer:hover { background: var(--survol); color: var(--texte); }
+.rk-saisie-effacer .rk-icone { width: 16px; height: 16px; }
+/* La barre suit les puces sans prop ; la taille explicite reste disponible hors barre.
+   Le textarea conserve sa hauteur multiligne. Chevron et effacement restent centrés sur le groupe. */
+.rk-barre-filtres { --rk-saisie-compacte-hauteur: var(--hauteur-controle-l); }
+@media (min-width: 1024px) { .rk-barre-filtres { --rk-saisie-compacte-hauteur: var(--hauteur-controle-s); } }
+:is(input, select).rk-saisie-s, .rk-barre-filtres :is(input, select).rk-saisie {
+  min-height: var(--rk-saisie-compacte-hauteur, var(--hauteur-controle-s)); padding-block: 0; padding-inline: var(--espace-2); font-size: var(--taille-s);
+}
+.rk-saisie-selection:has(> .rk-saisie-s), .rk-barre-filtres .rk-saisie-selection {
+  --rk-saisie-effacer-taille: calc(var(--rk-saisie-compacte-hauteur, var(--hauteur-controle-s)) - var(--espace-1));
+}
+.rk-saisie-selection:has(> .rk-saisie-s) > .rk-saisie-effacer, .rk-barre-filtres .rk-saisie-effacer { width: var(--rk-saisie-effacer-taille); height: var(--rk-saisie-effacer-taille); }
+/* La réserve du chevron et de l'effacement suit aussi la taille compacte. */
+select.rk-saisie-s, .rk-barre-filtres select.rk-saisie, input.rk-combobox-saisie.rk-saisie-s, .rk-barre-filtres input.rk-combobox-saisie { padding-inline-end: var(--espace-6); }
+.rk-saisie-selection:has(> .rk-saisie-s) > .rk-saisie-effacable, .rk-barre-filtres .rk-saisie-selection > .rk-saisie-effacable { padding-inline-end: calc(var(--espace-6) + var(--rk-saisie-effacer-taille)); }
+/* Combobox : le champ de saisie reprend le chevron et le bouton « Effacer » du select ; la liste s'ouvre sous le champ (`.rk-saisie-selection` est son repère).
+   Les options (`.rk-combobox-option*`) servent aussi à la palette de commandes (`surcouches.css`). L'option active est celle d'`aria-selected`. */
+input.rk-combobox-saisie { padding-inline-end: var(--espace-6); }
+input.rk-combobox-saisie.rk-saisie-effacable { padding-inline-end: calc(var(--espace-6) + var(--hauteur-controle-s)); }
+.rk-saisie-selection:has(input:disabled)::after { border-right-color: var(--faible); border-bottom-color: var(--faible); }
+.rk-combobox-panneau {
+  position: absolute; z-index: var(--z-flottant); inset-inline: 0; top: calc(100% + var(--espace-1)); box-sizing: border-box; max-height: 280px; overflow-y: auto; overscroll-behavior: contain;
+  padding: var(--espace-1); border: 1px solid var(--bord); border-radius: var(--rayon-carte); background: var(--verre-repli); color: var(--texte); box-shadow: var(--ombre-elevee);
+}
+.rk-combobox-option {
+  box-sizing: border-box; display: flex; align-items: center; gap: var(--espace-3); min-height: var(--hauteur-controle); padding: var(--espace-1) var(--espace-3);
+  border-radius: var(--rayon-controle); color: var(--texte); font: var(--graisse-normale) var(--taille-s)/var(--interligne-compact) var(--font-sans); cursor: pointer;
+  transition: background-color var(--duree-rapide);
+}
+.rk-combobox-option:hover { background: var(--survol); }
+/* Option active : 14 % de `--texte` (le survol en compte 8 %), plus marqué que le survol, qui se perdait dans le fond du dialogue en clair. Le teinté `--accent-fond` éclaircit moins qu'il ne distingue (1,15:1 sur le verre en clair, contre 1,17:1 pour le survol). */
+.rk-combobox-option[aria-selected='true'] { background: color-mix(in srgb, var(--texte) 14%, transparent); box-shadow: inset 2px 0 0 var(--accent-trait); }
+.rk-combobox-option-choisie .rk-combobox-option-libelle { font-weight: var(--graisse-semi-grasse); }
+.rk-combobox-option[aria-disabled='true'] { color: var(--faible); cursor: not-allowed; }
+.rk-combobox-option[aria-disabled='true'] .rk-combobox-option-description { color: var(--faible); }
+.rk-combobox-option[aria-disabled='true']:hover:not([aria-selected='true']) { background: transparent; }
+.rk-combobox-option-texte { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.rk-combobox-option-libelle { overflow-wrap: anywhere; }
+.rk-combobox-option-description { color: var(--doux); font-size: var(--taille-xs); overflow-wrap: anywhere; }
+.rk-combobox-panneau .menu-rubrique, .rk-palette-liste .menu-rubrique { margin: 0; padding: var(--espace-2) var(--espace-3) var(--espace-1); }
+/* Chaque groupe est un conteneur dont l'en-tête est le premier enfant : tous les en-têtes sauf celui du premier groupe gardent la même marge haute, l'espace bas reste celui du remplissage. */
+.rk-combobox-liste > :not(:first-child) > .rk-combobox-groupe-titre { margin-block-start: var(--espace-2); }
+.rk-combobox-vide { margin: 0; padding: var(--espace-3); color: var(--doux); font-size: var(--taille-s); }
+.rk-saisie-groupe { display: flex; align-items: center; gap: var(--espace-2); min-width: 0; }
+.rk-saisie-prefixe, .rk-saisie-suffixe { flex: none; color: var(--texte); }
+.rk-saisie-groupe > .rk-saisie { flex: 1; }
+/* Les contrôles gardent leur comportement natif et un libellé cliquable. */
+.rk-choix { display: flex; align-items: center; gap: var(--espace-2); min-height: var(--hauteur-controle-s); cursor: pointer; }
+.rk-case, .rk-radio, .rk-interrupteur {
+  appearance: none; flex: none; box-sizing: border-box; position: relative; margin: 0;
+  width: 20px; height: 20px; border: 1px solid var(--bord-champ); border-radius: var(--rayon-pastille);
+  background: var(--rk-fond-saisie); color: var(--sur-accent-plein); cursor: pointer;
+}
+.rk-radio { border-radius: 50%; }
+.rk-case:checked, .rk-case:indeterminate, .rk-radio:checked, .rk-interrupteur:checked { background: var(--accent-plein); border-color: var(--accent-trait); }
+.rk-case:checked::after { content: ''; position: absolute; left: 6px; top: 2px; width: 5px; height: 10px; border-right: 2px solid currentColor; border-bottom: 2px solid currentColor; transform: rotate(45deg); }
+.rk-case:indeterminate::after { content: ''; position: absolute; inset: 8px 4px; border: 1px solid currentColor; transform: none; width: auto; height: auto; }
+.rk-radio:checked::after { content: ''; position: absolute; inset: 5px; background: currentColor; border-radius: 50%; }
+.rk-interrupteur { width: 36px; height: 20px; border-radius: var(--rayon-plein); }
+.rk-interrupteur::after { content: ''; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--doux); transition: transform var(--duree-rapide); }
+.rk-interrupteur:checked::after { transform: translateX(16px); background: var(--sur-accent-plein); }
+.rk-case:hover:not(:disabled), .rk-radio:hover:not(:disabled), .rk-interrupteur:hover:not(:disabled) { border-color: var(--texte); }
+.rk-case:active, .rk-radio:active, .rk-interrupteur:active { transform: translateY(1px); }
+.rk-choix:has(:disabled) { color: var(--faible); cursor: not-allowed; }
+/* Désactivé coché ou non : même surface atténuée, la coche et le point restent visibles en --faible. */
+.rk-case:disabled, .rk-radio:disabled, .rk-interrupteur:disabled { background: var(--surface-2); border-color: var(--bord); color: var(--faible); cursor: not-allowed; }
+.rk-interrupteur:disabled::after, .rk-interrupteur:disabled:checked::after { background: var(--faible); }
+/* Rangée de champs (filtre) : un bouton enfant direct prend la hauteur d'un contrôle et s'aligne sur le bas des champs, sans calcul local. */
+.rk-rangee-champs { display: flex; flex-wrap: wrap; align-items: end; gap: var(--espace-3); min-width: 0; }
+.rk-rangee-champs > .rk-bouton { flex: none; min-height: var(--hauteur-controle); }
+/* Ligne répétée (une valeur, un bouton « Retirer ») : le bouton s'aligne sur le champ, pas sur ses messages d'aide ou d'erreur, grâce au
+   décalage du libellé (une ligne de `.rk-champ` + son écart). Sous `sm`, le bouton passe sous les champs. */
+.rk-ligne-repetable { --rk-champ-decalage-controle: calc(1.4 * var(--taille-s) + var(--espace-2)); display: flex; flex-direction: column; align-items: flex-start; gap: var(--espace-3); min-width: 0; }
+.rk-ligne-repetable > .rk-champ { align-self: stretch; }
+.rk-ligne-repetable > .rk-bouton { flex: none; min-height: var(--hauteur-controle); }
+@media (min-width: 640px) {
+  .rk-ligne-repetable { flex-direction: row; }
+  .rk-ligne-repetable > .rk-champ { flex: 1 1 0; }
+  .rk-ligne-repetable > .rk-bouton { margin-block-start: var(--rk-champ-decalage-controle); }
+}
+.rk-ensemble { display: flex; flex-direction: column; gap: var(--espace-2); min-width: 0; margin: 0; padding: 0; border: 0; }
+.rk-ensemble > legend { padding: 0; margin-bottom: var(--espace-2); color: var(--texte); font-weight: var(--graisse-moyenne); }
+@media (pointer: coarse) {
+  .rk-bouton, .rk-bouton-petit, .rk-saisie, .rk-choix { min-height: var(--hauteur-controle-l); }
+  select.rk-saisie-effacable { padding-inline-end: calc(var(--espace-6) + var(--hauteur-controle-l)); }
+  .rk-saisie-effacer { width: var(--hauteur-controle-l); height: var(--hauteur-controle-l); }
+  input.rk-combobox-saisie.rk-saisie-effacable { padding-inline-end: calc(var(--espace-6) + var(--hauteur-controle-l)); }
+  .rk-combobox-option { min-height: var(--hauteur-controle-l); }
+  .rk-rangee-champs > .rk-bouton, .rk-ligne-repetable > .rk-bouton { min-height: var(--hauteur-controle-l); }
+  .rk-barre-filtres { --rk-saisie-compacte-hauteur: var(--hauteur-controle-l); }
+  :is(input, select).rk-saisie-s, .rk-barre-filtres :is(input, select).rk-saisie { min-height: var(--hauteur-controle-l); font-size: var(--taille-l); }
+  .rk-saisie-selection:has(> .rk-saisie-s), .rk-barre-filtres .rk-saisie-selection { --rk-saisie-effacer-taille: var(--hauteur-controle-l); }
+  /* Safari iOS zoome au focus sous 16 px. */
+  .rk-saisie { font-size: var(--taille-l); }
+  /* Interrupteur (36 × 20) : zone de toucher de 44 × 44 px, un pseudo-élément transparent ; le dessin et la mise en page ne bougent pas, y compris
+     pour `input.rk-interrupteur` sans `.rk-choix`. `inset` part du bord intérieur : 1 px de bordure + 12 px en hauteur, 1 px + 4 px en largeur. */
+  .rk-interrupteur::before { content: ''; position: absolute; inset: -13px -5px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .rk-bouton, .rk-interrupteur::after, .rk-combobox-option { transition: none; }
+  .rk-bouton[aria-busy='true']::before { animation-duration: var(--duree-pulsation); }
+}
+/* Couleurs forcées : le reflet métal du bouton principal est un dégradé, retiré par le navigateur ; chaque bouton garde un cadre
+   `ButtonText` sur `ButtonFace`, le principal compris. Cases, radios et interrupteur gardent leur forme bordée ; coché, l'aplat passe en
+   `Highlight` et la coche, le point ou le curseur en `HighlightText` (le point et le curseur sont des fonds, que le navigateur
+   effacerait sinon). Désactivé : `GrayText`. */
+@media (forced-colors: active) {
+  .rk-bouton, .rk-bouton-primaire, .rk-bouton-secondaire, .rk-bouton-discret, .rk-bouton-danger {
+    border-color: ButtonText;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+  .rk-bouton[aria-pressed='true'] { border-color: ButtonText; background: Highlight; color: HighlightText; }
+  .rk-bouton:disabled:not([aria-busy='true']), .rk-bouton[aria-disabled='true']:not([aria-busy='true']) { border-color: GrayText; background: ButtonFace; color: GrayText; }
+  .rk-case, .rk-radio, .rk-interrupteur { border-color: CanvasText; background: Canvas; color: HighlightText; }
+  .rk-case:checked, .rk-case:indeterminate, .rk-radio:checked, .rk-interrupteur:checked { border-color: Highlight; background: Highlight; }
+  .rk-radio:checked::after { background: HighlightText; }
+  .rk-interrupteur::after { background: CanvasText; }
+  .rk-interrupteur:checked::after { background: HighlightText; }
+  .rk-case:disabled, .rk-radio:disabled, .rk-interrupteur:disabled { border-color: GrayText; background: Canvas; color: GrayText; }
+  .rk-radio:disabled:checked::after, .rk-interrupteur:disabled::after, .rk-interrupteur:disabled:checked::after { background: GrayText; }
+  /* Combobox et palette : liste opaque encadrée ; l'option active passe en `Highlight` / `HighlightText`, avec `forced-color-adjust: none` sur elle
+     et ses enfants : sans cela, la plaque de fond du navigateur recouvre le fond `Highlight` et le libellé devient illisible. Désactivée : `GrayText`,
+     description comprise. */
+  .rk-combobox-panneau { border-color: CanvasText; background: Canvas; color: CanvasText; }
+  .rk-combobox-option[aria-selected='true'] { forced-color-adjust: none; background: Highlight; color: HighlightText; box-shadow: none; }
+  .rk-combobox-option[aria-selected='true'] * { forced-color-adjust: none; color: HighlightText; }
+  .rk-combobox-option[aria-selected='true'] .rk-combobox-option-description { color: HighlightText; }
+  .rk-combobox-option[aria-disabled='true'] { color: GrayText; }
+  .rk-combobox-option[aria-disabled='true'] .rk-combobox-option-description { color: GrayText; }
+}
+}

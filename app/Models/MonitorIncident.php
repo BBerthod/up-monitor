@@ -6,6 +6,7 @@ use App\Enums\IncidentCause;
 use App\Enums\IncidentSeverity;
 use App\Models\Traits\ScopedByMonitorTeam;
 use Carbon\CarbonInterval;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -49,6 +50,15 @@ class MonitorIncident extends Model
     public function scopeActive($query)
     {
         return $query->whereNull('resolved_at');
+    }
+
+    public function scopeAvailability(Builder $query): Builder
+    {
+        return $query->whereNull('functional_check_id')->whereNotIn('cause', [
+            IncidentCause::FUNCTIONAL,
+            IncidentCause::BUSINESS_REGRESSION,
+            IncidentCause::FAILED_SMOKE_TEST,
+        ]);
     }
 
     public function scopeResolved($query)

@@ -6,7 +6,10 @@ use RuntimeException;
 
 class UnsafeUrlException extends RuntimeException
 {
-    public function __construct(string $url, string $reason = '')
+    /**
+     * @param  bool  $unresolved  The host simply has no DNS answer (as opposed to pointing somewhere forbidden).
+     */
+    public function __construct(string $url, string $reason = '', public readonly bool $unresolved = false)
     {
         $message = "URL is not safe: {$url}";
         if ($reason !== '') {

@@ -1,3 +1,4 @@
+# The *.example.com hosts below are placeholders: replace them with the real hosts at deploy time.
 global:
   # How long to wait before resending a resolved alert
   resolve_timeout: 5m

@@ -112,7 +112,9 @@ class CheckHeartbeatsCommand extends Command
             $tripped++;
         }
 
-        $this->info("Checked {$checked} heartbeat(s), {$tripped} newly overdue.");
+        $cleared = $this->clearDisabled();
+
+        $this->info("Checked {$checked} heartbeat(s), {$tripped} newly overdue, {$cleared} disabled alert(s) cleared.");
 
         if ($tripped > 0) {
             Log::warning('CheckHeartbeatsCommand: heartbeats missed', [
@@ -122,6 +124,42 @@ class CheckHeartbeatsCommand extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Close the alert of a heartbeat that was disabled while it was tripped.
+     *
+     * Disabling is the operator saying "this task no longer exists / no longer
+     * matters". Without this the HEARTBEAT_MISSED insight stayed open forever
+     * (no ping can ever arrive to clear it: findByToken() refuses inactive
+     * heartbeats) and alerted_at stayed stamped, so re-enabling the heartbeat
+     * later would have started silent. Mirrors the ping-side recovery in
+     * Api\HeartbeatController: acknowledge the insight(s), null alerted_at.
+     *
+     * @return int number of heartbeats whose alert was cleared
+     */
+    private function clearDisabled(): int
+    {
+        $cleared = 0;
+
+        $disabled = Heartbeat::withoutGlobalScopes()
+            ->where('is_active', false)
+            ->whereNotNull('alerted_at')
+            ->get();
+
+        foreach ($disabled as $heartbeat) {
+            Insight::withoutGlobalScopes()
+                ->where('team_id', $heartbeat->team_id)
+                ->where('type', InsightType::HEARTBEAT_MISSED->value)
+                ->whereNull('acknowledged_at')
+                ->where('payload->heartbeat_id', $heartbeat->id)
+                ->update(['acknowledged_at' => now()]);
+
+            $heartbeat->forceFill(['alerted_at' => null])->save();
+            $cleared++;
+        }
+
+        return $cleared;
     }
 
     /**

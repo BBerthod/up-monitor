@@ -189,6 +189,99 @@ class PerfRegressionDetectorTest extends TestCase
         $this->assertSame(1, $this->detector->detectForMonitor($monitor));
     }
 
+    public function test_single_degraded_run_followed_by_a_normal_run_does_not_fire(): void
+    {
+        $monitor = $this->monitor();
+
+        // One dip, then a normal audit: the latest pair is [normal, degraded].
+        $this->seedSequence($monitor, [
+            ['performance' => 96], ['performance' => 95], ['performance' => 96],
+            ['performance' => 97], ['performance' => 96], ['performance' => 61],
+            ['performance' => 97],
+        ]);
+
+        $this->assertSame(0, $this->detector->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_single_run_above_the_critical_lcp_level_does_not_fire(): void
+    {
+        $monitor = $this->monitor();
+
+        // A lone 12 s LCP after healthy audits, nothing after it.
+        $this->seedSequence($monitor, [
+            ['lcp' => 2000], ['lcp' => 2100], ['lcp' => 2000],
+            ['lcp' => 2000], ['lcp' => 12000, 'lcp_observed' => null],
+        ]);
+
+        $this->assertSame(0, $this->detector->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_critical_lcp_level_followed_by_a_normal_run_does_not_fire(): void
+    {
+        $monitor = $this->monitor();
+
+        $this->seedSequence($monitor, [
+            ['lcp' => 2000], ['lcp' => 2100], ['lcp' => 2000],
+            ['lcp' => 12000, 'lcp_observed' => null], ['lcp' => 2000],
+        ]);
+
+        $this->assertSame(0, $this->detector->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_critical_lcp_level_needs_every_run_not_contradicted_by_observed_lcp(): void
+    {
+        $monitor = $this->monitor();
+
+        // The latest run breaches and its observation confirms it, but the run
+        // before painted fast: the breach is only measured once. A baseline that is
+        // already slow keeps the LCP delta rule out of the picture.
+        $this->seedSequence($monitor, [
+            ['lcp' => 11800], ['lcp' => 11900], ['lcp' => 11800],
+            ['lcp' => 12000, 'lcp_observed' => 1600],
+            ['lcp' => 12000, 'lcp_observed' => 9000],
+        ]);
+
+        $this->assertSame(0, $this->detector->detectForMonitor($monitor));
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_confirmed_critical_lcp_level_fires_as_critical(): void
+    {
+        $monitor = $this->monitor();
+
+        $this->seedSequence($monitor, [
+            ['lcp' => 2000], ['lcp' => 2100], ['lcp' => 2000],
+            ['lcp' => 12000, 'lcp_observed' => null], ['lcp' => 12500, 'lcp_observed' => null],
+        ]);
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+
+        $this->assertEquals(InsightSeverity::CRITICAL, $insight->severity);
+        $this->assertNotNull(collect($insight->payload['regressions'])->firstWhere('metric', 'lcp_absolute'));
+    }
+
+    public function test_insight_payload_carries_the_current_lcp_element(): void
+    {
+        $monitor = $this->monitor();
+
+        $this->seedSequence($monitor, [
+            ['performance' => 90], ['performance' => 91], ['performance' => 90],
+            ['performance' => 52, 'lcp_element' => 'body > div.fc-dialog-container'],
+            ['performance' => 52, 'lcp_element' => 'body > div.fc-dialog-container'],
+        ]);
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+
+        $this->assertSame('body > div.fc-dialog-container', $insight->payload['current']['lcp_element']);
+    }
+
     public function test_absolute_lcp_level_alert_still_fires_without_a_baseline(): void
     {
         $monitor = $this->monitor();
@@ -347,6 +440,82 @@ class PerfRegressionDetectorTest extends TestCase
 
         $metrics = array_column($insight->payload['regressions'], 'metric');
         $this->assertContains('lcp', $metrics);
+    }
+
+    public function test_suppresses_lcp_regression_when_observed_lcp_is_fast(): void
+    {
+        $monitor = $this->monitor();
+
+        $this->seedScores($monitor,
+            ['performance' => 90, 'lcp' => 3000, 'cls' => 0.05],
+            [
+                'performance' => 88,
+                'lcp' => 4500,
+                'lcp_observed' => 1600,
+                'cls' => 0.05,
+            ]
+        );
+
+        $count = $this->detector->detectForMonitor($monitor);
+
+        $this->assertSame(0, $count);
+        $this->assertDatabaseCount('insights', 0);
+    }
+
+    public function test_creates_lcp_regression_when_one_recent_run_has_no_observed_lcp(): void
+    {
+        $monitor = $this->monitor();
+
+        // Baseline median LCP = 3000. Recent runs 4500 then 7000 both clear the
+        // poor threshold and the noise floor. Observed 1600 then null: suppression
+        // requires every recent run to have a non-null observation below 2500 ms.
+        $this->seedSequence($monitor, [
+            ['performance' => 90, 'lcp' => 3000, 'cls' => 0.05],
+            ['performance' => 90, 'lcp' => 3000, 'cls' => 0.05],
+            ['performance' => 90, 'lcp' => 3000, 'cls' => 0.05],
+            ['performance' => 88, 'lcp' => 4500, 'lcp_observed' => 1600, 'cls' => 0.05],
+            ['performance' => 88, 'lcp' => 7000, 'lcp_observed' => null, 'cls' => 0.05],
+        ]);
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('monitor_id', $monitor->id)
+            ->where('type', InsightType::PERF_REGRESSION->value)
+            ->first();
+
+        $this->assertNotNull($insight);
+        $this->assertEquals(InsightSeverity::WARNING, $insight->severity);
+        $this->assertContains('lcp', array_column($insight->payload['regressions'], 'metric'));
+    }
+
+    public function test_creates_lcp_regression_when_observed_lcp_confirms_slow_paint(): void
+    {
+        $team = Team::factory()->create();
+        $monitor = $this->monitor($team);
+
+        $this->seedScores($monitor,
+            ['performance' => 90, 'lcp' => 3000, 'cls' => 0.05],
+            [
+                'performance' => 88,
+                'lcp' => 4500,
+                'lcp_observed' => 3200,
+                'cls' => 0.05,
+            ]
+        );
+
+        $count = $this->detector->detectForMonitor($monitor);
+
+        $this->assertSame(1, $count);
+
+        $insight = Insight::withoutGlobalScopes()
+            ->where('monitor_id', $monitor->id)
+            ->where('type', InsightType::PERF_REGRESSION->value)
+            ->first();
+
+        $this->assertNotNull($insight);
+        $this->assertEquals(InsightSeverity::WARNING, $insight->severity);
+        $this->assertContains('lcp', array_column($insight->payload['regressions'], 'metric'));
     }
 
     // ── CRITICAL — absolute LCP level confirmed by observed LCP ───────────
@@ -854,7 +1023,7 @@ class PerfRegressionDetectorTest extends TestCase
         // regardless of the lighthouse_enabled flag — same regex as
         // DispatchLighthouseAudits, via LighthouseAuditability.
         $monitor = $this->monitor(null, [
-            'url' => 'https://webcompare.fr/go/B0CGWWRBRQ/&keywords=test',
+            'url' => 'https://wexample.fr/go/B0CGWWRBRQ/&keywords=test',
             'lighthouse_enabled' => true,
         ]);
 
@@ -1013,5 +1182,83 @@ class PerfRegressionDetectorTest extends TestCase
 
         $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
         $this->assertArrayNotHasKey('field', $insight->payload);
+    }
+
+    // ── Consent dialog as LCP element ────────────────────────────────────
+
+    public function test_confirmed_drop_with_consent_dialog_lcp_is_downgraded_to_info(): void
+    {
+        $monitor = $this->monitor();
+        $element = 'body > div.fc-consent-root > div.fc-dialog-container > div.fc-dialog';
+
+        $this->seedScores($monitor,
+            ['performance' => 97, 'lcp' => 2000, 'cls' => 0.05, 'lcp_element' => 'main > h1'],
+            ['performance' => 60, 'lcp' => 2000, 'cls' => 0.05, 'lcp_element' => $element]
+        );
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+        $this->assertSame(InsightSeverity::INFO, $insight->severity);
+        $this->assertEquals(0, $insight->impact_score);
+        $this->assertStringStartsWith('Consent dialog as LCP: ', $insight->title);
+        $this->assertSame($element, $insight->payload['current']['lcp_element']);
+        $this->assertSame(
+            ['cause' => 'consent_dialog', 'lcp_element' => $element],
+            $insight->payload['distorted_by'],
+        );
+    }
+
+    public function test_consent_dialog_on_the_confirming_run_only_also_downgrades(): void
+    {
+        $monitor = $this->monitor();
+
+        // The run before the latest one (the confirmation) measured the dialog.
+        $this->seedSequence($monitor, [
+            ['performance' => 97], ['performance' => 96], ['performance' => 97],
+            ['performance' => 60, 'lcp_element' => 'div.fc-dialog'],
+            ['performance' => 61, 'lcp_element' => 'main > img.hero'],
+        ]);
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+        $this->assertSame(InsightSeverity::INFO, $insight->severity);
+        $this->assertSame('main > img.hero', $insight->payload['current']['lcp_element']);
+        $this->assertSame('div.fc-dialog', $insight->payload['distorted_by']['lcp_element']);
+    }
+
+    public function test_confirmed_drop_with_another_lcp_element_stays_critical(): void
+    {
+        $monitor = $this->monitor();
+
+        $this->seedScores($monitor,
+            ['performance' => 97, 'lcp' => 2000, 'cls' => 0.05, 'lcp_element' => 'main > h1'],
+            ['performance' => 60, 'lcp' => 2000, 'cls' => 0.05, 'lcp_element' => 'main > img.hero-fcp']
+        );
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+        $this->assertSame(InsightSeverity::CRITICAL, $insight->severity);
+        $this->assertArrayNotHasKey('distorted_by', $insight->payload);
+        $this->assertSame('main > img.hero-fcp', $insight->payload['current']['lcp_element']);
+    }
+
+    public function test_consent_patterns_come_from_config(): void
+    {
+        config(['monitoring.perf_regression.consent_lcp_element_patterns' => ['/#cmp-banner/']]);
+
+        $monitor = $this->monitor();
+
+        $this->seedScores($monitor,
+            ['performance' => 97, 'lcp' => 2000, 'cls' => 0.05],
+            ['performance' => 60, 'lcp' => 2000, 'cls' => 0.05, 'lcp_element' => 'div.fc-dialog']
+        );
+
+        $this->assertSame(1, $this->detector->detectForMonitor($monitor));
+
+        $insight = Insight::withoutGlobalScopes()->where('monitor_id', $monitor->id)->first();
+        $this->assertSame(InsightSeverity::CRITICAL, $insight->severity);
     }
 }

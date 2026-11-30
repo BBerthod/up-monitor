@@ -1,14 +1,19 @@
 <script setup lang="ts">
 import { Head, Link, router, usePage } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
+import { Bouton, Icone } from '../../../theme/src/vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import SiteScopeBanner from '@/Components/SiteScopeBanner.vue'
 import MetricGauge from '@/Components/MetricGauge.vue'
 import Sparkline from '@/Components/Sparkline.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { activeState } from '@/lib/state'
+import GlassCard from '@/Components/GlassCard.vue'
 import { useRealtimeUpdates } from '@/Composables/useRealtimeUpdates'
 import type { SiteScope } from '@/Types/page'
+import { mbToGb, timeAgoSeconds } from '@/lib/format'
 
 // ---------------------------------------------------------------------------
 // Types
@@ -92,10 +97,6 @@ const DISK_CRIT = 92
 // Helpers
 // ---------------------------------------------------------------------------
 
-function mbToGb(mb: number): string {
-    return (mb / 1024).toFixed(1)
-}
-
 function ramDetail(m: LatestMetric): string {
     return `${mbToGb(m.ram_used_mb)}/${mbToGb(m.ram_total_mb)} GB`
 }
@@ -109,15 +110,7 @@ function sparkValues(spark: SparkPoint[], metric: 'cpu' | 'ram' | 'disk'): numbe
 }
 
 function sparkColor(metric: 'cpu' | 'ram' | 'disk'): string {
-    return { cpu: '#3b82f6', ram: '#a855f7', disk: '#f59e0b' }[metric]
-}
-
-function relativeTime(iso: string | null): string {
-    if (!iso) return ''
-    const diff = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-    if (diff < 60) return `${diff}s ago`
-    if (diff < 3600) return `${Math.floor(diff / 60)}m ago`
-    return `${Math.floor(diff / 3600)}h ago`
+    return { cpu: 'var(--categorie-3)', ram: 'var(--categorie-4)', disk: 'var(--categorie-2)' }[metric]
 }
 
 const page = usePage()
@@ -137,14 +130,12 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
             description="Live resource health of your Dokploy servers."
         >
             <template #actions>
-                <Link :href="route('servers.create')">
-                    <button class="btn-primary flex items-center gap-2 px-4 py-2">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                        </svg>
-                        Add Server
-                    </button>
-                </Link>
+                <Bouton :href="route('servers.create')" variante="primaire">
+                    <template #icone-avant>
+                        <Icone nom="ajouter" taille="sm" />
+                    </template>
+                    Add Server
+                </Bouton>
             </template>
         </PageHeader>
 
@@ -157,11 +148,9 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
                 description="No servers are associated with this site."
             >
                 <template #action>
-                    <Link :href="route('servers.index') + '?site=all'">
-                        <button class="px-4 py-2 rounded-lg text-sm font-medium bg-white/5 hover:bg-white/10 text-white border border-white/10 transition-colors">
-                            View all servers
-                        </button>
-                    </Link>
+                    <Bouton :href="route('servers.index') + '?site=all'">
+                        View all servers
+                    </Bouton>
                 </template>
             </EmptyState>
             <EmptyState
@@ -171,90 +160,85 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
                 description="Add a server, generate a token from its detail page, then install the metrics agent on the host."
             >
                 <template #action>
-                    <Link :href="route('servers.create')">
-                        <button class="btn-primary flex items-center gap-2 px-4 py-2">
-                            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                            </svg>
-                            Add Server
-                        </button>
-                    </Link>
+                    <Bouton :href="route('servers.create')" variante="primaire">
+                        <template #icone-avant>
+                            <Icone nom="ajouter" taille="sm" />
+                        </template>
+                        Add Server
+                    </Bouton>
                 </template>
             </EmptyState>
         </template>
 
         <!-- Server cards -->
         <div v-if="servers.length > 0" class="grid gap-4 sm:grid-cols-1 lg:grid-cols-2 xl:grid-cols-2">
-            <div
+            <GlassCard
                 v-for="server in servers"
                 :key="server.id"
-                class="group flex flex-col gap-5 p-5 border border-white/5 rounded-xl bg-white/[0.02] hover:bg-white/[0.03] transition-colors"
+                :padding="5"
+                class="group flex flex-col gap-5"
             >
                 <!-- Card header -->
-                <div class="flex items-start justify-between gap-3">
+                <div class="flex items-start justify-between gap-3 max-sm:flex-wrap">
                     <Link
                         :href="route('servers.show', server.id)"
-                        class="flex items-center gap-3 min-w-0 flex-1"
+                        class="flex items-center gap-3 min-w-0 flex-1 max-sm:basis-full"
                     >
                         <!-- Active dot -->
-                        <span
-                            v-if="server.is_active"
-                            class="shrink-0 block w-2 h-2 rounded-full bg-emerald-500"
-                        />
-                        <span
-                            v-else
-                            class="shrink-0 block w-2 h-2 rounded-full border-2 border-zinc-600 bg-transparent"
-                        />
-                        <h2 class="text-white font-semibold tracking-tight truncate hover:text-emerald-400 transition-colors">{{ server.name }}</h2>
+                        <StateDot :tone="activeState(server.is_active).tone" :label="activeState(server.is_active).label" />
+                        <h2 class="text-white font-semibold tracking-tight truncate hover:text-accent transition-colors">{{ server.name }}</h2>
                     </Link>
 
-                    <div class="flex items-center gap-2 shrink-0">
+                    <div class="flex items-center gap-2 shrink-0 max-sm:w-full max-sm:flex-wrap">
                         <!-- Last update timestamp -->
                         <span
                             v-if="server.latest?.captured_at"
-                            class="text-[10px] text-zinc-600 font-mono"
+                            class="text-xs text-zinc-600 font-mono"
                         >
-                            {{ relativeTime(server.latest.captured_at) }}
+                            {{ timeAgoSeconds(server.latest.captured_at) }}
                         </span>
                         <!-- Monitoring not configured badge -->
                         <span
                             v-if="!server.has_monitoring"
-                            class="px-2 py-0.5 rounded text-[10px] font-bold uppercase border bg-amber-500/10 text-amber-400 border-amber-500/20"
+                            class="px-2 py-0.5 rounded text-xs font-bold uppercase border bg-alerte-fond text-alerte border-alerte/30"
                         >
                             Not configured
                         </span>
                         <!-- Card actions (hover) -->
-                        <div class="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity">
-                            <Link
+                        <div class="flex items-center gap-1 max-sm:ml-auto">
+                            <Bouton
                                 :href="route('servers.show', server.id)"
-                                class="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/5 transition-colors"
+                                variante="discret"
+                                taille="petit"
+                                class="max-sm:min-w-11"
                                 :aria-label="`Details for ${server.name}`"
                             >
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <circle cx="12" cy="12" r="10" /><line x1="12" y1="8" x2="12" y2="12" /><line x1="12" y1="16" x2="12.01" y2="16" />
-                                </svg>
-                            </Link>
-                            <Link
+                                <template #icone-avant>
+                                    <Icone nom="exclamation" taille="sm" />
+                                </template>
+                            </Bouton>
+                            <Bouton
                                 :href="route('servers.edit', server.id)"
-                                class="p-1.5 rounded-lg text-zinc-500 hover:text-white hover:bg-white/5 transition-colors"
+                                variante="discret"
+                                taille="petit"
+                                class="max-sm:min-w-11"
                                 :aria-label="`Edit ${server.name}`"
                             >
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                                    <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                                </svg>
-                            </Link>
-                            <button
-                                @click="confirmDelete(server)"
-                                class="p-1.5 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                                <template #icone-avant>
+                                    <Icone nom="modifier" taille="sm" />
+                                </template>
+                            </Bouton>
+                            <Bouton
+                                variante="discret"
+                                taille="petit"
+                                class="max-sm:min-w-11"
                                 :aria-label="`Delete ${server.name}`"
+                                @click="confirmDelete(server)"
                             >
-                                <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                                    <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                                    <path d="M10 11v6" /><path d="M14 11v6" />
-                                    <path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                                </svg>
-                            </button>
+                                <template #icone-avant>
+                                    <Icone nom="supprimer" taille="sm" />
+                                </template>
+                            </Bouton>
                         </div>
                     </div>
                 </div>
@@ -262,19 +246,17 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
                 <!-- Monitoring not configured notice -->
                 <div
                     v-if="!server.has_monitoring"
-                    class="rounded-lg border border-amber-500/20 bg-amber-500/5 p-4 text-sm text-amber-400/80"
+                    class="rounded-lg border border-alerte/30 bg-alerte-fond p-4 text-sm text-alerte"
                 >
                     No metrics agent configured.
-                    <Link :href="route('servers.show', server.id)" class="underline text-amber-300 hover:text-amber-200 transition-colors ml-1">
-                        Generate a token
-                    </Link>
+                    <Link :href="route('servers.show', server.id)" class="underline text-alerte hover:opacity-80 transition-opacity">Generate a token</Link>
                     from the server detail page, then install the agent.
                 </div>
 
                 <!-- Waiting for first metrics -->
                 <div
                     v-else-if="server.has_monitoring && server.latest === null"
-                    class="rounded-lg border border-white/5 bg-white/[0.02] p-4 text-sm text-zinc-500 text-center"
+                    class="rounded-lg border border-white/5 bg-white/[0.02] p-4 text-sm text-[var(--doux)] text-center"
                 >
                     Waiting for first metrics&hellip;
                 </div>
@@ -331,7 +313,7 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
                             v-if="server.latest.load_avg_1 !== null"
                             class="flex items-center justify-between pt-1 text-xs"
                         >
-                            <span class="text-zinc-500 uppercase tracking-wider text-[10px] font-semibold">Load avg</span>
+                            <span class="text-[var(--doux)] uppercase tracking-wider text-xs font-semibold">Load avg</span>
                             <span class="font-mono text-zinc-300">
                                 {{ server.latest.load_avg_1?.toFixed(2) }}
                                 <span class="text-zinc-600">·</span>
@@ -348,21 +330,21 @@ const isSiteScoped = computed(() => siteScope.value?.mode === 'site')
 
                 <!-- Hosted sites -->
                 <div>
-                    <span class="text-[10px] font-semibold text-zinc-600 uppercase tracking-wider">
+                    <span class="text-xs font-semibold text-zinc-600 uppercase tracking-wider">
                         Hosted sites
                     </span>
                     <div v-if="server.sites.length > 0" class="flex flex-wrap gap-1.5 mt-2">
                         <span
                             v-for="domain in server.sites"
                             :key="domain"
-                            class="px-2 py-0.5 rounded text-[10px] font-mono border border-white/5 bg-white/5 text-zinc-400"
+                            class="px-2 py-0.5 rounded text-xs font-mono border border-white/5 bg-white/5 text-zinc-400"
                         >
                             {{ domain }}
                         </span>
                     </div>
                     <p v-else class="text-xs text-zinc-600 mt-1.5">No sites linked.</p>
                 </div>
-            </div>
+            </GlassCard>
         </div>
     </div>
 

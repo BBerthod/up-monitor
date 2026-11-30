@@ -1,6 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { router, useForm } from '@inertiajs/vue3'
+import { Bouton, Icone } from '../../theme/src/vue'
+import ConfirmDialog from '@/Components/ConfirmDialog.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { formatDateTime } from '@/lib/format'
+import { TONE_TEXT, checkState } from '@/lib/state'
 
 interface Rule {
     type: string
@@ -9,10 +14,16 @@ interface Rule {
     message?: string
 }
 
+interface RuleDetail {
+    rule: string
+    passed?: boolean
+    message?: string
+}
+
 interface FunctionalCheckResult {
     status: 'passed' | 'failed'
     duration_ms: number
-    details: Rule[]
+    details: RuleDetail[]
     checked_at: string
 }
 
@@ -68,24 +79,23 @@ const runNow = (check: FunctionalCheck) => {
     })
 }
 
+const checkToDelete = ref<FunctionalCheck | null>(null)
+const showDeleteDialog = ref(false)
+
 const deleteCheck = (check: FunctionalCheck) => {
-    if (! confirm(`Delete "${check.name}"?`)) return
+    checkToDelete.value = check
+    showDeleteDialog.value = true
+}
+
+const confirmDeleteCheck = () => {
+    const check = checkToDelete.value
+    if (! check) return
     router.delete(route('monitors.functional-checks.destroy', [props.monitorId, check.id]), {
         preserveScroll: true,
     })
+    checkToDelete.value = null
 }
 
-const statusColor = (status: string) => ({
-    passed:  'text-emerald-400',
-    failed:  'text-red-400',
-    pending: 'text-slate-400',
-})[status] ?? 'text-slate-400'
-
-const statusDot = (status: string) => ({
-    passed:  'bg-emerald-400',
-    failed:  'bg-red-400',
-    pending: 'bg-slate-400',
-})[status] ?? 'bg-slate-400'
 
 const ruleNeedsValue = (type: string) => ! ['https_enforced', 'no_redirect', 'track_changes', 'no_disallow_all', 'is_valid_xml'].includes(type)
 
@@ -93,9 +103,6 @@ const typeLabel: Record<string, string> = {
     content: 'Content', redirect: 'Redirect', sitemap: 'Sitemap', robots_txt: 'Robots.txt',
 }
 
-const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
-    month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
-})
 </script>
 
 <template>
@@ -109,7 +116,7 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
             <!-- Summary row -->
             <div class="flex items-center gap-3 px-4 py-3 cursor-pointer hover:bg-white/5 transition-colors"
                 @click="expanded = expanded === check.id ? null : check.id">
-                <span :class="['w-2 h-2 rounded-full flex-shrink-0', statusDot(check.last_status)]"></span>
+                <StateDot :tone="checkState(check.last_status).tone" :label="checkState(check.last_status).label" decorative />
                 <div class="flex-1 min-w-0">
                     <div class="flex items-center gap-2">
                         <span class="text-sm font-medium text-white truncate">{{ check.name }}</span>
@@ -118,18 +125,15 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
                     <div class="text-xs text-slate-400 truncate">{{ check.resolved_url }}</div>
                 </div>
                 <div class="text-right flex-shrink-0">
-                    <div :class="['text-sm font-medium capitalize', statusColor(check.last_status)]">
-                        {{ check.last_status }}
+                    <div :class="['text-sm font-medium', TONE_TEXT[checkState(check.last_status).tone]]">
+                        {{ checkState(check.last_status).label }}
                     </div>
                     <div class="text-xs text-slate-500">
-                        {{ check.last_checked_at ? formatCheckedAt(check.last_checked_at) : 'Never' }}
+                        {{ check.last_checked_at ? formatDateTime(check.last_checked_at) : 'Never' }}
                     </div>
                 </div>
-                <svg class="w-4 h-4 text-slate-400 flex-shrink-0 transition-transform"
-                    :class="expanded === check.id ? 'rotate-180' : ''"
-                    viewBox="0 0 20 20" fill="currentColor">
-                    <path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z"/>
-                </svg>
+                <Icone nom="chevron-bas" taille="sm" class="text-slate-400 transition-transform"
+                    :class="expanded === check.id ? 'rotate-180' : ''" />
             </div>
 
             <!-- Expanded details -->
@@ -146,7 +150,7 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
                         </div>
                     </div>
                     <div v-if="check.last_result.details.length === 0 && check.last_result.status === 'failed'"
-                        class="text-xs text-red-400 px-2 py-1.5 bg-red-500/10 rounded">
+                        class="text-xs text-[var(--danger)] px-2 py-1.5 bg-red-500/10 rounded">
                         Error: check failed with exception
                     </div>
                 </div>
@@ -154,14 +158,12 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
 
                 <!-- Actions -->
                 <div class="flex items-center gap-2 pt-1">
-                    <button @click="runNow(check)"
-                        class="text-xs px-2.5 py-1 bg-white/10 hover:bg-white/20 text-white rounded transition-colors">
+                    <Bouton taille="petit" @click="runNow(check)">
                         Run now
-                    </button>
-                    <button @click="deleteCheck(check)"
-                        class="text-xs px-2.5 py-1 bg-red-500/10 hover:bg-red-500/20 text-red-400 rounded transition-colors">
+                    </Bouton>
+                    <Bouton variante="danger" taille="petit" @click="deleteCheck(check)">
                         Delete
-                    </button>
+                    </Bouton>
                     <span class="text-xs text-slate-500 ml-auto">Every {{ check.check_interval }}min</span>
                 </div>
             </div>
@@ -175,12 +177,12 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">Name</label>
                     <input v-model="addForm.name" type="text" placeholder="Page Best Deals"
-                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50" />
+                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-accent-trait/50" />
                 </div>
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">URL (relative or absolute)</label>
                     <input v-model="addForm.url" type="text" placeholder="/best-deals or https://..."
-                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50" />
+                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:border-accent-trait/50" />
                 </div>
             </div>
 
@@ -188,14 +190,14 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">Check type</label>
                     <select v-model="addForm.type"
-                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500/50">
+                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white focus:border-accent-trait/50">
                         <option v-for="(label, key) in typeLabel" :key="key" :value="key">{{ label }}</option>
                     </select>
                 </div>
                 <div>
                     <label class="block text-xs text-slate-400 mb-1">Interval (minutes)</label>
                     <input v-model.number="addForm.check_interval" type="number" min="5" max="1440"
-                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white focus:outline-none focus:border-emerald-500/50" />
+                        class="w-full bg-white/5 border border-white/10 rounded px-3 py-1.5 text-sm text-white focus:border-accent-trait/50" />
                 </div>
             </div>
 
@@ -205,34 +207,41 @@ const formatCheckedAt = (d: string) => new Date(d).toLocaleString('en-US', {
                 <div class="space-y-2">
                     <div v-for="(rule, i) in addForm.rules" :key="i" class="flex gap-2 items-center">
                         <select v-model="rule.type"
-                            class="bg-white/5 border border-white/10 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-500/50">
+                            class="bg-white/5 border border-white/10 rounded px-2 py-1.5 text-xs text-white focus:border-accent-trait/50">
                             <option v-for="rt in (ruleTypes[addForm.type] ?? [])" :key="rt" :value="rt">{{ rt }}</option>
                         </select>
                         <input v-if="ruleNeedsValue(rule.type)" v-model="rule.value" type="text" placeholder="value"
-                            class="flex-1 bg-white/5 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder-slate-500 focus:outline-none focus:border-emerald-500/50" />
+                            class="flex-1 bg-white/5 border border-white/10 rounded px-2 py-1.5 text-xs text-white placeholder-slate-500 focus:border-accent-trait/50" />
                         <span v-else class="flex-1 text-xs text-slate-500 italic">no value needed</span>
-                        <button @click="removeRule(i)" class="text-slate-400 hover:text-red-400 transition-colors text-xs">✕</button>
+                        <Bouton variante="discret" taille="petit" @click="removeRule(i)">✕</Bouton>
                     </div>
                 </div>
-                <button @click="addRule" class="mt-2 text-xs text-emerald-400 hover:text-emerald-300 transition-colors">+ Add rule</button>
+                <Bouton variante="discret" taille="petit" class="mt-2" @click="addRule">+ Add rule</Bouton>
             </div>
 
             <div class="flex gap-2">
-                <button @click="submitAdd" :disabled="addForm.processing"
-                    class="px-3 py-1.5 bg-emerald-500 hover:bg-emerald-600 text-white text-sm rounded transition-colors disabled:opacity-50">
+                <Bouton variante="primaire" :desactive="addForm.processing" @click="submitAdd">
                     Save check
-                </button>
-                <button @click="showAddForm = false"
-                    class="px-3 py-1.5 bg-white/10 hover:bg-white/20 text-white text-sm rounded transition-colors">
+                </Bouton>
+                <Bouton @click="showAddForm = false">
                     Cancel
-                </button>
+                </Bouton>
             </div>
         </div>
 
         <!-- Add button -->
-        <button v-if="!showAddForm" @click="showAddForm = true"
-            class="w-full py-2 border border-dashed border-white/20 hover:border-white/40 text-slate-400 hover:text-white text-sm rounded-lg transition-colors">
+        <Bouton v-if="!showAddForm" bloc @click="showAddForm = true">
             + Add functional check
-        </button>
+        </Bouton>
+
+        <ConfirmDialog
+            v-model:show="showDeleteDialog"
+            title="Delete functional check"
+            :message="`Delete '${checkToDelete?.name ?? ''}'? This action cannot be undone.`"
+            confirm-label="Delete"
+            variant="danger"
+            @confirm="confirmDeleteCheck"
+            @cancel="checkToDelete = null"
+        />
     </div>
 </template>

@@ -102,7 +102,7 @@ Un `resolved_at` non nul avec un insight ouvert = projection inbox désynchronis
 | Incident TIMEOUT jamais fermé | Zone morte : seuil d'ouverture ≠ complément du seuil de fermeture | `CheckService::checkThresholds()` |
 | Insight qui survit au rétablissement | Purge placée après le early return | `PerfRegressionDetector` (cf. `HealthDropDetector` pour le bon ordre) |
 | Incident `functional / Sitemap` permanent | `track_changes` traite un diff comme une panne | `SitemapChecker::trackChanges()` |
-| `min_urls: 0 URLs found` sur un sitemap valide | Le checker ne lisait que `<url>` ; un `<sitemapindex>` n'en contient aucun, et examplestore en imbrique **deux** niveaux | `SitemapChecker::extractUrls()` |
+| `min_urls: 0 URLs found` sur un sitemap valide | Le checker ne lisait que `<url>` ; un `<sitemapindex>` n'en contient aucun, et shopexample en imbrique **deux** niveaux | `SitemapChecker::extractUrls()` |
 | `Sitemap unreachable` sur un site sain | `sites.sitemap_path` pointe ailleurs que le vrai index — mesurer avant d'accuser le site | colonne `sites.sitemap_path` |
 | `WordPress 2` / une version de lib | La version était lue sur un asset ou sur la ligne de licence GPL du readme | `WordPressVersionService` |
 | `No consent platform` sur un site qui gate ses pubs | Seuls les CMP tiers étaient reconnus, pas Consent Mode v2 | `CmpDetector::hasConsentModeV2()` |
@@ -118,8 +118,8 @@ l'attention et il apprend à ignorer la catégorie entière.
 Avant de traiter un item comme un vrai problème, reproduire sa mesure à la main. Trois erreurs ont
 suffi à produire quatre faux positifs ce jour-là :
 
-- **Le mauvais conteneur.** `wp option get siteurl` d'abord, toujours. `parse-optical…` = webcompare.**fr**,
-  `index-1080p…` = **.de**, `reboot-solid-state…` = **.com**, `synthesize-cross-platform…` = **reviewsite**.
+- **Le mauvais conteneur.** `wp option get siteurl` d'abord, toujours. Les noms de conteneurs Dokploy
+  sont aléatoires et ne disent pas quel site ils servent.
   Interroger un conteneur au hasard avec un `Host:` ne donne pas le site voulu mais le vhost par défaut.
 - **Cloudflare devant l'origine.** Depuis un poste, un `curl` peut recevoir un challenge ou une version
   en cache. Tester depuis le serveur avec `--resolve <domaine>:443:127.0.0.1`.

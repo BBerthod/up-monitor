@@ -3,6 +3,7 @@
 namespace Database\Seeders;
 
 use App\Models\SmokeTestConfig;
+use App\Models\Team;
 use Illuminate\Database\Seeder;
 
 class SmokeTestConfigSeeder extends Seeder
@@ -49,7 +50,7 @@ class SmokeTestConfigSeeder extends Seeder
             ],
             [
                 'application_id' => 'example-humor',
-                'application_name' => 'Blague Humour',
+                'application_name' => 'Jokes Example',
                 'tests' => [
                     ['url' => 'https://example-humor.com/', 'expected_status' => 200, 'timeout_ms' => 5000],
                     ['url' => 'https://example-humor.com/sitemap.xml', 'expected_status' => 200, 'timeout_ms' => 5000],
@@ -58,9 +59,18 @@ class SmokeTestConfigSeeder extends Seeder
             ],
         ];
 
+        // Configurations belong to a team: seed them in the first one.
+        $team = Team::orderBy('id')->first();
+
+        if ($team === null) {
+            $this->command?->warn('SmokeTestConfigSeeder: no team, nothing seeded.');
+
+            return;
+        }
+
         foreach ($configs as $config) {
             SmokeTestConfig::updateOrCreate(
-                ['application_id' => $config['application_id']],
+                ['team_id' => $team->id, 'application_id' => $config['application_id']],
                 $config
             );
         }

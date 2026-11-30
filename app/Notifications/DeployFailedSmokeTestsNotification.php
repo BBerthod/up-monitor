@@ -30,10 +30,10 @@ class DeployFailedSmokeTestsNotification extends Notification implements ShouldQ
             ->values();
 
         $message = (new MailMessage)
-            ->subject("Deploy FAILED smoke tests — rolling back: {$this->deployEvent->application_name}")
+            ->subject("Deploy FAILED smoke tests: {$this->deployEvent->application_name}")
             ->error()
             ->line("Smoke tests FAILED for **{$this->deployEvent->application_name}**{$commit}.")
-            ->line('Automatic rollback has been triggered.');
+            ->line('No automatic rollback is performed. Check the deployment in Dokploy and roll back manually if needed.');
 
         foreach ($failedTests as $test) {
             $message->line("- `{$test['url']}`: {$test['error']}");

@@ -6,10 +6,11 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\PageMetric;
+use App\Models\SearchSeenPage;
 use App\Models\Site;
+use App\Support\SafeHttp;
 use App\Support\SitemapChildSelector;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -36,10 +37,16 @@ use Illuminate\Support\Facades\Log;
  *
  * WHY THE ABSENCE IS TRUSTWORTHY
  * ──────────────────────────────
- * page_metrics only stores pages above an impressions floor, so absence means
- * "below the floor" rather than a literal zero. That is the right reading here:
- * a page nobody sees and a page five people see are the same problem, and the
- * fix is the same too.
+ * "Seen" is the union of two stores. page_metrics holds pages above the
+ * content-decay impressions floor; search_seen_pages holds every page the
+ * page-only GSC request returned, with at least one impression and no floor.
+ * Reading page_metrics alone would call a page with 10 impressions a zombie,
+ * because it sits below that floor, so the second store exists to close that
+ * gap. Absence from both means Google returned no impression for the page over
+ * the window, which is the literal definition of "search has never seen it".
+ *
+ * The history guard still uses page_metrics only: it asks how long tracking has
+ * been running, and page_metrics is the longer-lived series.
  *
  * NOT AN ERROR, NOT URGENT
  * ────────────────────────
@@ -111,10 +118,19 @@ class ZombiePageService
         // Every page GSC has reported on at any point in the window. Using the
         // whole window rather than the latest run matters: a page that ranked
         // last month and dropped out is content decay's business, not ours.
+        //
+        // Two sources, because page_metrics alone cannot say "seen": it holds
+        // only pages above the content-decay impressions floor. search_seen_pages
+        // has no floor, so a page with 10 impressions counts as seen there.
         $seen = PageMetric::where('site', $site->primary_domain)
             ->where('captured_at', '>=', now()->subDays($minHistoryDays))
             ->distinct()
             ->pluck('page')
+            ->merge(
+                SearchSeenPage::where('site', $site->primary_domain)
+                    ->where('last_seen_at', '>=', now()->subDays($minHistoryDays))
+                    ->pluck('page'),
+            )
             ->map(fn (string $page): string => $this->normalise($page))
             ->flip();
 
@@ -226,7 +242,7 @@ class ZombiePageService
         }
 
         try {
-            $response = Http::timeout(30)
+            $response = SafeHttp::client()->timeout(30)
                 ->connectTimeout(10)
                 ->withHeaders(['User-Agent' => self::USER_AGENT])
                 ->get($sitemapUrl);
@@ -301,7 +317,7 @@ class ZombiePageService
         $host = strtolower($parts['host']);
 
         // str_starts_with + substr rather than ltrim: ltrim strips a character
-        // SET, so ltrim($host, 'www.') turns "webcompare.com" into "ebcompare.com".
+        // SET, so ltrim($host, 'www.') turns "wexample.com" into "example.com".
         if (str_starts_with($host, 'www.')) {
             $host = substr($host, 4);
         }

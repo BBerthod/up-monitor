@@ -18,7 +18,7 @@
 | [cold-cache-perf](./runbook-cold-cache-perf.md) | TTFB lent sur pages non-cachées | P2 | Incident example-shop cold-cache (continu) |
 | [impressions-crash](./runbook-impressions-crash.md) | Impressions GSC -30%+ sans erreur HTTP | P1 | Incident example.de 2026-04 (-82%) |
 | [cloudflare-rocket-loader](./runbook-cloudflare-rocket-loader.md) | GA4/GTM cassé sur sites CF | P2 | Incident GA4 silencieux |
-| [affiliate-evidence-gate](./runbook-affiliate-evidence-gate.md) | Décision SEO/conversion sans données GSC + GA4 + Amazon correctement filtrées | P1 | Faux diagnostics Webcompare/Reviewsite 2026 |
+| [affiliate-evidence-gate](./runbook-affiliate-evidence-gate.md) | Décision SEO/conversion sans données GSC + GA4 + Amazon correctement filtrées | P1 | Faux diagnostics Wexample/Toolsexample 2026 |
 | [dokploy-deploy-failed](./runbook-dokploy-deploy-failed.md) | Déploiement bloqué/échoué | P1/P2 | Generic |
 | [database-locked](./runbook-database-locked.md) | Postgres lent / locked / unreachable | P0 | Generic |
 | [redis-aof-corrupted](./runbook-redis-aof-corrupted.md) | Redis en crash-loop, AOF corrompu (worker/cache/queue cassés) | P1 | Incident 2026-06-08 (dev local, 1034 restarts) |

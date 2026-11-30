@@ -34,7 +34,9 @@ composer.phar
 # Claude Code
 CLAUDE.md
 CLAUDE.local.md
-.claude/
+.claude/*
+!.claude/settings.json
+!.claude/rules/
 MEMORY.md
 docs/plans/
 
@@ -52,3 +54,11 @@ SEO-PROMPT-*.txt
 
 # Local dev compose overrides
 docker-compose.override.yml
+
+# Internal working notes: they name real sites and are not part of the product
+plans/
+SEO-*.md
+
+# External watchdog Worker: local config and secrets
+infra/watchdog/wrangler.toml
+infra/watchdog/.dev.vars

@@ -8,6 +8,7 @@ use App\Models\KpiSnapshot;
 use App\Models\MonitorLighthouseScore;
 use App\Models\Site;
 use App\Services\HealthScoreService;
+use App\Services\SearchClicksService;
 use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -24,9 +25,10 @@ use Inertia\Response;
  *   The team is resolved from auth()->user()->team.
  *
  * • KPI snapshots: all sites and metrics are resolved by one
- *   KpiSnapshot::latestValuesFor() call. Calling latestFor() per (site, metric)
- *   instead cost sites × 6 queries — 28 for four sites — which is the bulk of
- *   what this page used to spend.
+ *   KpiSnapshot::latestValuesFor() call, each site reading only its own rows
+ *   (site_id). Calling latestFor() per (site, metric) instead cost sites × 6
+ *   queries — 28 for four sites — which is the bulk of what this page used to
+ *   spend.
  *
  * • Lighthouse: one GROUP BY MAX(id) query across all monitors — no N+1.
  *
@@ -45,7 +47,10 @@ class KpiTrendsController extends Controller
 {
     use FiltersBySiteScope;
 
-    public function __construct(private readonly HealthScoreService $healthScoreService) {}
+    public function __construct(
+        private readonly HealthScoreService $healthScoreService,
+        private readonly SearchClicksService $searchClicks,
+    ) {}
 
     public function index(): Response
     {
@@ -77,15 +82,26 @@ class KpiTrendsController extends Controller
 
         // ── Health scores (team-level, cached 5 min) ──────────────────────────
         // Index by the KPI site key (www-stripped hostname) for O(1) look-up.
+        // Entries carrying a site_id are indexed by it (two sites can share a
+        // hostname); the hostname only serves entries without one.
         $healthByKey = [];
+        $healthBySiteId = [];
         try {
             $healthData = $this->healthScoreService->scoreForTeam($team);
             foreach ($healthData['sites'] as $entry) {
-                $healthByKey[$entry['site']] = [
+                $health = [
                     'score' => $entry['score'],
                     'grade' => $entry['grade'],
                     'trend' => $entry['trend'],
+                    // Absent from a score cached by the previous release.
+                    'seo_trend' => $entry['seo_trend'] ?? null,
                 ];
+
+                if (($entry['site_id'] ?? null) !== null) {
+                    $healthBySiteId[$entry['site_id']] = $health;
+                } else {
+                    $healthByKey[$entry['site']] = $health;
+                }
             }
         } catch (\Throwable) {
             // Health score computation failure must not break the page.
@@ -109,13 +125,16 @@ class KpiTrendsController extends Controller
         ]);
 
         $latestValues = KpiSnapshot::latestValuesFor(
-            $siteKeys->values()->unique()->all(),
+            $siteKeys->all(),
             array_values($metrics),
         );
 
-        $sitesPayload = $sites->map(function (Site $site) use ($healthByKey, $metrics, $siteKeys, $latestValues): array {
+        // Google + Bing clicks over 28 days: one grouped query for every site.
+        $searchClicks = $this->searchClicks->forSites($sites->pluck('id'));
+
+        $sitesPayload = $sites->map(function (Site $site) use ($healthByKey, $healthBySiteId, $metrics, $siteKeys, $latestValues, $searchClicks): array {
             $siteKey = $siteKeys[$site->id];
-            $forSite = $latestValues[$siteKey] ?? [];
+            $forSite = $latestValues[$site->id] ?? [];
 
             $kpis = [];
 
@@ -128,7 +147,8 @@ class KpiTrendsController extends Controller
                 'name' => $site->alias ?: $site->resolvedPrimaryDomain(),
                 'domain' => $site->resolvedPrimaryDomain(),
                 'kpis' => $kpis,
-                'health_score' => $healthByKey[$siteKey] ?? null,
+                'search_clicks' => $searchClicks[$site->id],
+                'health_score' => $healthBySiteId[$site->id] ?? $healthByKey[$siteKey] ?? null,
             ];
         })->values()->all();
 

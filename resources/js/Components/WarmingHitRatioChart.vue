@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { formatMonthDay } from '@/lib/format'
+import { evenIndices, fitLabelCount } from '@/lib/chartAxis'
+import { useMeasuredWidth } from '@/Composables/useMeasuredWidth'
 
 interface ChartPoint {
     date: string
@@ -11,13 +14,18 @@ const props = defineProps<{
     chartData: ChartPoint[]
 }>()
 
-const viewBoxWidth = 800
+// The viewBox is as wide as the chart really is (1 unit = 1 px), so the 11 px labels stay 11 px on a phone;
+// below COMPACT_W the margins and the number of x labels shrink to fit.
+const COMPACT_W = 560
+const X_LABEL_PX = 60
 const viewBoxHeight = 200
-const paddingLeft = 50
-const paddingRight = 20
+const { el: chartBox, width: viewBoxWidth } = useMeasuredWidth(800)
+const compact = computed(() => viewBoxWidth.value < COMPACT_W)
+const paddingLeft = computed(() => (compact.value ? 40 : 50))
+const paddingRight = computed(() => (compact.value ? 24 : 20))
 const paddingTop = 10
 const paddingBottom = 30
-const chartWidth = viewBoxWidth - paddingLeft - paddingRight
+const chartWidth = computed(() => viewBoxWidth.value - paddingLeft.value - paddingRight.value)
 const chartHeight = viewBoxHeight - paddingTop - paddingBottom
 
 const gridLines = [0, 25, 50, 75, 100]
@@ -33,7 +41,7 @@ const points = computed<ScaledPoint[]>(() => {
     if (props.chartData.length === 0) return []
 
     return props.chartData.map((d, i) => {
-        const x = paddingLeft + (i / Math.max(props.chartData.length - 1, 1)) * chartWidth
+        const x = paddingLeft.value + (i / Math.max(props.chartData.length - 1, 1)) * chartWidth.value
         const y = paddingTop + chartHeight - (d.hit_ratio / 100) * chartHeight
         return { ...d, x, y }
     })
@@ -71,19 +79,11 @@ const areaPath = computed(() => {
 const xLabels = computed(() => {
     if (props.chartData.length <= 1) return []
 
-    const step = Math.max(1, Math.floor(props.chartData.length / 5))
-    const indices: number[] = []
-
-    for (let i = 0; i < props.chartData.length; i += step) {
-        indices.push(i)
-    }
-    // Always include the last point
-    if (indices[indices.length - 1] !== props.chartData.length - 1) {
-        indices.push(props.chartData.length - 1)
-    }
+    // Evenly spread, first and last point always labelled; fewer labels when the chart is narrow.
+    const indices = evenIndices(props.chartData.length, fitLabelCount(chartWidth.value, X_LABEL_PX, 6))
 
     return indices.map((idx) => {
-        const x = paddingLeft + (idx / Math.max(props.chartData.length - 1, 1)) * chartWidth
+        const x = paddingLeft.value + (idx / Math.max(props.chartData.length - 1, 1)) * chartWidth.value
         const date = new Date(props.chartData[idx].date)
         const label = `${months[date.getMonth()]} ${date.getDate()}`
         return { x, label }
@@ -192,14 +192,21 @@ function formatTooltipDate(d: string): string {
 }
 
 function hitRatioColor(ratio: number): string {
-    if (ratio >= 80) return '#10b981'
-    if (ratio >= 50) return '#f59e0b'
-    return '#ef4444'
+    if (ratio >= 80) return 'var(--etat-ok)'
+    if (ratio >= 50) return 'var(--etat-avert)'
+    return 'var(--etat-erreur)'
 }
+
+const ariaLabel = computed(() => {
+    const data = props.chartData
+    if (data.length === 0) return 'Cache hit ratio chart: no data.'
+    const ratios = data.map((d) => d.hit_ratio)
+    return `Cache hit ratio chart from ${formatMonthDay(data[0].date)} to ${formatMonthDay(data[data.length - 1].date)}: ${data.length} run${data.length === 1 ? '' : 's'}, latest ${data[data.length - 1].hit_ratio}%, minimum ${Math.min(...ratios)}%, maximum ${Math.max(...ratios)}%.`
+})
 </script>
 
 <template>
-    <div class="relative">
+    <div :ref="(e) => (chartBox = e as HTMLElement | null)" class="relative">
         <div
             v-if="chartData.length === 0"
             class="flex items-center justify-center h-[200px] text-slate-500 text-sm"
@@ -213,16 +220,18 @@ function hitRatioColor(ratio: number): string {
             :viewBox="`0 0 ${viewBoxWidth} ${viewBoxHeight}`"
             preserveAspectRatio="xMidYMid meet"
             class="w-full h-auto"
+            role="img"
+            :aria-label="ariaLabel"
         >
             <defs>
                 <linearGradient id="hitRatioGradient" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stop-color="#10b981" stop-opacity="0.2" />
-                    <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                    <stop offset="0%" stop-color="var(--accent-trait)" stop-opacity="0.2" />
+                    <stop offset="100%" stop-color="var(--accent-trait)" stop-opacity="0" />
                 </linearGradient>
                 <linearGradient id="hitRatioLineGradient" x1="0%" y1="0%" x2="0%" y2="100%">
-                    <stop offset="0%" stop-color="#10b981" stop-opacity="0.6" />
-                    <stop offset="50%" stop-color="#10b981" stop-opacity="0.3" />
-                    <stop offset="100%" stop-color="#10b981" stop-opacity="0" />
+                    <stop offset="0%" stop-color="var(--accent-trait)" stop-opacity="0.6" />
+                    <stop offset="50%" stop-color="var(--accent-trait)" stop-opacity="0.3" />
+                    <stop offset="100%" stop-color="var(--accent-trait)" stop-opacity="0" />
                 </linearGradient>
             </defs>
 
@@ -241,7 +250,7 @@ function hitRatioColor(ratio: number): string {
                     :x="paddingLeft - 8"
                     :y="paddingTop + chartHeight - (val / 100) * chartHeight + 4"
                     text-anchor="end"
-                    style="font-size: 11px; fill: #64748b"
+                    style="font-size: 11px; fill: var(--faible)"
                 >{{ val }}%</text>
             </g>
 
@@ -252,7 +261,7 @@ function hitRatioColor(ratio: number): string {
                 :x="label.x"
                 :y="viewBoxHeight - 5"
                 text-anchor="middle"
-                style="font-size: 11px; fill: #64748b"
+                style="font-size: 11px; fill: var(--faible)"
             >{{ label.label }}</text>
 
             <!-- Area fill -->
@@ -262,7 +271,7 @@ function hitRatioColor(ratio: number): string {
             <path
                 :d="linePath"
                 fill="none"
-                stroke="#10b981"
+                stroke="var(--accent-trait)"
                 stroke-width="2"
                 stroke-linecap="round"
                 stroke-linejoin="round"
@@ -286,8 +295,8 @@ function hitRatioColor(ratio: number): string {
                 :cx="tooltip.point.x"
                 :cy="tooltip.point.y"
                 r="5"
-                fill="#10b981"
-                stroke="rgba(255,255,255,0.3)"
+                fill="var(--accent-trait)"
+                stroke="color-mix(in srgb, var(--texte) 30%, transparent)"
                 stroke-width="2"
             />
 
@@ -322,15 +331,8 @@ function hitRatioColor(ratio: number): string {
         >
             <div
                 v-if="tooltip.show && tooltip.point"
-                class="fixed z-50 px-4 py-3 rounded-xl pointer-events-none shadow-2xl min-w-[160px]"
-                :style="{
-                    left: `${tooltip.x}px`,
-                    top: `${tooltip.y}px`,
-                    background: 'linear-gradient(135deg, rgba(26, 26, 29, 0.95) 0%, rgba(17, 17, 19, 0.98) 100%)',
-                    backdropFilter: 'blur(12px)',
-                    border: '1px solid rgba(255, 255, 255, 0.1)',
-                    boxShadow: '0 8px 32px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.05)',
-                }"
+                class="verre-flottant infobulle-opaque fixed z-50 px-4 py-3 rounded-carte border border-bord-verre pointer-events-none min-w-[160px]"
+                :style="{ left: `${tooltip.x}px`, top: `${tooltip.y}px` }"
             >
                 <div class="text-xs font-medium text-slate-400 mb-2 tracking-wide uppercase">
                     {{ formatTooltipDate(tooltip.point.date) }}

@@ -43,7 +43,7 @@ class StoreWarmSiteRequest extends FormRequest
             'sitemap_url' => 'nullable|url|required_if:mode,sitemap',
             'urls' => 'nullable|array|max:500|required_if:mode,urls',
             'urls.*' => 'exclude_if:mode,sitemap|url',
-            'frequency_minutes' => ['required', 'integer', Rule::in([15, 30, 60, 120, 360, 720, 1440])],
+            'frequency_minutes' => ['required', 'integer', Rule::in([15, 30, 50, 60, 120, 360, 720, 1440])],
             'max_urls' => 'required|integer|min:1|max:500',
             'custom_headers' => ['nullable', 'array', 'max:10', new HttpHeadersMap],
             'timeout_seconds' => 'sometimes|nullable|integer|min:5|max:60',

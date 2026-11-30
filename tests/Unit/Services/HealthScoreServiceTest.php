@@ -64,20 +64,6 @@ class HealthScoreServiceTest extends TestCase
         $this->assertArrayHasKey('breakdown', $result);
     }
 
-    public function test_seo_available_is_false_when_no_kpi_snapshot_exists(): void
-    {
-        $monitor = Monitor::factory()->create([
-            'url' => 'https://example.com',
-        ]);
-
-        $result = $this->service->scoreForMonitor($monitor);
-
-        $this->assertFalse($result['breakdown']['seo']['available']);
-        $this->assertNull($result['breakdown']['seo']['position']);
-        // Neutral SEO score is 50.
-        $this->assertEquals(50, $result['breakdown']['seo']['score']);
-    }
-
     public function test_perf_available_is_false_when_no_lighthouse_score_exists(): void
     {
         $monitor = Monitor::factory()->create([
@@ -89,6 +75,50 @@ class HealthScoreServiceTest extends TestCase
         $this->assertFalse($result['breakdown']['perf']['available']);
         $this->assertNull($result['breakdown']['perf']['performance']);
         $this->assertEquals(50, $result['breakdown']['perf']['score']);
+    }
+
+    public function test_perf_ignores_a_latest_run_older_than_the_max_age(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id, 'performance' => 30, 'benchmark_index' => 1300, 'scored_at' => now()->subDays(31),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertFalse($result['breakdown']['perf']['available']);
+        $this->assertNull($result['breakdown']['perf']['performance']);
+        $this->assertEquals(50, $result['breakdown']['perf']['score']);
+        $this->assertNotContains('perf', $result['coverage']['available']);
+        $this->assertContains('perf', $result['coverage']['missing']);
+    }
+
+    public function test_perf_still_uses_a_latest_run_within_the_max_age(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id, 'performance' => 30, 'benchmark_index' => 1300, 'scored_at' => now()->subDays(29),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['perf']['available']);
+        $this->assertEquals(30, $result['breakdown']['perf']['performance']);
+        $this->assertContains('perf', $result['coverage']['available']);
+    }
+
+    public function test_perf_recent_window_is_unaffected_by_the_max_age(): void
+    {
+        config(['monitoring.health.perf_max_age_days' => 1]);
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id, 'performance' => 60, 'benchmark_index' => 1300, 'scored_at' => now()->subDays(3),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['perf']['available']);
+        $this->assertEquals(60, $result['breakdown']['perf']['performance']);
     }
 
     public function test_perf_keeps_previous_score_when_latest_psi_worker_is_much_slower(): void
@@ -104,10 +134,10 @@ class HealthScoreServiceTest extends TestCase
 
         $result = $this->service->scoreForMonitor($monitor);
 
-        $this->assertSame(85, $result['breakdown']['perf']['performance']);
+        $this->assertEquals(85, $result['breakdown']['perf']['performance']);
     }
 
-    public function test_perf_uses_latest_score_when_workers_are_comparable(): void
+    public function test_perf_uses_median_when_workers_are_comparable(): void
     {
         $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
 
@@ -120,7 +150,7 @@ class HealthScoreServiceTest extends TestCase
 
         $result = $this->service->scoreForMonitor($monitor);
 
-        $this->assertSame(56, $result['breakdown']['perf']['performance']);
+        $this->assertEquals(70.5, $result['breakdown']['perf']['performance']);
     }
 
     public function test_ttfb_available_is_false_when_no_kpi_snapshot_exists(): void
@@ -150,7 +180,7 @@ class HealthScoreServiceTest extends TestCase
 
     public function test_grade_is_a_for_near_perfect_monitor(): void
     {
-        // Build a monitor that scores well on all four dimensions.
+        // Build a monitor that scores well on every scored dimension.
         $monitor = Monitor::factory()->create([
             'url' => 'https://example.com',
         ]);
@@ -170,7 +200,7 @@ class HealthScoreServiceTest extends TestCase
         $kpiCollector = app(KpiCollector::class);
         $site = $kpiCollector->siteNameFromUrl($monitor->url);
 
-        // SEO: position 1 → score 100.
+        // Position 1: reported as information, not part of the score.
         KpiSnapshot::create([
             'site' => $site,
             'source' => KpiSource::GSC->value,
@@ -234,9 +264,38 @@ class HealthScoreServiceTest extends TestCase
 
         $this->assertSame(['uptime'], $result['coverage']['available']);
         $this->assertEqualsCanonicalizing(
-            ['seo', 'perf', 'ttfb'],
+            ['perf', 'ttfb'],
             $result['coverage']['missing'],
         );
+    }
+
+    public function test_coverage_ratio_is_one_when_every_core_dimension_has_data(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        KpiSnapshot::create([
+            'site' => 'example.com',
+            'source' => KpiSource::TTFB->value,
+            'metric' => 'ttfb_p95_ms',
+            'value' => 100.0,
+            'period_days' => 1,
+            'captured_at' => now()->subHours(1),
+        ]);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id,
+            'performance' => 90,
+            'scored_at' => now()->subHours(1),
+        ]);
+
+        $this->assertSame(1.0, $this->service->scoreForMonitor($monitor)['coverage']['ratio']);
+    }
+
+    public function test_coverage_ratio_is_the_covered_share_of_core_weight(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        // Only uptime has data: 0.40 of 0.70 core weight.
+        $this->assertSame(0.5714, $this->service->scoreForMonitor($monitor)['coverage']['ratio']);
     }
 
     public function test_unavailable_dimensions_report_zero_effective_weight(): void
@@ -247,7 +306,6 @@ class HealthScoreServiceTest extends TestCase
 
         $result = $this->service->scoreForMonitor($monitor);
 
-        $this->assertSame(0.0, $result['breakdown']['seo']['weight']);
         $this->assertSame(0.0, $result['breakdown']['perf']['weight']);
         $this->assertSame(0.0, $result['breakdown']['ttfb']['weight']);
         $this->assertSame(1.0, $result['breakdown']['uptime']['weight']);
@@ -264,6 +322,268 @@ class HealthScoreServiceTest extends TestCase
 
         $this->assertEquals($monitor->id, $result['monitor_id']);
         $this->assertEquals('example-site', $result['name']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // TTFB / perf rolling median (false-alert suppression)
+    // ──────────────────────────────────────────────────────────────────────
+
+    public function test_ttfb_score_uses_median_so_one_slow_night_does_not_collapse_the_grade(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $site = app(KpiCollector::class)->siteNameFromUrl($monitor->url);
+
+        for ($i = 6; $i >= 1; $i--) {
+            KpiSnapshot::create([
+                'site' => $site,
+                'source' => KpiSource::TTFB->value,
+                'metric' => 'ttfb_p95_ms',
+                'value' => 200.0,
+                'period_days' => 1,
+                'captured_at' => now()->subDays($i),
+            ]);
+        }
+
+        // A single 03:00 capture at 5000 ms used to be latestFor() and scored 20.
+        KpiSnapshot::create([
+            'site' => $site,
+            'source' => KpiSource::TTFB->value,
+            'metric' => 'ttfb_p95_ms',
+            'value' => 5000.0,
+            'period_days' => 1,
+            'captured_at' => now(),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['ttfb']['available']);
+        $this->assertEquals(200.0, $result['breakdown']['ttfb']['p95_ms']);
+        $this->assertEquals(100, $result['breakdown']['ttfb']['score']);
+    }
+
+    public function test_ttfb_score_stays_poor_when_the_whole_window_is_slow(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $site = app(KpiCollector::class)->siteNameFromUrl($monitor->url);
+
+        for ($i = 6; $i >= 0; $i--) {
+            KpiSnapshot::create([
+                'site' => $site,
+                'source' => KpiSource::TTFB->value,
+                'metric' => 'ttfb_p95_ms',
+                'value' => 800.0,
+                'period_days' => 1,
+                'captured_at' => now()->subDays($i),
+            ]);
+        }
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['ttfb']['available']);
+        $this->assertEquals(800.0, $result['breakdown']['ttfb']['p95_ms']);
+        $this->assertEquals(20, $result['breakdown']['ttfb']['score']);
+    }
+
+    public function test_ttfb_falls_back_to_latest_snapshot_when_the_window_is_empty(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $site = app(KpiCollector::class)->siteNameFromUrl($monitor->url);
+
+        KpiSnapshot::create([
+            'site' => $site,
+            'source' => KpiSource::TTFB->value,
+            'metric' => 'ttfb_p95_ms',
+            'value' => 200.0,
+            'period_days' => 1,
+            'captured_at' => now()->subDays(14),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['ttfb']['available']);
+        $this->assertEquals(200.0, $result['breakdown']['ttfb']['p95_ms']);
+        $this->assertEquals(100, $result['breakdown']['ttfb']['score']);
+    }
+
+    public function test_perf_score_uses_median_so_one_noisy_run_does_not_collapse_the_grade(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        for ($i = 6; $i >= 1; $i--) {
+            MonitorLighthouseScore::factory()->create([
+                'monitor_id' => $monitor->id,
+                'performance' => 90,
+                'benchmark_index' => 1300,
+                'scored_at' => now()->subDays($i),
+            ]);
+        }
+
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id,
+            'performance' => 20,
+            'benchmark_index' => 1280,
+            'scored_at' => now(),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['perf']['available']);
+        $this->assertEquals(90, $result['breakdown']['perf']['performance']);
+        $this->assertEquals(90, $result['breakdown']['perf']['score']);
+    }
+
+    public function test_perf_score_stays_poor_when_the_whole_window_is_slow(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        for ($i = 6; $i >= 0; $i--) {
+            MonitorLighthouseScore::factory()->create([
+                'monitor_id' => $monitor->id,
+                'performance' => 40,
+                'benchmark_index' => 1300,
+                'scored_at' => now()->subDays($i),
+            ]);
+        }
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertTrue($result['breakdown']['perf']['available']);
+        $this->assertEquals(40, $result['breakdown']['perf']['performance']);
+        $this->assertEquals(40, $result['breakdown']['perf']['score']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────
+    // SEO is no longer part of the score
+    // ──────────────────────────────────────────────────────────────────────
+
+    private function seedUptime(Monitor $monitor, int $up, int $down, int $daysAgo = 0): void
+    {
+        $checks = array_merge(
+            array_fill(0, $up, CheckStatus::UP),
+            array_fill(0, $down, CheckStatus::DOWN),
+        );
+
+        foreach ($checks as $i => $status) {
+            MonitorCheck::create([
+                'monitor_id' => $monitor->id,
+                'status' => $status,
+                'response_time_ms' => 200,
+                'status_code' => $status === CheckStatus::UP ? 200 : 500,
+                'checked_at' => now()->subDays($daysAgo)->subMinutes($i + 1),
+            ]);
+        }
+    }
+
+    private function gscSnapshot(string $site, string $metric, float $value, int $daysAgo = 0): void
+    {
+        KpiSnapshot::create([
+            'site' => $site,
+            'source' => KpiSource::GSC->value,
+            'metric' => $metric,
+            'value' => $value,
+            'period_days' => 28,
+            'captured_at' => now()->subDays($daysAgo)->subMinutes(5),
+        ]);
+    }
+
+    public function test_position_does_not_change_the_score(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $this->seedUptime($monitor, 20, 0);
+
+        $this->gscSnapshot('example.com', 'position_28d', 3.0);
+        $good = $this->service->scoreForMonitor($monitor);
+
+        KpiSnapshot::query()->delete();
+        $this->gscSnapshot('example.com', 'position_28d', 70.0);
+        $bad = $this->service->scoreForMonitor($monitor);
+
+        $this->assertSame($good['score'], $bad['score']);
+        $this->assertSame(3.0, $good['seo_trend']['position']);
+        $this->assertSame(70.0, $bad['seo_trend']['position']);
+    }
+
+    public function test_breakdown_has_no_seo_dimension(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        $this->assertArrayNotHasKey('seo', $result['breakdown']);
+        $this->assertNotContains('seo', $result['coverage']['available']);
+        $this->assertNotContains('seo', $result['coverage']['missing']);
+    }
+
+    public function test_core_weights_renormalise_without_seo(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $this->seedUptime($monitor, 20, 0);
+
+        KpiSnapshot::create([
+            'site' => 'example.com',
+            'source' => KpiSource::TTFB->value,
+            'metric' => 'ttfb_p95_ms',
+            'value' => 100.0,
+            'period_days' => 1,
+            'captured_at' => now()->subHours(1),
+        ]);
+        MonitorLighthouseScore::factory()->create([
+            'monitor_id' => $monitor->id,
+            'performance' => 0,
+            'scored_at' => now()->subHours(1),
+        ]);
+
+        $result = $this->service->scoreForMonitor($monitor);
+
+        // (0.40 * 100 + 0.20 * 0 + 0.10 * 100) / 0.70 = 71.4
+        $this->assertSame(71, $result['score']);
+    }
+
+    public function test_result_exposes_seo_trend(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $this->gscSnapshot('example.com', 'clicks_28d', 100, 0);
+        $this->gscSnapshot('example.com', 'clicks_28d', 80, 28);
+
+        $trend = $this->service->scoreForMonitor($monitor)['seo_trend'];
+
+        foreach (['level', 'metric', 'current', 'previous', 'change_pct', 'adjusted_pct', 'seasonally_adjusted', 'position'] as $key) {
+            $this->assertArrayHasKey($key, $trend);
+        }
+        $this->assertSame('strong_up', $trend['level']);
+    }
+
+    public function test_site_without_gsc_has_insufficient_seo_trend(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+
+        $trend = $this->service->scoreForMonitor($monitor)['seo_trend'];
+
+        $this->assertSame('insufficient_data', $trend['level']);
+        $this->assertNull($trend['metric']);
+        $this->assertNull($trend['position']);
+    }
+
+    public function test_trend_follows_uptime_only(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $this->seedUptime($monitor, 10, 0, 0);
+        $this->seedUptime($monitor, 10, 0, 10);
+
+        // Position collapses; it must not move the trend arrow.
+        $this->gscSnapshot('example.com', 'position_28d', 2.0, 20);
+        $this->gscSnapshot('example.com', 'position_28d', 60.0, 0);
+
+        $this->assertSame('flat', $this->service->scoreForMonitor($monitor)['trend']);
+    }
+
+    public function test_trend_detects_uptime_drop(): void
+    {
+        $monitor = Monitor::factory()->create(['url' => 'https://example.com']);
+        $this->seedUptime($monitor, 9, 1, 0);
+        $this->seedUptime($monitor, 10, 0, 10);
+
+        $this->assertSame('down', $this->service->scoreForMonitor($monitor)['trend']);
     }
 
     // ──────────────────────────────────────────────────────────────────────

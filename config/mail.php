@@ -115,4 +115,22 @@ return [
         'name' => env('MAIL_FROM_NAME', 'Example'),
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Markdown Mail Settings
+    |--------------------------------------------------------------------------
+    |
+    | The "up" theme (resources/views/vendor/mail/html/themes/up.css) carries
+    | the Radiank design system palette, radii and fonts. Mail clients cannot
+    | read CSS variables, so its values are written out.
+    |
+    */
+
+    'markdown' => [
+        'theme' => 'up',
+        'paths' => [
+            resource_path('views/vendor/mail'),
+        ],
+    ],
+
 ];

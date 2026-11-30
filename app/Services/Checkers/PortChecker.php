@@ -12,6 +12,8 @@ use App\Support\UrlSafetyValidator;
 
 class PortChecker implements MonitorChecker
 {
+    protected int $connectTimeoutS = 10;
+
     public function check(Monitor $monitor): CheckResult
     {
         $host = $this->extractHost($monitor->url);
@@ -20,7 +22,7 @@ class PortChecker implements MonitorChecker
 
         // SSRF guard — validate the hostname before opening a TCP socket.
         try {
-            UrlSafetyValidator::assertSafe("https://{$host}");
+            $ips = UrlSafetyValidator::resolveSafe("https://{$host}");
         } catch (UnsafeUrlException) {
             return new CheckResult(
                 status: CheckStatus::DOWN,
@@ -30,12 +32,16 @@ class PortChecker implements MonitorChecker
             );
         }
 
+        // Connect to the address that was just validated: resolving the hostname
+        // a second time would let a rebinding DNS answer swap it.
+        $address = str_contains($ips[0], ':') ? "[{$ips[0]}]" : $ips[0];
+
         try {
             $socket = @stream_socket_client(
-                "tcp://{$host}:{$port}",
+                "tcp://{$address}:{$port}",
                 $errno,
                 $errstr,
-                10,
+                $this->connectTimeoutS,
                 STREAM_CLIENT_CONNECT,
             );
 

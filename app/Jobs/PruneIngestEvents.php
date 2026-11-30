@@ -2,7 +2,9 @@
 
 namespace App\Jobs;
 
+use App\Enums\IngestIssueStatus;
 use App\Models\IngestEvent;
+use App\Models\IngestIssue;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -36,6 +38,25 @@ class PruneIngestEvents implements ShouldQueue
         if ($total > 0) {
             Log::info('PruneIngestEvents: deleted old ingest events', [
                 'count' => $total,
+                'retention_days' => $retentionDays,
+            ]);
+        }
+
+        // Ignored issues are kept: deleting them would let the noise come back.
+        $issuesTotal = 0;
+
+        do {
+            $deleted = IngestIssue::where('status', '!=', IngestIssueStatus::IGNORED->value)
+                ->where('last_seen_at', '<', $cutoff)
+                ->limit(1000)
+                ->delete();
+
+            $issuesTotal += $deleted;
+        } while ($deleted > 0);
+
+        if ($issuesTotal > 0) {
+            Log::info('PruneIngestEvents: deleted old ingest issues', [
+                'count' => $issuesTotal,
                 'retention_days' => $retentionDays,
             ]);
         }

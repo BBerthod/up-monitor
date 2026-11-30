@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { Link } from '@inertiajs/vue3'
+import StateDot from '@/Components/StateDot.vue'
 import TriageItem from './TriageItem.vue'
 import type { TriageItemData } from './TriageItem.vue'
 
@@ -39,20 +40,20 @@ const totalMonitors = computed(() => props.availability?.monitors_total ?? 0)
 
 <template>
     <!-- Calm state: contract to single line, no decorative colour -->
-    <div v-if="isCalm" class="flex items-center gap-2.5 py-2.5 px-4 rounded-md bg-[var(--color-surface-0)] border border-[var(--color-border)]">
-        <span class="status-dot online" />
+    <div v-if="isCalm" class="flex items-center gap-2.5 py-2.5 px-4 carte">
+        <StateDot tone="ok" label="Nothing to address" decorative />
         <span class="text-sm text-[var(--color-text-secondary)] font-medium">Nothing to address</span>
         <span class="text-[var(--color-text-faint)] text-sm">—</span>
         <span class="text-sm text-[var(--color-text-muted)]">{{ totalUp }}/{{ totalMonitors }} monitors up · 0 open incidents</span>
     </div>
 
     <!-- Active state: banner with items -->
-    <div v-else class="rounded-md bg-[var(--color-surface-0)] border border-[var(--color-border)] overflow-hidden">
+    <div v-else class="carte overflow-hidden">
         <!-- Header -->
         <div class="flex items-center justify-between px-4 py-2.5 border-b border-[var(--color-border)]">
             <div class="flex items-center gap-2">
                 <span class="section-label !text-[var(--color-text-secondary)]">To address now</span>
-                <span v-if="counts?.total" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded text-[10px] font-bold bg-[var(--color-danger)]/15 text-[var(--color-danger)] border border-[var(--color-danger)]/25">
+                <span v-if="counts?.total" class="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 rounded text-xs font-bold bg-[var(--color-danger)]/8 text-[var(--danger)] border border-[var(--color-danger)]/25">
                     {{ counts.total }}
                 </span>
             </div>

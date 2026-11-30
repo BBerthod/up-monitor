@@ -5,6 +5,7 @@ namespace Tests\Feature\Console;
 use App\Enums\CheckStatus;
 use App\Enums\IncidentCause;
 use App\Enums\InsightType;
+use App\Events\IncidentResolved;
 use App\Models\FunctionalCheck;
 use App\Models\Insight;
 use App\Models\Monitor;
@@ -12,6 +13,8 @@ use App\Models\MonitorCheck;
 use App\Models\MonitorIncident;
 use App\Models\Team;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Event;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -429,5 +432,43 @@ class ResolveStaleIncidentsCommandTest extends TestCase
 
         $incident->refresh();
         $this->assertNull($incident->resolved_at, 'An active, still-DOWN monitor below the hard cap must not be resolved');
+    }
+
+    #[DataProvider('timeoutChecks')]
+    public function test_soft_net_preserves_timeout_until_latest_check_recovers(int $responseTimeMs, ?int $criticalThresholdMs, int $ageHours, bool $active, bool $resolved): void
+    {
+        $this->travelTo(now()->startOfSecond());
+        Event::fake([IncidentResolved::class]);
+        $monitor = Monitor::factory()->create([
+            'url' => 'http://example.com',
+            'critical_threshold_ms' => $criticalThresholdMs,
+            'is_active' => $active,
+        ]);
+        MonitorCheck::factory()->for($monitor)->create([
+            'status' => CheckStatus::UP,
+            'response_time_ms' => $responseTimeMs,
+            'checked_at' => now()->subMinute(),
+        ]);
+        $incident = MonitorIncident::factory()->for($monitor)->create([
+            'cause' => IncidentCause::TIMEOUT,
+            'started_at' => now()->subHours($ageHours),
+        ]);
+
+        $this->artisan('incidents:resolve-stale', ['--force' => true])->assertExitCode(0);
+
+        $this->assertSame($resolved, $incident->fresh()->resolved_at !== null);
+        Event::assertDispatchedTimes(IncidentResolved::class, $resolved ? 1 : 0);
+    }
+
+    public static function timeoutChecks(): array
+    {
+        return [
+            'still slow' => [600, 500, 30, true, false],
+            'at critical threshold' => [500, 500, 30, true, false],
+            'recovered latency' => [499, 500, 30, true, true],
+            'threshold removed' => [600, null, 30, true, true],
+            'hard cap overrides slow check' => [600, 500, 200, true, true],
+            'inactive monitor with slow check' => [600, 500, 30, false, true],
+        ];
     }
 }

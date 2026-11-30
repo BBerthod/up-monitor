@@ -29,6 +29,13 @@ use Illuminate\Support\Facades\Log;
  * bug). The health_score snapshot is keyed by site hostname (not monitor_id), so a
  * single HEALTH_DROP per site is both correct and sufficient.
  *
+ * FORMULA CHANGES
+ * ────────────────
+ * Snapshots carry meta.formula (HealthScoreService::FORMULA_VERSION; absent = 1).
+ * Two snapshots from different formulas are not comparable: the step between
+ * them is the formula, not the site. Nothing is raised then, though the open
+ * insight is still purged above, since it described the old formula.
+ *
  * Idempotence strategy (two layers):
  *  1. At the start of detectForMonitor() all non-acknowledged HEALTH_DROP rows for
  *     the SITE are deleted (not just for this monitor). This is safe because
@@ -45,7 +52,7 @@ class HealthDropDetector
     public function detectForMonitor(Monitor $monitor): int
     {
         $site = $this->siteFromMonitor($monitor);
-        $snapshots = KpiSnapshot::where('site', $site)
+        $snapshots = KpiSnapshot::forSite($site, $monitor->site_id)
             ->where('source', KpiSource::CUSTOM->value)
             ->where('metric', 'health_score')
             ->latest('captured_at')
@@ -59,7 +66,21 @@ class HealthDropDetector
         $currentGrade = $this->gradeFromSnapshot($current);
         $previousGrade = $this->gradeFromSnapshot($previous);
 
-        $siteScope = fn ($query) => $query->where('site', $site);
+        // Insight reads here drop the global scope, and a hostname is free text two
+        // teams can both declare: the purge and the guard below are held to this
+        // monitor's team and site. A monitor with a site also takes its team's rows
+        // written before it was linked (site_id NULL); a monitor without a site only
+        // touches the rows written without a site, like the snapshots it reads.
+        $siteScope = fn ($query) => $query
+            ->where('site', $site)
+            ->where('team_id', $monitor->team_id)
+            ->when(
+                $monitor->site_id !== null,
+                fn ($query) => $query->where(fn ($query) => $query
+                    ->where('site_id', $monitor->site_id)
+                    ->orWhereNull('site_id')),
+                fn ($query) => $query->whereNull('site_id'),
+            );
 
         $firstDetectedAt = Insight::firstDetectedAtForOpen(InsightType::HEALTH_DROP, $siteScope);
 
@@ -69,6 +90,10 @@ class HealthDropDetector
         // the triple-email bug to re-emerge. See class docblock for full rationale.
         Insight::openUnacknowledgedOfType(InsightType::HEALTH_DROP, $siteScope)
             ->delete();
+
+        if (($current->meta['formula'] ?? 1) !== ($previous->meta['formula'] ?? 1)) {
+            return 0;
+        }
 
         if (self::GRADE_RANK[$currentGrade] >= self::GRADE_RANK[$previousGrade]) {
             return 0;
@@ -96,10 +121,7 @@ class HealthDropDetector
         // Guard against the parallel-dispatch race: if another monitor for this site
         // already inserted a HEALTH_DROP since the purge above (same-second window),
         // skip creation to avoid the duplicate-notification bug.
-        $alreadyExists = Insight::withoutGlobalScopes()
-            ->where('site', $site)
-            ->where('type', InsightType::HEALTH_DROP->value)
-            ->whereNull('acknowledged_at')
+        $alreadyExists = Insight::openUnacknowledgedOfType(InsightType::HEALTH_DROP, $siteScope)
             ->exists();
 
         if ($alreadyExists) {

@@ -169,6 +169,7 @@ class AdSenseCollector
         foreach ($metrics as $metric => $value) {
             KpiSnapshot::create([
                 'site' => $site->primary_domain,
+                'site_id' => $site->id,
                 'source' => KpiSource::ADSENSE->value,
                 'metric' => $metric,
                 'value' => $value,

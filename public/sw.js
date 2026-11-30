@@ -1,22 +1,28 @@
-const STATIC_CACHE = 'up-static-v3'
-const API_CACHE = 'up-api-v1'
+// No need to bump this for a changed file: fixed-URL assets are revalidated in the
+// background and /build/ files are named by their hash.
+const STATIC_CACHE = 'up-static-v7'
 const OFFLINE_URL = '/offline.html'
 
 // Assets to pre-cache on install
 const PRECACHE_ASSETS = [
     OFFLINE_URL,
+    // What the offline page itself needs: fonts and topographic relief.
+    '/relief-topo.svg',
+    '/fonts/ibm-plex-sans-latin-400-normal.woff2',
+    '/fonts/ibm-plex-sans-latin-500-normal.woff2',
+    '/fonts/ibm-plex-sans-latin-600-normal.woff2',
 ]
 
 self.addEventListener('install', (event) => {
     event.waitUntil(
         caches.open(STATIC_CACHE)
-            .then(cache => cache.addAll(PRECACHE_ASSETS))
+            .then(cache => cache.addAll(PRECACHE_ASSETS.map(asset => new Request(asset, { cache: 'reload' }))))
             .then(() => self.skipWaiting())
     )
 })
 
 self.addEventListener('activate', (event) => {
-    const validCaches = [STATIC_CACHE, API_CACHE]
+    const validCaches = [STATIC_CACHE]
     event.waitUntil(
         caches.keys()
             .then(names => Promise.all(
@@ -28,54 +34,18 @@ self.addEventListener('activate', (event) => {
     )
 })
 
-// Network-first with timeout helper
-function networkFirstWithTimeout(request, cacheName, timeoutMs = 5000) {
-    return new Promise((resolve) => {
-        let settled = false
-
-        const timeoutId = setTimeout(() => {
-            if (settled) return
-            settled = true
-            caches.match(request).then(cached => {
-                if (cached) {
-                    resolve(cached)
-                } else {
-                    // No cache — let the network promise resolve when it can
-                }
+// Re-requests every pre-cached file, bypassing the HTTP cache, and replaces the cached copy of each OK response
+function refreshPrecache() {
+    return caches.open(STATIC_CACHE).then(cache =>
+        Promise.all(PRECACHE_ASSETS.map(asset =>
+            fetch(asset, { cache: 'no-cache' }).then(response => {
+                if (response.ok) return cache.put(asset, response)
             })
-        }, timeoutMs)
-
-        fetch(request.clone())
-            .then(response => {
-                clearTimeout(timeoutId)
-                if (!settled) {
-                    settled = true
-                    if (response.ok) {
-                        const clone = response.clone()
-                        caches.open(cacheName).then(cache => cache.put(request, clone))
-                    }
-                    resolve(response)
-                } else if (response.ok) {
-                    // Timeout already fired but update cache in background
-                    const clone = response.clone()
-                    caches.open(cacheName).then(cache => cache.put(request, clone))
-                }
-            })
-            .catch(() => {
-                clearTimeout(timeoutId)
-                if (!settled) {
-                    settled = true
-                    caches.match(request).then(cached => {
-                        if (cached) {
-                            resolve(cached)
-                        } else {
-                            resolve(new Response('Network error', { status: 503 }))
-                        }
-                    })
-                }
-            })
-    })
+        ))
+    )
 }
+
+let precacheRefresh = null
 
 self.addEventListener('fetch', (event) => {
     if (event.request.method !== 'GET') return
@@ -85,6 +55,25 @@ self.addEventListener('fetch', (event) => {
 
     // Static assets — cache-first
     if (/\.(css|js|png|jpg|jpeg|gif|svg|woff2?|ttf|ico)$/i.test(url.pathname) || url.pathname.startsWith('/build/')) {
+        // Files at a fixed URL — cached copy served at once, revalidated in the background
+        if (!url.pathname.startsWith('/build/')) {
+            event.respondWith(
+                caches.match(event.request).then(cached => {
+                    const revalidation = fetch(event.request.url, { cache: 'no-cache' }).then(response => {
+                        if (!response.ok) return response
+                        const clone = response.clone()
+                        return caches.open(STATIC_CACHE).then(cache => cache.put(event.request, clone)).then(() => response)
+                    })
+                    if (cached) {
+                        event.waitUntil(revalidation.catch(() => {}))
+                        return cached
+                    }
+                    return revalidation
+                })
+            )
+            return
+        }
+
         event.respondWith(
             caches.match(event.request).then(cached =>
                 cached || fetch(event.request).then(response => {
@@ -99,34 +88,22 @@ self.addEventListener('fetch', (event) => {
         return
     }
 
-    // Inertia requests — network-first with 5s timeout, cache fallback
-    if (event.request.headers.get('X-Inertia')) {
-        event.respondWith(networkFirstWithTimeout(event.request, API_CACHE, 5000))
-        return
-    }
+    // Inertia and API requests — network only. Their responses are specific to the
+    // signed-in account, and the cache is keyed by URL alone, so on a shared browser
+    // one account could be handed another's cached response.
+    if (event.request.headers.get('X-Inertia') || url.pathname.startsWith('/api/')) return
 
-    // API requests — network-first with 5s timeout, cache fallback
-    if (url.pathname.startsWith('/api/')) {
-        event.respondWith(networkFirstWithTimeout(event.request, API_CACHE, 5000))
-        return
-    }
-
-    // Navigation requests (HTML) — network-first, fallback to cached, ultimate fallback to offline page
+    // Navigation requests (HTML) — network only, offline page as the fallback. A page's
+    // HTML carries the signed-in account's data and a cache is keyed by URL alone, so
+    // it is never stored.
     if (event.request.mode === 'navigate') {
+        // No online page requests the pre-cached files, so refresh them once per service worker start
+        if (!precacheRefresh) {
+            precacheRefresh = refreshPrecache().catch(() => { precacheRefresh = null })
+            event.waitUntil(precacheRefresh)
+        }
         event.respondWith(
-            fetch(event.request)
-                .then(response => {
-                    if (response.ok) {
-                        const clone = response.clone()
-                        caches.open(API_CACHE).then(cache => cache.put(event.request, clone))
-                    }
-                    return response
-                })
-                .catch(() =>
-                    caches.match(event.request).then(cached =>
-                        cached || caches.match(OFFLINE_URL)
-                    )
-                )
+            fetch(event.request).catch(() => caches.match(OFFLINE_URL))
         )
         return
     }
@@ -141,7 +118,7 @@ self.addEventListener('push', (event) => {
     event.waitUntil(
         self.registration.showNotification(data.title, {
             body: data.body,
-            icon: '/icons/icon-192.png',
+            icon: '/icons/icon-192.png?v=cd2c7a25',
             tag: 'up-notification',
             data: data.data,
             vibrate: [100, 50, 100],

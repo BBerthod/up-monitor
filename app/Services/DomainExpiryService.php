@@ -8,6 +8,7 @@ use App\Models\Insight;
 use App\Models\Site;
 use App\Support\CircuitBreaker;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
@@ -16,10 +17,13 @@ use Illuminate\Support\Facades\Log;
  *
  * RDAP PROTOCOL
  * ─────────────
- * GET https://rdap.org/domain/{domain}
- * rdap.org acts as a bootstrapper: it follows the IANA registry to redirect the
- * request to the correct TLD registry's RDAP endpoint. Laravel's Http client
- * follows redirects transparently.
+ * GET {authoritative base URL}domain/{domain}
+ * The authoritative server is looked up in the IANA bootstrap file
+ * (https://data.iana.org/rdap/dns.json, RFC 9224), cached one day as a TLD → base URL
+ * table. rdap.org (https://rdap.org/domain/{domain}) is only the fallback, used when
+ * the bootstrap cannot be read or does not list the TLD: it rate-limits (429) bursts
+ * of lookups, which the daily job used to trigger. Laravel's Http client follows
+ * redirects transparently.
  *
  * The JSON response contains an "events" array. We look for the entry whose
  * "eventAction" is "expiration" and parse "eventDate" (ISO 8601).
@@ -36,7 +40,7 @@ use Illuminate\Support\Facades\Log;
  * ─────────────────
  * We extract the registrable domain from primary_domain by stripping a leading
  * "www." prefix. More complex subdomains (e.g. fr.example.com → example.com) are
- * NOT handled: we assume Radiank sites use flat domains (webcompare.fr, jokes.example).
+ * NOT handled: we assume Radiank sites use flat domains (wexample.fr, jokes.com).
  * A proper Public Suffix List implementation would be needed for arbitrary subdomain
  * depths — out of scope here.
  *
@@ -48,11 +52,20 @@ use Illuminate\Support\Facades\Log;
  *
  * CIRCUIT BREAKER
  * ───────────────
- * rdap.org is an external dependency. We wrap each call with CircuitBreaker
+ * The RDAP servers are external dependencies. We wrap each call with CircuitBreaker
  * (key "rdap_{domain}") so a failing TLD endpoint does not hammer the service.
  */
 class DomainExpiryService
 {
+    private const BOOTSTRAP_URL = 'https://data.iana.org/rdap/dns.json';
+
+    private const BOOTSTRAP_CACHE_KEY = 'rdap:bootstrap:dns';
+
+    private const BOOTSTRAP_TTL_SECONDS = 86400;
+
+    /** @var array<string, string>|null TLD → RDAP base URL, memoised per instance. */
+    private ?array $bootstrapMap = null;
+
     /**
      * Look up the expiration date for a registrable domain via RDAP.
      *
@@ -77,7 +90,7 @@ class DomainExpiryService
 
         try {
             $response = Http::timeout(10)
-                ->get("https://rdap.org/domain/{$domain}");
+                ->get($this->rdapUrlFor($domain));
 
             if (! $response->successful()) {
                 Log::warning('DomainExpiryService: RDAP non-2xx response', [
@@ -132,8 +145,10 @@ class DomainExpiryService
      * Steps:
      *   1. Extract the registrable domain from primary_domain.
      *   2. Query RDAP for the expiry date and persist it on the site.
-     *   3. Calculate days remaining (negative = already expired).
-     *   4. Create or clear DOMAIN_EXPIRY insights based on thresholds.
+     *   3. Auto-renewed site (domain_auto_renew): never create an insight, delete the
+     *      unacknowledged ones (also when RDAP failed), and stop there.
+     *   4. Calculate days remaining (negative = already expired).
+     *   5. Create or clear DOMAIN_EXPIRY insights based on thresholds.
      *
      * Thresholds:
      *   - ≤ 7 days OR already expired  → CRITICAL
@@ -166,6 +181,20 @@ class DomainExpiryService
         }
 
         $site->save();
+
+        // Registrar auto-renews this domain: never raise an alert, whatever the RDAP
+        // date says (the registry may show a past or same-day expiry for hours before
+        // the renewal lands), and drop any stale unacknowledged insight — even when the
+        // RDAP lookup failed or returned no date. Acknowledged insights are untouched.
+        if ($site->domain_auto_renew) {
+            Insight::withoutGlobalScopes()
+                ->where('site_id', $site->id)
+                ->where('type', InsightType::DOMAIN_EXPIRY->value)
+                ->whereNull('acknowledged_at')
+                ->delete();
+
+            return 0;
+        }
 
         // No expiry data available from RDAP — cannot make an insight decision.
         if ($expiresAt === null) {
@@ -247,12 +276,96 @@ class DomainExpiryService
     // -------------------------------------------------------------------------
 
     /**
+     * RDAP lookup URL for a domain: the authoritative server from the IANA bootstrap,
+     * or the rdap.org fallback when the TLD is unknown or the bootstrap is unavailable.
+     */
+    private function rdapUrlFor(string $domain): string
+    {
+        $tld = strtolower((string) substr((string) strrchr($domain, '.'), 1));
+        $base = $tld === '' ? null : ($this->bootstrapMap()[$tld] ?? null);
+
+        return $base !== null
+            ? "{$base}domain/{$domain}"
+            : "https://rdap.org/domain/{$domain}";
+    }
+
+    /**
+     * TLD → RDAP base URL (trailing slash) table from the IANA bootstrap file.
+     *
+     * Cached one day. Never throws: on any failure it logs and returns an empty map, so
+     * every lookup falls back to rdap.org. A failed read is memoised for the lifetime of
+     * the instance so one run does not retry the bootstrap for every site.
+     *
+     * @return array<string, string>
+     */
+    private function bootstrapMap(): array
+    {
+        if ($this->bootstrapMap !== null) {
+            return $this->bootstrapMap;
+        }
+
+        try {
+            $this->bootstrapMap = Cache::remember(
+                self::BOOTSTRAP_CACHE_KEY,
+                self::BOOTSTRAP_TTL_SECONDS,
+                function (): array {
+                    $response = Http::timeout(3)->get(self::BOOTSTRAP_URL);
+
+                    if (! $response->successful()) {
+                        throw new \RuntimeException('bootstrap HTTP '.$response->status());
+                    }
+
+                    $map = [];
+
+                    foreach ((array) $response->json('services', []) as $service) {
+                        $tlds = $service[0] ?? [];
+                        $urls = $service[1] ?? [];
+
+                        if (! is_array($tlds) || ! is_array($urls) || $urls === []) {
+                            continue;
+                        }
+
+                        $https = array_values(array_filter($urls, fn ($u) => is_string($u) && str_starts_with($u, 'https://')));
+                        $url = $https[0] ?? (is_string($urls[0]) ? $urls[0] : null);
+
+                        if ($url === null) {
+                            continue;
+                        }
+
+                        $url = rtrim($url, '/').'/';
+
+                        foreach ($tlds as $tld) {
+                            $map[strtolower((string) $tld)] = $url;
+                        }
+                    }
+
+                    // An empty table would be cached for a day and silently disable the
+                    // authoritative lookup: treat it as a failure instead.
+                    if ($map === []) {
+                        throw new \RuntimeException('bootstrap has no usable service');
+                    }
+
+                    return $map;
+                }
+            );
+        } catch (\Throwable $e) {
+            Log::warning('DomainExpiryService: RDAP bootstrap unavailable, falling back to rdap.org', [
+                'error' => $e->getMessage(),
+            ]);
+
+            $this->bootstrapMap = [];
+        }
+
+        return $this->bootstrapMap;
+    }
+
+    /**
      * Extract the registrable domain from a raw domain string.
      *
      * Strips a leading "www." prefix and returns the remainder lowercased.
      *
      * LIMITATION: This does NOT implement a Public Suffix List (PSL).
-     * For Radiank's flat-domain sites (example.fr, webcompare.com) this is
+     * For Radiank's flat-domain sites (example.fr, wexample.com) this is
      * sufficient.  Nested subdomains (fr.example.co.uk) are left as-is, which
      * means the RDAP lookup will target the full subdomain — RDAP servers
      * typically respond with the parent domain's record anyway, but this is

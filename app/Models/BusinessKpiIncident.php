@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Enums\KpiRegressionSeverity;
 use App\Enums\KpiSource;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 
@@ -13,6 +14,8 @@ class BusinessKpiIncident extends Model
 
     protected $fillable = [
         'site',
+        'site_id',
+        'team_id',
         'source',
         'metric',
         'severity',
@@ -25,6 +28,8 @@ class BusinessKpiIncident extends Model
     ];
 
     protected $casts = [
+        'site_id' => 'integer',
+        'team_id' => 'integer',
         'source' => KpiSource::class,
         'severity' => KpiRegressionSeverity::class,
         'baseline_value' => 'decimal:4',
@@ -46,11 +51,35 @@ class BusinessKpiIncident extends Model
     }
 
     /**
-     * Find an open (unresolved) incident for a specific (site, source, metric) triple.
+     * Incidents stored under the hostname key $site, for one owner.
+     *
+     * A hostname is free text that sites of different teams can share, so a read
+     * made for a site passes its id: only that site's incidents under the key are
+     * kept. A read without a site id (monitor without a site) only sees the
+     * incidents written without a site for the same team: never those of a site
+     * that shares the hostname, nor those of another team. Like
+     * KpiSnapshot::scopeForSite(), with the team standing in for the missing site.
      */
-    public static function findOpen(string $site, KpiSource $source, string $metric): ?self
+    public function scopeForOwner(Builder $query, string $site, ?int $siteId, ?int $teamId): Builder
     {
-        return static::where('site', $site)
+        return $query->where('site', $site)
+            ->when(
+                $siteId !== null,
+                fn (Builder $query) => $query->where('site_id', $siteId),
+                fn (Builder $query) => $query->whereNull('site_id')->when(
+                    $teamId !== null,
+                    fn (Builder $query) => $query->where('team_id', $teamId),
+                    fn (Builder $query) => $query->whereNull('team_id'),
+                ),
+            );
+    }
+
+    /**
+     * Find an open (unresolved) incident for a (site, source, metric) triple of one owner.
+     */
+    public static function findOpen(string $site, KpiSource $source, string $metric, ?int $siteId, ?int $teamId): ?self
+    {
+        return static::forOwner($site, $siteId, $teamId)
             ->where('source', $source->value)
             ->where('metric', $metric)
             ->whereNull('resolved_at')

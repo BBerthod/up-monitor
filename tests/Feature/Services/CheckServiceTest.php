@@ -417,6 +417,7 @@ class CheckServiceTest extends TestCase
         // It MUST be called exactly once on the 3rd (threshold = 3).
         $notificationService->expects('notifyDown')->once();
         $notificationService->expects('notifyUp')->never();
+        $notificationService->allows('recoverFlappingIfStable');
 
         // Re-resolve CheckService so it gets the mocked NotificationService.
         $this->service = app(CheckService::class);

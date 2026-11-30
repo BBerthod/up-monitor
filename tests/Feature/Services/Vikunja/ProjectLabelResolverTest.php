@@ -42,18 +42,18 @@ class ProjectLabelResolverTest extends TestCase
     {
         Http::fake([
             'vikunja.test/api/v1/labels*' => Http::response($labels),
-            'vikunja.test/api/v1/projects/*' => Http::response(['id' => 24, 'title' => 'radiank.com']),
+            'vikunja.test/api/v1/projects/*' => Http::response(['id' => 24, 'title' => 'brand-example.com']),
             '*' => Http::response([], 200),
         ]);
     }
 
     public function test_it_resolves_the_label_by_the_sites_old_project_title(): void
     {
-        // The site's pre-migration project resolves to "radiank.com" — its
+        // The site's pre-migration project resolves to "brand-example.com" — its
         // exact title is the most specific candidate and must win even though
         // the site's own domain fields differ.
         $this->fakeLabels([
-            ['id' => 77, 'title' => 'projet: radiank.com'],
+            ['id' => 77, 'title' => 'projet: brand-example.com'],
         ]);
 
         $site = Site::factory()->create([
@@ -74,12 +74,12 @@ class ProjectLabelResolverTest extends TestCase
     public function test_it_falls_back_to_domain_candidates_when_no_old_project_is_set(): void
     {
         $this->fakeLabels([
-            ['id' => 88, 'title' => 'projet: webcompare.fr'],
+            ['id' => 88, 'title' => 'projet: wexample.fr'],
         ]);
 
         $site = Site::factory()->create([
             'team_id' => $this->team->id,
-            'primary_domain' => 'webcompare.fr',
+            'primary_domain' => 'wexample.fr',
             'alias' => 'placeholder-alias',
             'vikunja_project_id' => null,
         ]);

@@ -59,6 +59,26 @@ class ServerHealthDetectorTest extends TestCase
         ], $attributes));
     }
 
+    public function test_per_server_threshold_override_is_used_by_detector(): void
+    {
+        $server = Server::factory()->create(['settings' => ['thresholds' => ['disk_warning' => 50, 'disk_critical' => 60]]]);
+        $metric = $this->makeMetric($server, ['disk_percent' => 70.0]);
+
+        $this->assertEquals(1, $this->detector->evaluate($server, $metric));
+        $this->assertSame(
+            InsightSeverity::CRITICAL,
+            Insight::withoutGlobalScopes()->where('type', InsightType::SERVER_HEALTH->value)->first()->severity,
+        );
+    }
+
+    public function test_detector_falls_back_to_config_when_server_has_no_override(): void
+    {
+        $server = Server::factory()->create(['settings' => null]);
+        $metric = $this->makeMetric($server, ['disk_percent' => 70.0]);
+
+        $this->assertEquals(0, $this->detector->evaluate($server, $metric));
+    }
+
     // ──────────────────────────────────────────────────────────────────────
     // Disk — critical (>= 92)
     // ──────────────────────────────────────────────────────────────────────

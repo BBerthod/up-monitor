@@ -2,13 +2,14 @@
 
 namespace App\Http\Controllers\Api;
 
-use App\Enums\InsightType;
+use App\Enums\HeartbeatPingStatus;
 use App\Http\Controllers\Controller;
 use App\Models\Heartbeat;
-use App\Models\Insight;
+use App\Services\HeartbeatPingRecorder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Validator;
+use Illuminate\Validation\Rule;
 
 /**
  * Receives pings from scheduled tasks running outside Up.
@@ -31,8 +32,12 @@ class HeartbeatController extends Controller
 {
     /**
      * Record a ping and clear any open alert for this heartbeat.
+     *
+     * A bare ping (no parameter) is a success, exactly as before. Optional
+     * parameters, in the query string or a JSON body: status (success|fail|start),
+     * duration_seconds, size_bytes, exit_code, message.
      */
-    public function ping(Request $request, ?string $token = null): JsonResponse
+    public function ping(Request $request, HeartbeatPingRecorder $recorder, ?string $token = null): JsonResponse
     {
         // Header first, path as the documented fallback. Auth is resolved before
         // anything else so an unknown token always yields 401 rather than
@@ -49,38 +54,42 @@ class HeartbeatController extends Controller
             return response()->json(['error' => 'Invalid or inactive heartbeat token'], 401);
         }
 
-        $wasOverdue = $heartbeat->isOverdue();
-        $wasAlerted = $heartbeat->alerted_at !== null;
+        // Validated here, after authentication: an unknown token must answer 401
+        // whatever the query string holds. Done by hand because a ValidationException
+        // redirects a caller that does not send Accept: application/json, and the
+        // callers here are curl one-liners.
+        $validator = Validator::make($request->all(), [
+            'status' => ['nullable', 'string', Rule::in(array_column(HeartbeatPingStatus::cases(), 'value'))],
+            'duration_seconds' => ['nullable', 'integer', 'min:0', 'max:604800'],
+            'size_bytes' => ['nullable', 'integer', 'min:0', 'max:9007199254740992'],
+            'exit_code' => ['nullable', 'integer', 'min:0', 'max:255'],
+            'message' => ['nullable', 'string', 'max:255'],
+        ]);
 
-        $heartbeat->forceFill([
-            'last_ping_at' => now(),
-            // Clearing the alert stamp here is what arms the next outage: while
-            // it is set, the sweep stays quiet, so leaving it would silence the
-            // heartbeat permanently after its first failure.
-            'alerted_at' => null,
-        ])->save();
-
-        // Recovery: close the open insight so the inbox reflects reality without
-        // waiting for someone to acknowledge a resolved problem by hand.
-        if ($wasAlerted) {
-            $resolved = Insight::withoutGlobalScopes()
-                ->where('team_id', $heartbeat->team_id)
-                ->where('type', InsightType::HEARTBEAT_MISSED->value)
-                ->whereNull('acknowledged_at')
-                ->where('payload->heartbeat_id', $heartbeat->id)
-                ->update(['acknowledged_at' => now()]);
-
-            Log::info('HeartbeatController: heartbeat recovered', [
-                'heartbeat_id' => $heartbeat->id,
-                'name' => $heartbeat->name,
-                'insights_resolved' => $resolved,
-            ]);
+        if ($validator->fails()) {
+            return response()->json([
+                'error' => 'Invalid ping parameters',
+                'errors' => $validator->errors(),
+            ], 422);
         }
+
+        $input = $validator->validated();
+
+        $recovered = $recorder->record(
+            $heartbeat,
+            HeartbeatPingStatus::from($input['status'] ?? HeartbeatPingStatus::SUCCESS->value),
+            [
+                'duration_seconds' => isset($input['duration_seconds']) ? (int) $input['duration_seconds'] : null,
+                'size_bytes' => isset($input['size_bytes']) ? (int) $input['size_bytes'] : null,
+                'exit_code' => isset($input['exit_code']) ? (int) $input['exit_code'] : null,
+                'message' => isset($input['message']) ? (trim((string) $input['message']) ?: null) : null,
+            ],
+        );
 
         return response()->json([
             'status' => 'ok',
             'name' => $heartbeat->name,
-            'recovered' => $wasOverdue || $wasAlerted,
+            'recovered' => $recovered,
             'next_due_at' => $heartbeat->fresh()->dueAt()?->toIso8601String(),
         ]);
     }

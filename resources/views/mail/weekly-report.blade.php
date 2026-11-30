@@ -47,6 +47,30 @@ No incidents this week.
 - **Longest incident:** {{ $report['longest_incident']['monitor_name'] }} — {{ $report['longest_incident']['duration_minutes'] }} min
 @endif
 
+@if (! empty($report['weekly_analysis']))
+## Weekly analysis
+
+{{ $report['weekly_analysis']['counts']['open_problems'] }} open problems, {{ $report['weekly_analysis']['counts']['open_actions'] }} open actions, {{ $report['weekly_analysis']['counts']['open_opportunities'] }} open opportunities.
+
+@if (count($report['weekly_analysis']['problems']) > 0)
+**Problems**
+
+@foreach ($report['weekly_analysis']['problems'] as $item)
+- **{{ $item['site_alias'] }}** — {{ $item['title'] }} (impact: {{ $item['impact'] ?? 'n/a' }}, effort: {{ $item['effort'] ?? 'n/a' }})
+@endforeach
+
+@endif
+@if (count($report['weekly_analysis']['actions']) > 0)
+**Actions**
+
+@foreach ($report['weekly_analysis']['actions'] as $item)
+- **{{ $item['site_alias'] }}** — {{ $item['title'] }} (impact: {{ $item['impact'] ?? 'n/a' }}, effort: {{ $item['effort'] ?? 'n/a' }})
+@endforeach
+
+@endif
+[Open the weekly analysis]({{ config('app.url').'/week' }})
+
+@endif
 <x-mail::button :url="config('app.url').'/dashboard'">
 View Dashboard
 </x-mail::button>

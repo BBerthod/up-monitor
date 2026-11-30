@@ -3,8 +3,9 @@
 namespace App\Support;
 
 use App\Exceptions\UnsafeUrlException;
-use Illuminate\Support\Facades\Http;
+use Illuminate\Http\Client\Response;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 
 /**
  * Publishes a message to a ntfy topic (https://docs.ntfy.sh/publish/).
@@ -51,12 +52,31 @@ final class NtfyPublisher
      */
     public static function publish(array $settings, string $title, string $message, int $priority, array $tags = [], ?string $click = null): void
     {
+        self::send($settings, $title, $message, $priority, $tags, $click);
+    }
+
+    /** Strict receipt for the dedicated heartbeat outbox; generic channels retain their contract. */
+    public static function publishConfirmed(array $settings, string $title, string $message, int $priority, array $tags = []): string
+    {
+        $response = self::send($settings, $title, $message, $priority, $tags, null);
+        $body = $response?->json();
+        if ($response?->status() !== 200 || ! is_array($body) || ($body['event'] ?? null) !== 'message'
+            || ($body['topic'] ?? null) !== ($settings['topic'] ?? null)
+            || ! is_string($body['id'] ?? null) || $body['id'] === '' || strlen($body['id']) > 64) {
+            throw new RuntimeException('ntfy delivery outcome is unknown');
+        }
+
+        return $body['id'];
+    }
+
+    private static function send(array $settings, string $title, string $message, int $priority, array $tags, ?string $click): ?Response
+    {
         $topic = $settings['topic'] ?? null;
 
         if (! is_string($topic) || $topic === '') {
             Log::warning('ntfy channel missing topic');
 
-            return;
+            return null;
         }
 
         $server = rtrim((string) (($settings['server'] ?? null) ?: self::DEFAULT_SERVER), '/');
@@ -66,7 +86,7 @@ final class NtfyPublisher
         } catch (UnsafeUrlException $e) {
             Log::warning('ntfy server blocked by SSRF guard', ['reason' => $e->getMessage()]);
 
-            return;
+            return null;
         }
 
         $body = array_filter([
@@ -80,12 +100,12 @@ final class NtfyPublisher
 
         // No redirects: the SSRF guard only vets the configured server, so a
         // redirect to a private address must not be followed.
-        $request = Http::timeout(10)->withoutRedirecting();
+        $request = SafeHttp::client()->timeout(10)->withoutRedirecting();
 
         if (! empty($settings['token'])) {
             $request = $request->withToken((string) $settings['token']);
         }
 
-        $request->post($server.'/', $body)->throw();
+        return $request->post($server.'/', $body)->throw();
     }
 }

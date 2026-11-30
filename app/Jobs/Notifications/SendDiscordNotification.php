@@ -3,8 +3,8 @@
 namespace App\Jobs\Notifications;
 
 use App\Exceptions\UnsafeUrlException;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class SendDiscordNotification extends BaseNotificationJob
@@ -26,12 +26,18 @@ class SendDiscordNotification extends BaseNotificationJob
             return;
         }
 
-        $color = $this->event === 'down' ? 15158332 : 3066993;
-        $statusText = $this->event === 'down' ? 'Down' : 'Up';
+        $color = match ($this->event) {
+            'down' => 15158332,
+            'flapping' => 16750848,
+            default => 3066993,
+        };
+        $title = $this->isFlapEvent()
+            ? '[Up] '.$this->flapCopy()
+            : '[Up] '.$this->monitor->name.' is '.($this->event === 'down' ? 'Down' : 'Up');
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'embeds' => [[
-                'title' => "[Up] {$this->monitor->name} is {$statusText}",
+                'title' => $title,
                 'url' => $this->monitor->url,
                 'color' => $color,
                 'fields' => array_filter([

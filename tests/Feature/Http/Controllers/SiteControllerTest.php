@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Http\Controllers;
 
+use App\Enums\SiteTrackingStatus;
 use App\Models\Monitor;
 use App\Models\Site;
 use App\Models\Team;
@@ -128,6 +129,49 @@ class SiteControllerTest extends TestCase
         $response->assertSessionHasErrors('domains');
     }
 
+    public function test_store_accepts_several_comma_separated_amazon_tags(): void
+    {
+        $this->createAuthenticatedUser();
+
+        $response = $this->post(route('sites.store'), $this->validSitePayload([
+            'amazon_tag' => 'example-20, example-21',
+        ]));
+
+        $response->assertSessionHasNoErrors();
+        $this->assertDatabaseHas('sites', ['alias' => 'my-site', 'amazon_tag' => 'example-20, example-21']);
+    }
+
+    public function test_store_rejects_an_amazon_tag_element_with_a_bad_shape(): void
+    {
+        $this->createAuthenticatedUser();
+
+        $response = $this->post(route('sites.store'), $this->validSitePayload([
+            'amazon_tag' => 'example-20, bad tag!',
+        ]));
+
+        $response->assertSessionHasErrors('amazon_tag');
+        $this->assertDatabaseCount('sites', 0);
+    }
+
+    public function test_update_validates_each_amazon_tag(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = Site::factory()->for($user->team)->create();
+
+        $payload = [
+            'primary_domain' => $site->primary_domain,
+            'domains' => $site->domains,
+            'type' => $site->type,
+        ];
+
+        $this->put(route('sites.update', $site), $payload + ['amazon_tag' => 'example-20;example-21'])
+            ->assertSessionHasErrors('amazon_tag');
+
+        $this->put(route('sites.update', $site), $payload + ['amazon_tag' => 'example-20,example-21'])
+            ->assertSessionHasNoErrors();
+        $this->assertSame('example-20,example-21', $site->fresh()->amazon_tag);
+    }
+
     // -------------------------------------------------------------------------
     // Update
     // -------------------------------------------------------------------------
@@ -149,6 +193,45 @@ class SiteControllerTest extends TestCase
             'id' => $site->id,
             'alias' => 'new-alias',
         ]);
+    }
+
+    public function test_index_keeps_paused_sites_and_exposes_their_tracking_status(): void
+    {
+        $user = $this->createAuthenticatedUser();
+
+        Site::factory()->for($user->team)->create(['alias' => 'a-site']);
+        Site::factory()->for($user->team)->create([
+            'alias' => 'b-site',
+            'tracking_status' => SiteTrackingStatus::PAUSED,
+            'tracking_reason' => 'client on hold',
+        ]);
+
+        $this->get(route('sites.index'))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->has('sites', 2)
+                ->where('sites.0.tracking_status', 'tracked')
+                ->where('sites.1.tracking_status', 'paused')
+                ->where('sites.1.tracking_reason', 'client on hold')
+                ->has('sites.1.tracking_changed_at'));
+    }
+
+    public function test_can_put_a_site_aside_from_the_form(): void
+    {
+        $user = $this->createAuthenticatedUser();
+        $site = Site::factory()->for($user->team)->create();
+        $monitor = Monitor::factory()->for($user->team)->create(['site_id' => $site->id, 'is_active' => true]);
+
+        $this->put(route('sites.update', $site), $this->validSitePayload([
+            'alias' => $site->alias,
+            'tracking_status' => 'dropped',
+            'tracking_reason' => 'contract ended',
+        ]))->assertRedirect(route('sites.index'));
+
+        $site->refresh();
+        $this->assertSame(SiteTrackingStatus::DROPPED, $site->tracking_status);
+        $this->assertSame('contract ended', $site->tracking_reason);
+        $this->assertFalse($monitor->fresh()->is_active);
     }
 
     public function test_update_ignores_own_alias_in_uniqueness_check(): void

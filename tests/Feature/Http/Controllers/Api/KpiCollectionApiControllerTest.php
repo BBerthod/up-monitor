@@ -25,7 +25,7 @@ class KpiCollectionApiControllerTest extends TestCase
 
         $team = Team::factory()->create();
         $user = User::factory()->create(['team_id' => $team->id]);
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $this->postJson('/api/kpi/collect')
             ->assertStatus(202)

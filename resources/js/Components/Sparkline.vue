@@ -37,12 +37,12 @@ const flatLine = computed(() =>
     `${padX},${padY + chartH / 2} ${padX + chartW},${padY + chartH / 2}`
 )
 
-const stroke = computed(() => props.color ?? '#10b981')
+const stroke = computed(() => props.color ?? 'var(--accent-trait)')
 </script>
 
 <template>
     <div class="flex flex-col gap-0.5">
-        <span v-if="label" class="text-[10px] text-zinc-600 uppercase tracking-wider">{{ label }}</span>
+        <span v-if="label" class="text-xs text-zinc-600 uppercase tracking-wider">{{ label }}</span>
         <svg
             :viewBox="`0 0 ${viewBoxWidth} ${viewBoxHeight}`"
             preserveAspectRatio="none"
@@ -65,7 +65,7 @@ const stroke = computed(() => props.color ?? '#10b981')
                 v-else
                 :points="flatLine"
                 fill="none"
-                stroke="rgba(255,255,255,0.08)"
+                stroke="var(--bord)"
                 stroke-width="1"
                 stroke-dasharray="3 3"
             />

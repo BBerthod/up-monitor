@@ -1,13 +1,30 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3'
-import { computed } from 'vue'
+import { Etiquette, Icone, Variation } from '../../../theme/src/vue'
+import { usePageTitle } from '@/Composables/usePageMeta'
+import { Head, Link, router } from '@inertiajs/vue3'
+import { computed, ref, watch } from 'vue'
+import { Bouton } from '../../../theme/src/vue'
 import { useRealtimeUpdates } from '@/Composables/useRealtimeUpdates'
 import BackLink from '@/Components/BackLink.vue'
+import KpiTrendChart from '@/Components/Charts/KpiTrendChart.vue'
 import GlassCard from '@/Components/GlassCard.vue'
 import MetricGauge from '@/Components/MetricGauge.vue'
+import SegmentedControl from '@/Components/SegmentedControl.vue'
+import SiteMilestones from '@/Components/Sites/SiteMilestones.vue'
+import SiteRecommendations from '@/Components/Sites/SiteRecommendations.vue'
+import ReportStatusBadge from '@/Components/ReportStatusBadge.vue'
+import StateDot from '@/Components/StateDot.vue'
 import StatusBadge from '@/Components/StatusBadge.vue'
+import { TONE_DOT, TONE_TEXT, containerState, healthScoreTone, incidentState, severityState, trackingState, etiquetteTon, uptimeTone } from '@/lib/state'
+import { isHttpsUrl, kpiFamilies, KPI_DAYS, runSearchClicks, searchClicksDetail } from '@/Types/kpiHistory'
+import type { KpiHistory, MonitorReportRow, SearchClicks, SearchClicksDay } from '@/Types/kpiHistory'
+import type { SearchUpdate } from '@/Types/searchUpdates'
+import type { SiteMilestone } from '@/Types/milestones'
+import type { Recommendation } from '@/Types/recommendations'
 import ContextualInsights from '@/Components/Triage/ContextualInsights.vue'
 import type { TriageItemData } from '@/Components/Triage/ContextualInsights.vue'
+import { formatMemMb, type ContainerRow } from '@/Types/containers'
+import { formatDateTime, formatDateTimeYear, formatMs, formatNumber, timeAgo } from '@/lib/format'
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -37,6 +54,8 @@ interface Availability {
 interface SeoData {
     gsc: { clicks_28d: number; impressions_28d: number } | null
     bing: { clicks_28d: number } | null
+    /** Google + Bing total over 28 days and its evolution. */
+    search_clicks?: SearchClicks | null
     ga4: { users_28d: number } | null
     position_avg: number | null
     ttfb_p75: number | null
@@ -81,6 +100,9 @@ interface Site {
     name: string
     domain: string
     locales: string[] | null
+    tracking_status: 'tracked' | 'paused' | 'dropped'
+    tracking_reason: string | null
+    tracking_changed_at: string | null
     server: ServerRef | null
     is_up: boolean | null
     health: HealthData | null
@@ -100,7 +122,21 @@ const props = defineProps<{
     cockpit: Cockpit | null
     insights: TriageItemData[]
     timeline: TimelineItem[]
+    containers: (ContainerRow & { server_id: number })[]
+    kpiHistory: KpiHistory
+    kpiDays: number
+    searchClicksDaily?: SearchClicksDay[]
+    monitorReports: MonitorReportRow[]
+    searchUpdates?: SearchUpdate[]
+    milestones?: SiteMilestone[]
+    recommendations?: Recommendation[]
+    kanbanEnabled?: boolean
+    kanbanProvider?: 'tascinx' | 'vikunja' | null
+    agentEnabled?: boolean
 }>()
+
+// Only confirmed milestones are drawn on the curves; the proposed ones wait for a decision.
+const confirmedMilestones = computed(() => (props.milestones ?? []).filter((m) => m.status === 'confirmed'))
 
 // ─── Realtime ─────────────────────────────────────────────────────────────────
 useRealtimeUpdates({
@@ -110,37 +146,6 @@ useRealtimeUpdates({
     onIncidentCreated: ['site', 'cockpit', 'insights', 'timeline'],
     onIncidentResolved: ['site', 'cockpit', 'insights', 'timeline'],
 })
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function fmt(n: number | null | undefined, suffix = ''): string {
-    if (n == null) return '—'
-    return n.toLocaleString() + suffix
-}
-
-function fmtPct(n: number | null | undefined): string {
-    if (n == null) return '—'
-    return n.toFixed(1) + '%'
-}
-
-function fmtMs(n: number | null | undefined): string {
-    if (n == null) return '—'
-    return Math.round(n) + ' ms'
-}
-
-function timeAgo(iso: string | null | undefined): string {
-    if (!iso) return ''
-    const m = Math.floor((Date.now() - new Date(iso).getTime()) / 60_000)
-    if (m < 1) return 'just now'
-    if (m < 60) return `${m}m ago`
-    if (m < 1440) return `${Math.floor(m / 60)}h ago`
-    return `${Math.floor(m / 1440)}d ago`
-}
-
-function formatDate(iso: string | null | undefined): string {
-    if (!iso) return ''
-    return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
-}
 
 // ─── Derived ──────────────────────────────────────────────────────────────────
 
@@ -156,21 +161,9 @@ const healthBarWidth = computed(() => {
     return `${Math.max(0, Math.min(100, healthScore.value))}%`
 })
 
-const healthBarColor = computed(() => {
-    const s = healthScore.value
-    if (s == null) return 'bg-zinc-600'
-    if (s >= 80) return 'bg-emerald-500'
-    if (s >= 50) return 'bg-amber-400'
-    return 'bg-red-500'
-})
+const healthBarColor = computed(() => TONE_DOT[healthScoreTone(healthScore.value)])
 
-const healthScoreColor = computed(() => {
-    const s = healthScore.value
-    if (s == null) return 'text-zinc-500'
-    if (s >= 80) return 'text-emerald-400'
-    if (s >= 50) return 'text-amber-400'
-    return 'text-red-400'
-})
+const healthScoreColor = computed(() => TONE_TEXT[healthScoreTone(healthScore.value)])
 
 const trendIcon = computed(() => {
     const t = props.site.health?.trend
@@ -181,24 +174,40 @@ const trendIcon = computed(() => {
 
 const trendColor = computed(() => {
     const t = props.site.health?.trend
-    if (t === 'up') return 'text-emerald-400'
-    if (t === 'down') return 'text-red-400'
-    return 'text-zinc-500'
+    if (t === 'up') return 'text-[var(--succes)]'
+    if (t === 'down') return 'text-[var(--danger)]'
+    return 'text-[var(--doux)]'
 })
 
 const availability = computed(() => props.cockpit?.availability ?? null)
 const seo = computed(() => props.cockpit?.seo ?? null)
 const infra = computed(() => props.cockpit?.infrastructure ?? null)
 
-const monitorsUp = computed(() => availability.value?.monitors.filter(m => m.status === 'up').length ?? 0)
+// An incident is ongoing or resolved; an insight carries its own severity.
+const timelineState = (item: TimelineItem) =>
+    item.kind === 'incident' ? incidentState(item.resolved_at) : severityState(item.severity)
+
+function containerMemory(row: ContainerRow): string {
+    const used = formatMemMb(row.mem_used_mb)
+    return row.mem_limit_mb == null ? `${used} / no limit` : `${used} / ${formatMemMb(row.mem_limit_mb)}`
+}
+
+// Health word from state.ts; the raw run state only when it adds something (not running,
+// not already the label). The raw health value is never shown ("none" means no healthcheck).
+function containerDetail(row: ContainerRow): string {
+    const label = containerState(row.status, row.state).label
+    const run = row.state?.trim()
+    return run && run !== 'running' && run.toLowerCase() !== label.toLowerCase() ? `${label} · ${run}` : label
+}
+
 const monitorsTotal = computed(() => availability.value?.monitors.length ?? 0)
 
 const ttfbColor = computed(() => {
     const ms = seo.value?.ttfb_p75
     if (ms == null) return 'text-zinc-400'
-    if (ms < 800) return 'text-emerald-400'
+    if (ms < 800) return 'text-[var(--succes)]'
     if (ms < 2000) return 'text-amber-400'
-    return 'text-red-400'
+    return 'text-[var(--danger)]'
 })
 
 const monitorTypeColors: Record<string, string> = {
@@ -217,10 +226,10 @@ const insightStorageKey = computed(() => `ctx-insights.sites.${props.site.id}`)
 
 // Lighthouse score colour — same 90/50 thresholds as LighthouseScores.vue
 function lhColor(v: number | null | undefined): string {
-    if (v == null) return '#64748b'
-    if (v >= 90) return '#0cce6b'
-    if (v >= 50) return '#ffa400'
-    return '#ff4e42'
+    if (v == null) return 'var(--faible)'
+    if (v >= 90) return 'var(--succes)'
+    if (v >= 50) return 'var(--alerte)'
+    return 'var(--danger)'
 }
 
 // Flat array of 4 scores for the inline mini-grid
@@ -236,6 +245,57 @@ const lhScores = computed(() => {
 })
 
 const siteUrl = computed(() => `https://${props.site.domain}`)
+
+// ─── Trends (rolling KPI totals) ──────────────────────────────────────────────
+
+const kpiOptions = KPI_DAYS.map(d => `${d}d`)
+const kpiSelected = ref(`${props.kpiDays}d`)
+const kpiLoading = ref(false)
+watch(() => props.kpiDays, d => { kpiSelected.value = `${d}d` })
+
+// Reload the curves, daily search clicks and Google updates for the same period.
+function setKpiDays(option: string) {
+    const days = parseInt(option, 10)
+    if (days === props.kpiDays) return
+    kpiSelected.value = option
+    router.get(route('sites.show', props.site.id), { kpi_days: days }, {
+        only: ['kpiHistory', 'kpiDays', 'searchClicksDaily', 'searchUpdates'],
+        preserveState: true,
+        preserveScroll: true,
+        onStart: () => { kpiLoading.value = true },
+        onFinish: () => { kpiLoading.value = false },
+    })
+}
+
+const kpiFamilyList = computed(() => kpiFamilies(props.kpiHistory, props.searchClicksDaily))
+
+// ─── Search clicks (Google + Bing, 28 days) ───────────────────────────────────
+
+const searchClicks = computed(() => seo.value?.search_clicks ?? null)
+const searchClicksDetailText = computed(() => searchClicksDetail(searchClicks.value?.google?.clicks, searchClicks.value?.bing?.clicks))
+const searchClicksChange = computed(() => searchClicks.value?.change_pct ?? null)
+
+// The 10 latest /monitor reports, with the search clicks of the run (older runs have none: `clicks` is null).
+const reportRows = computed(() =>
+    (props.monitorReports ?? []).slice(0, 10).map((report) => {
+        const clicks = runSearchClicks(report.site_metrics)
+        return { ...report, clicks: clicks && { ...clicks, detail: searchClicksDetail(clicks.google, clicks.bing) } }
+    }),
+)
+// Four charts (revenue split over two currencies) read better as 2 x 2 than as 3 + 1.
+const kpiColumns = computed(() => (kpiFamilyList.value.length === 4 ? 2 : 3))
+const kpiGridClass = computed(() => (kpiColumns.value === 2 ? 'lg:grid-cols-2' : 'lg:grid-cols-3'))
+// When a chart shows an engagement line, the charts of its row (grid at lg) keep room for it so they start level.
+const kpiReserveEngagement = computed(() => {
+    const row = kpiFamilyList.value.findIndex((f) => f.engagement != null)
+    return kpiFamilyList.value.map((_, i) => row !== -1 && Math.floor(i / kpiColumns.value) === Math.floor(row / kpiColumns.value))
+})
+
+// ─── Monitor reports ──────────────────────────────────────────────────────────
+
+const formatReportDate = (iso: string | null): string => formatDateTimeYear(iso, '—')
+
+usePageTitle(() => props.site.name)
 </script>
 
 <template>
@@ -243,54 +303,63 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
 
     <div class="space-y-6">
 
+        <!-- ─── Set-aside banner ────────────────────────────────────────────── -->
+        <div
+            v-if="site.tracking_status !== 'tracked'"
+            role="status"
+            class="flex flex-wrap items-center gap-x-3 gap-y-1 carte px-4 py-3 text-sm text-[var(--doux)]"
+        >
+            <Etiquette :ton="etiquetteTon(trackingState(site.tracking_status).tone)" point>{{ trackingState(site.tracking_status).label }}</Etiquette>
+            <span>No longer collected or alerted on.</span>
+            <span v-if="site.tracking_reason">{{ site.tracking_reason }}</span>
+            <span v-if="site.tracking_changed_at" class="text-[var(--faible)]">Since {{ formatDateTimeYear(site.tracking_changed_at) }}</span>
+        </div>
+
         <!-- ─── Header ──────────────────────────────────────────────────────── -->
         <div class="flex flex-col gap-4">
             <!-- Breadcrumb -->
             <BackLink :href="route('sites.index')" label="Sites" />
 
-            <div class="flex flex-col sm:flex-row sm:items-start gap-4">
+            <div class="carte flex flex-col sm:flex-row sm:items-start gap-4 p-4">
                 <!-- Left: identity + health bar -->
                 <div class="flex-1 min-w-0">
                     <div class="flex flex-wrap items-center gap-3">
-                        <h1 class="text-2xl font-bold text-white tracking-tight truncate">
-                            {{ site.name }}
-                        </h1>
-                        <StatusBadge :status="siteStatus" size="md" />
+                        <StatusBadge v-if="site.tracking_status === 'tracked'" :status="siteStatus" size="md" />
                     </div>
 
                     <!-- Sub-line: domain + server + locales + monitor count -->
-                    <div class="flex flex-wrap items-center gap-2 mt-1.5 text-sm text-zinc-500">
+                    <div class="flex flex-wrap items-center gap-2 mt-1.5 text-sm text-[var(--doux)]">
                         <a
                             :href="siteUrl"
                             target="_blank"
                             rel="noopener"
-                            class="font-mono text-zinc-400 hover:text-white transition-colors"
+                            class="font-mono text-[var(--doux)] hover:text-[var(--texte)] transition-colors"
                         >{{ site.domain }}</a>
 
                         <template v-if="site.server">
-                            <span class="text-zinc-700" aria-hidden="true">·</span>
+                            <span class="text-[var(--faible)]" aria-hidden="true">·</span>
                             <Link
                                 :href="route('servers.show', site.server.id)"
-                                class="hover:text-zinc-300 transition-colors"
+                                class="hover:text-[var(--texte)] transition-colors"
                             >{{ site.server.name }}</Link>
                         </template>
 
                         <template v-if="site.locales && site.locales.length">
-                            <span class="text-zinc-700" aria-hidden="true">·</span>
+                            <span class="text-[var(--faible)]" aria-hidden="true">·</span>
                             <span>{{ site.locales.join(' / ') }}</span>
                         </template>
 
                         <template v-if="monitorsTotal > 0">
-                            <span class="text-zinc-700" aria-hidden="true">·</span>
+                            <span class="text-[var(--faible)]" aria-hidden="true">·</span>
                             <span>{{ monitorsTotal }} monitor{{ monitorsTotal === 1 ? '' : 's' }}</span>
                         </template>
                     </div>
 
                     <!-- Health score bar — visible only when both health object and score are present -->
                     <div v-if="site.health != null && healthScore != null" class="mt-3 flex items-center gap-3">
-                        <div class="flex-1 h-1.5 rounded-full bg-white/5 overflow-hidden max-w-[220px]">
+                        <div class="flex-1 h-1.5 rounded-full bg-[var(--bord)] overflow-hidden max-w-[220px]">
                             <div
-                                class="h-full rounded-full transition-all duration-700"
+                                class="h-full rounded-full transition-[width] duration-700 motion-reduce:transition-none"
                                 :class="healthBarColor"
                                 :style="{ width: healthBarWidth }"
                                 role="progressbar"
@@ -301,7 +370,7 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                             />
                         </div>
                         <span :class="['text-sm font-semibold tabular-nums', healthScoreColor]">
-                            {{ healthScore }}<span class="text-zinc-600">/100</span>
+                            {{ healthScore }}<span class="text-[var(--faible)]">/100</span>
                         </span>
                         <span v-if="trendIcon" :class="['text-xs font-bold', trendColor]" :aria-label="`Trend: ${site.health?.trend}`">
                             {{ trendIcon }}
@@ -310,30 +379,23 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                 </div>
 
                 <!-- Right: action buttons -->
-                <div class="flex items-center gap-2 shrink-0">
+                <div class="flex flex-wrap items-center gap-2 shrink-0">
                     <a
                         :href="siteUrl"
                         target="_blank"
                         rel="noopener"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/5 border border-white/10 text-sm text-zinc-300 hover:bg-white/10 hover:text-white transition-colors"
+                        class="rk-bouton rk-bouton-secondaire rk-bouton-moyen"
                     >
                         Open site
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                            <path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>
-                            <polyline points="15 3 21 3 21 9"/>
-                            <line x1="10" y1="14" x2="21" y2="3"/>
-                        </svg>
+                        <Icone nom="lien-externe" taille="sm" />
                     </a>
-                    <Link
-                        :href="route('sites.edit', site.id)"
-                        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm text-white font-medium transition-colors"
-                    >
-                        <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-                        </svg>
+                    <Bouton :href="route('sites.keywords', site.id)" variante="secondaire">Keywords</Bouton>
+                    <Bouton :href="route('sites.edit', site.id)" variante="primaire">
+                        <template #icone-avant>
+                            <Icone nom="modifier" taille="sm" />
+                        </template>
                         Edit
-                    </Link>
+                    </Bouton>
                 </div>
             </div>
         </div>
@@ -352,37 +414,37 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
             <GlassCard :padding="5" class="flex flex-col">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Availability</h2>
-                    <span class="text-[10px] text-zinc-600 uppercase tracking-wide">30d</span>
+                    <span class="text-xs text-zinc-600 uppercase tracking-wide">30d</span>
                 </div>
 
                 <div v-if="availability" class="flex-1 space-y-4">
                     <!-- Uptime big number -->
                     <div>
-                        <div class="text-4xl font-bold tracking-tight tabular-nums" :class="(availability.uptime_30d ?? 0) >= 99 ? 'text-emerald-400' : (availability.uptime_30d ?? 0) >= 95 ? 'text-amber-400' : 'text-red-400'">
+                        <div class="text-4xl font-bold tracking-tight tabular-nums" :class="TONE_TEXT[uptimeTone(availability.uptime_30d)]">
                             {{ availability.uptime_30d != null ? availability.uptime_30d.toFixed(2) + '%' : '—' }}
                         </div>
-                        <div class="text-[11px] text-zinc-500 mt-0.5">Uptime (30d)</div>
+                        <div class="text-xs text-[var(--doux)] mt-0.5">Uptime (30d)</div>
                     </div>
 
                     <!-- Stats row -->
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="p-3 rounded-lg bg-white/[0.02] border border-white/5">
-                            <div class="text-xl font-bold tabular-nums" :class="(availability.incidents_open ?? 0) > 0 ? 'text-red-400' : 'text-white'">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <div class="text-xl font-bold tabular-nums" :class="(availability.incidents_open ?? 0) > 0 ? 'text-[var(--danger)]' : 'text-white'">
                                 {{ availability.incidents_open ?? '—' }}
                             </div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">Open incidents</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">Open incidents</div>
                         </div>
-                        <div class="p-3 rounded-lg bg-white/[0.02] border border-white/5">
+                        <div>
                             <div class="text-xl font-bold text-white tabular-nums">
                                 {{ availability.incidents_30d ?? '—' }}
                             </div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">Incidents (30d)</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">Incidents (30d)</div>
                         </div>
-                        <div class="col-span-2 p-3 rounded-lg bg-white/[0.02] border border-white/5">
+                        <div class="col-span-2">
                             <div class="text-xl font-bold text-white tabular-nums">
                                 {{ availability.mttr_minutes != null ? availability.mttr_minutes + ' min' : '—' }}
                             </div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">Avg. recovery (MTTR)</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">Avg. recovery (MTTR)</div>
                         </div>
                     </div>
 
@@ -401,11 +463,11 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                                 >{{ m.name }}</Link>
                                 <span
                                     v-if="m.type"
-                                    class="shrink-0 px-1.5 py-0.5 rounded text-[9px] font-bold uppercase border"
+                                    class="shrink-0 px-1.5 py-0.5 rounded text-xs font-bold uppercase border"
                                     :class="monitorTypeColors[m.type] ?? monitorTypeColors.http"
                                 >{{ m.type }}</span>
                             </div>
-                            <span v-if="m.uptime_30d != null" class="text-[11px] font-mono text-zinc-500 shrink-0 tabular-nums">
+                            <span v-if="m.uptime_30d != null" class="text-xs font-mono text-[var(--doux)] shrink-0 tabular-nums">
                                 {{ m.uptime_30d.toFixed(1) }}%
                             </span>
                         </div>
@@ -414,12 +476,12 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                     <!-- Cache warming -->
                     <div v-if="availability.warming" class="pt-2 border-t border-white/5">
                         <div class="flex items-center justify-between">
-                            <span class="text-[11px] text-zinc-500">Cache hit ratio</span>
-                            <span class="text-[11px] font-mono text-emerald-400 tabular-nums">
+                            <span class="text-xs text-[var(--doux)]">Cache hit ratio</span>
+                            <span class="text-xs font-mono text-[var(--succes)] tabular-nums">
                                 {{ availability.warming.hit_ratio != null ? (availability.warming.hit_ratio * 100).toFixed(0) + '%' : '—' }}
                             </span>
                         </div>
-                        <div v-if="availability.warming.last_run_at" class="text-[10px] text-zinc-700 mt-0.5">
+                        <div v-if="availability.warming.last_run_at" class="text-xs text-zinc-700 mt-0.5">
                             last run {{ timeAgo(availability.warming.last_run_at) }}
                         </div>
                     </div>
@@ -433,7 +495,7 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                 <div class="mt-4 pt-4 border-t border-white/5">
                     <Link
                         :href="route('monitors.index')"
-                        class="text-xs text-emerald-500 hover:text-emerald-400 transition-colors"
+                        class="text-xs text-accent hover:underline transition-colors"
                     >
                         All monitors &rarr;
                     </Link>
@@ -444,14 +506,14 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
             <GlassCard :padding="5" class="flex flex-col">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">SEO &amp; Business</h2>
-                    <span class="text-[10px] text-zinc-600 uppercase tracking-wide">28d</span>
+                    <span class="text-xs text-zinc-600 uppercase tracking-wide">28d</span>
                 </div>
 
                 <div v-if="seo" class="flex-1 space-y-4">
-                    <!-- KPI row: GSC + Bing + GA4 -->
-                    <div class="grid grid-cols-3 gap-2">
-                        <!-- GSC clicks -->
-                        <div class="p-2.5 rounded-lg bg-white/[0.02] border border-white/5">
+                    <!-- KPI row: search clicks (Google + Bing, with the split) + GA4 -->
+                    <div class="grid grid-cols-3 gap-4">
+                        <!-- Search clicks: the Google + Bing total, its evolution, the split underneath -->
+                        <div class="col-span-2">
                             <div class="flex items-center gap-1 mb-1.5">
                                 <span class="flex gap-0.5">
                                     <span class="w-1.5 h-1.5 rounded-full bg-blue-500"></span>
@@ -459,64 +521,60 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                                     <span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>
                                     <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>
                                 </span>
+                                <span class="w-1.5 h-1.5 rounded-full bg-[var(--graph-1)] inline-block ml-0.5"></span>
                             </div>
-                            <div class="text-lg font-bold text-white tabular-nums">{{ fmt(seo.gsc?.clicks_28d) }}</div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">GSC clicks</div>
-                        </div>
-
-                        <!-- Bing clicks -->
-                        <div class="p-2.5 rounded-lg bg-white/[0.02] border border-white/5">
-                            <div class="mb-1.5">
-                                <span class="w-1.5 h-1.5 rounded-full bg-cyan-400 inline-block"></span>
+                            <div class="flex flex-wrap items-baseline gap-x-2">
+                                <span class="text-lg font-bold text-[var(--texte)] tabular-nums">{{ formatNumber(searchClicks?.total) }}</span>
+                                <Variation v-if="searchClicksChange !== null" :valeur="searchClicksChange" format="pourcent" locale="en-US" reference="vs the previous 28 days" class="text-xs font-semibold tabular-nums" />
                             </div>
-                            <div class="text-lg font-bold text-white tabular-nums">{{ fmt(seo.bing?.clicks_28d) }}</div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">Bing clicks</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">Search clicks (Google + Bing)</div>
+                            <div v-if="searchClicksDetailText" class="text-xs text-[var(--faible)] mt-0.5 tabular-nums">{{ searchClicksDetailText }}</div>
                         </div>
 
                         <!-- GA4 users -->
-                        <div class="p-2.5 rounded-lg bg-white/[0.02] border border-white/5">
-                            <div class="mb-1.5">
-                                <span class="w-1.5 h-1.5 rounded-full bg-orange-400 inline-block"></span>
+                        <div>
+                            <div class="flex items-center gap-1 mb-1.5">
+                                <span class="w-1.5 h-1.5 rounded-full bg-orange-400"></span>
                             </div>
-                            <div class="text-lg font-bold text-white tabular-nums">{{ fmt(seo.ga4?.users_28d) }}</div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">GA4 users</div>
+                            <div class="text-lg font-bold text-white tabular-nums">{{ formatNumber(seo.ga4?.users_28d) }}</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">GA4 users</div>
                         </div>
                     </div>
 
                     <!-- Position + TTFB -->
-                    <div class="grid grid-cols-2 gap-3">
-                        <div class="p-3 rounded-lg bg-white/[0.02] border border-white/5">
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
                             <div class="text-xl font-bold text-white tabular-nums">
                                 {{ seo.position_avg != null ? seo.position_avg.toFixed(1) : '—' }}
                             </div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">Avg. position</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">Avg. position</div>
                         </div>
-                        <div class="p-3 rounded-lg bg-white/[0.02] border border-white/5">
+                        <div>
                             <div class="text-xl font-bold tabular-nums" :class="ttfbColor">
-                                {{ fmtMs(seo.ttfb_p75) }}
+                                {{ formatMs(seo.ttfb_p75) }}
                             </div>
-                            <div class="text-[10px] text-zinc-500 mt-0.5">TTFB p75</div>
+                            <div class="text-xs text-[var(--doux)] mt-0.5">TTFB p75</div>
                         </div>
                     </div>
 
                     <!-- Lighthouse mini scores — 4 inline score pills, no web vitals needed -->
                     <div class="pt-2 border-t border-white/5">
-                        <div class="text-[10px] text-zinc-600 uppercase tracking-wider mb-2">Lighthouse</div>
+                        <div class="text-xs text-zinc-600 uppercase tracking-wider mb-2">Lighthouse</div>
                         <div v-if="lhScores" class="grid grid-cols-4 gap-1.5">
                             <div
                                 v-for="s in lhScores"
                                 :key="s.label"
-                                class="flex flex-col items-center gap-1 p-2 rounded-lg bg-white/[0.03]"
+                                class="flex flex-col items-center gap-1"
                             >
                                 <span
                                     class="text-base font-bold font-mono tabular-nums leading-none"
                                     :style="{ color: lhColor(s.value) }"
                                 >{{ s.value ?? '—' }}</span>
-                                <span class="text-[9px] text-zinc-500 uppercase tracking-wide">{{ s.label }}</span>
+                                <span class="text-xs text-[var(--doux)] uppercase tracking-wide">{{ s.label }}</span>
                             </div>
                         </div>
-                        <div v-else class="text-[11px] text-zinc-600">No Lighthouse data yet</div>
-                        <div v-if="seo.lighthouse?.scored_at" class="mt-1.5 text-[10px] text-zinc-700">
+                        <div v-else class="text-xs text-zinc-600">No Lighthouse data yet</div>
+                        <div v-if="seo.lighthouse?.scored_at" class="mt-1.5 text-xs text-zinc-700">
                             {{ timeAgo(seo.lighthouse.scored_at) }}
                         </div>
                     </div>
@@ -533,7 +591,7 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                          reloaded the page and scrolled nowhere. -->
                     <Link
                         :href="route('kpi-trends.index', { site: site.id })"
-                        class="text-xs text-emerald-500 hover:text-emerald-400 transition-colors"
+                        class="text-xs text-accent hover:underline transition-colors"
                     >
                         KPI details &rarr;
                     </Link>
@@ -544,7 +602,7 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
             <GlassCard :padding="5" class="flex flex-col">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-zinc-400">Infrastructure</h2>
-                    <span v-if="site.server" class="text-[10px] text-zinc-500">{{ site.server.name }}</span>
+                    <span v-if="site.server" class="text-xs text-[var(--doux)]">{{ site.server.name }}</span>
                 </div>
 
                 <div v-if="infra" class="flex-1 space-y-4">
@@ -571,12 +629,12 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
 
                         <!-- Load avg -->
                         <div v-if="infra.server_metric.load_1 != null" class="flex items-center justify-between text-xs pt-1">
-                            <span class="text-zinc-500">Load avg (1m)</span>
+                            <span class="text-[var(--doux)]">Load avg (1m)</span>
                             <span class="font-mono text-zinc-300 tabular-nums">{{ infra.server_metric.load_1.toFixed(2) }}</span>
                         </div>
 
                         <!-- Captured at -->
-                        <div v-if="infra.server_metric.captured_at" class="text-[10px] text-zinc-700">
+                        <div v-if="infra.server_metric.captured_at" class="text-xs text-zinc-700">
                             Updated {{ timeAgo(infra.server_metric.captured_at) }}
                         </div>
                     </div>
@@ -587,15 +645,15 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
 
                     <!-- Co-hosted sites -->
                     <div v-if="infra.cohosted_sites.length > 0" class="pt-2 border-t border-white/5">
-                        <div class="text-[10px] text-zinc-600 uppercase tracking-wider mb-2">Also on this server</div>
+                        <div class="text-xs text-zinc-600 uppercase tracking-wider mb-2">Also on this server</div>
                         <div class="flex flex-wrap gap-1.5">
                             <Link
                                 v-for="s in infra.cohosted_sites"
                                 :key="s.id"
                                 :href="route('sites.show', s.id)"
-                                class="text-[11px] px-2 py-0.5 rounded-md bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10 hover:text-zinc-200 transition-colors truncate max-w-[120px]"
+                                class="puce-tactile text-xs px-2 py-0.5 rounded-md bg-white/5 text-zinc-400 border border-white/5 hover:bg-white/10 hover:text-zinc-200 transition-colors max-w-[120px]"
                                 :title="s.name"
-                            >{{ s.name }}</Link>
+                            ><span class="truncate">{{ s.name }}</span></Link>
                         </div>
                     </div>
                 </div>
@@ -604,11 +662,34 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                     <span class="text-sm text-zinc-600">{{ site.server ? 'No metrics yet' : 'No server linked' }}</span>
                 </div>
 
+                <!-- Docker services serving this site (nothing when none is linked) -->
+                <div v-if="containers.length > 0" class="mt-4 border-t border-white/5 pt-4">
+                    <h3 class="mb-2 text-sm font-semibold text-texte">Containers</h3>
+                    <ul class="m-0 flex list-none flex-col p-0">
+                        <li v-for="row in containers" :key="row.id">
+                            <Link
+                                :href="route('servers.containers.show', { server: row.server_id, container: row.id })"
+                                class="flex min-h-11 min-w-0 items-center gap-2.5 rounded-controle px-1 py-1.5 hover:bg-texte/5"
+                            >
+                                <StateDot
+                                    :tone="containerState(row.status, row.state).tone"
+                                    :label="`Status: ${containerState(row.status, row.state).label}`"
+                                />
+                                <span class="flex min-w-0 flex-1 flex-col">
+                                    <span class="truncate font-mono text-[12.5px] text-texte">{{ row.name }}</span>
+                                    <span class="truncate text-xs text-doux">{{ containerDetail(row) }}</span>
+                                </span>
+                                <span class="shrink-0 font-mono text-xs text-doux">{{ containerMemory(row) }}</span>
+                            </Link>
+                        </li>
+                    </ul>
+                </div>
+
                 <!-- Footer link (only when server linked) -->
                 <div v-if="site.server" class="mt-4 pt-4 border-t border-white/5">
                     <Link
                         :href="route('servers.show', site.server.id)"
-                        class="text-xs text-emerald-500 hover:text-emerald-400 transition-colors"
+                        class="text-xs text-accent hover:underline transition-colors"
                     >
                         Server history &rarr;
                     </Link>
@@ -616,12 +697,111 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
             </GlassCard>
         </div>
 
+        <!-- ─── Trends: rolling KPI totals, one scale per chart ──────────── -->
+        <GlassCard :padding="5">
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="min-w-0">
+                    <h2 class="text-sm font-semibold text-text-primary">Trends</h2>
+                    <p class="text-xs text-text-muted">Rolling totals recorded once a day, not per-day figures.</p>
+                </div>
+                <SegmentedControl :options="kpiOptions" :model-value="kpiSelected" @update:model-value="setKpiDays" />
+            </div>
+
+            <div
+                class="grid grid-cols-1 gap-6 transition-opacity"
+                :class="[kpiGridClass, kpiLoading ? 'opacity-60' : '']"
+                :aria-busy="kpiLoading"
+            >
+                <KpiTrendChart
+                    v-for="(family, i) in kpiFamilyList"
+                    :key="family.id"
+                    :label="family.title"
+                    :note="family.note"
+                    :sources="family.sources"
+                    :format="family.format"
+                    :series="family.series"
+                    :days="kpiHistory?.days ?? kpiDays"
+                    :engagement="family.engagement"
+                    :reserve-engagement="kpiReserveEngagement[i]"
+                    :milestones="confirmedMilestones"
+                    :search-updates="searchUpdates"
+                    :daily="family.daily"
+                />
+            </div>
+        </GlassCard>
+
+        <!-- ─── Milestones: the intervention log ─────────────────────────── -->
+        <SiteRecommendations :recommendations="recommendations ?? []" :kanban-enabled="kanbanEnabled ?? false" :kanban-provider="kanbanProvider ?? null" :agent-enabled="agentEnabled ?? false" />
+
+        <SiteMilestones :site-id="site.id" :milestones="milestones ?? []" />
+
+        <!-- ─── Monitor reports ──────────────────────────────────────────── -->
+        <GlassCard :padding="5">
+            <div class="mb-4 flex flex-wrap items-start justify-between gap-x-4 gap-y-1">
+                <div class="min-w-0">
+                    <h2 class="text-sm font-semibold text-text-primary">Monitor reports</h2>
+                    <p class="text-xs text-text-muted">Latest /monitor runs that mention this site. Counts are for this site only.</p>
+                </div>
+                <Link
+                    :href="route('monitor-reports.index')"
+                    class="text-xs text-primary-400 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                >
+                    All reports &rarr;
+                </Link>
+            </div>
+
+            <p v-if="!monitorReports || monitorReports.length === 0" class="py-6 text-center text-sm text-text-muted">
+                No /monitor report mentions this site yet.
+            </p>
+
+            <ul v-else class="divide-y divide-border">
+                <li
+                    v-for="report in reportRows"
+                    :key="report.id"
+                    class="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0 last:pb-0"
+                >
+                    <Link
+                        :href="route('monitor-reports.show', report.id)"
+                        class="w-44 shrink-0 font-mono text-xs tabular-nums text-text-secondary hover:text-text-primary hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                        <time :datetime="report.run_at ?? undefined">{{ formatReportDate(report.run_at) }}</time>
+                    </Link>
+
+                    <!-- Fixed column so the counters start at the same x on every row. -->
+                    <span class="block w-28 shrink-0">
+                        <ReportStatusBadge :status="report.site_status" :verdict="report.verdict" />
+                    </span>
+
+                    <span v-if="report.site_counts" class="flex items-center gap-3 font-mono text-xs tabular-nums text-text-secondary" title="Problems found on this site in this run">
+                        <span class="sr-only">Problems found on this site in this run:</span>
+                        <span :style="report.site_counts.crit > 0 ? { color: 'var(--danger)' } : undefined">crit {{ report.site_counts.crit }}</span>
+                        <span :style="report.site_counts.high > 0 ? { color: 'var(--alerte)' } : undefined">high {{ report.site_counts.high }}</span>
+                    </span>
+
+                    <span v-if="report.clicks" class="flex items-baseline gap-x-2 font-mono text-xs tabular-nums text-text-secondary" :title="report.clicks.detail || undefined">
+                        <span><span class="sr-only">Search clicks over 28 days: </span>clicks {{ formatNumber(report.clicks.total) }}</span>
+                        <Variation v-if="report.clicks.change !== null" :valeur="report.clicks.change" format="pourcent" locale="en-US" reference="vs the previous 28 days" />
+                    </span>
+
+                    <a
+                        v-if="isHttpsUrl(report.artifact_url)"
+                        :href="report.artifact_url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="ml-auto text-xs text-primary-400 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
+                    >
+                        Open report<span class="sr-only"> from {{ formatReportDate(report.run_at) }} (opens in a new tab)</span> &rarr;
+                    </a>
+                </li>
+            </ul>
+        </GlassCard>
+
         <!-- ─── History & Incidents timeline ─────────────────────────────── -->
         <div id="timeline">
             <GlassCard :padding="5">
                 <div class="flex items-center justify-between mb-4">
                     <h2 class="text-sm font-semibold text-white">History &amp; Incidents</h2>
-                    <span class="text-[10px] text-zinc-600 uppercase tracking-wide">30d</span>
+                    <span class="text-xs text-zinc-600 uppercase tracking-wide">30d</span>
                 </div>
 
                 <div v-if="sortedTimeline.length === 0" class="py-8 text-center text-sm text-zinc-600">
@@ -639,18 +819,8 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                             class="relative pl-7"
                         >
                             <!-- Timeline dot -->
-                            <span
-                                class="absolute left-0 top-3 w-[18px] h-[18px] rounded-full flex items-center justify-center"
-                                :class="item.kind === 'incident'
-                                    ? (item.resolved_at ? 'bg-zinc-700/50' : 'bg-red-500/20')
-                                    : 'bg-amber-500/10'"
-                            >
-                                <span
-                                    class="w-1.5 h-1.5 rounded-full"
-                                    :class="item.kind === 'incident'
-                                        ? (item.resolved_at ? 'bg-zinc-500' : 'bg-red-500')
-                                        : (item.severity === 'critical' ? 'bg-red-400' : item.severity === 'warning' ? 'bg-amber-400' : 'bg-zinc-400')"
-                                />
+                            <span class="absolute left-0 top-3 w-[18px] h-[18px] rounded-full flex items-center justify-center bg-survol">
+                                <StateDot :tone="timelineState(item).tone" :label="timelineState(item).label" size="sm" />
                             </span>
 
                             <!-- Content row -->
@@ -659,8 +829,8 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                                     <div class="flex items-center gap-2 flex-wrap">
                                         <!-- Kind badge -->
                                         <span
-                                            class="shrink-0 text-[9px] font-bold uppercase px-1.5 py-0.5 rounded border"
-                                            :class="item.kind === 'incident' ? 'bg-red-500/10 text-red-400 border-red-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'"
+                                            class="shrink-0 text-xs font-bold uppercase px-1.5 py-0.5 rounded border"
+                                            :class="item.kind === 'incident' ? 'bg-red-500/10 text-[var(--danger)] border-red-500/20' : 'bg-amber-500/10 text-amber-400 border-amber-500/20'"
                                         >{{ item.kind }}</span>
                                         <!-- Title -->
                                         <component
@@ -671,15 +841,15 @@ const siteUrl = computed(() => `https://${props.site.domain}`)
                                         >{{ item.title }}</component>
                                     </div>
                                     <!-- Duration for incidents -->
-                                    <div v-if="item.kind === 'incident'" class="text-[11px] text-zinc-600 mt-0.5">
-                                        <span v-if="!item.resolved_at" class="text-red-400">Ongoing</span>
+                                    <div v-if="item.kind === 'incident'" class="text-xs text-zinc-600 mt-0.5">
+                                        <span v-if="!item.resolved_at" class="text-[var(--danger)]">Ongoing</span>
                                         <span v-else>
                                             Resolved after {{ Math.round((new Date(item.resolved_at).getTime() - new Date(item.at).getTime()) / 60_000) }} min
                                         </span>
                                     </div>
                                 </div>
                                 <!-- Timestamp -->
-                                <span class="shrink-0 text-[11px] text-zinc-600 tabular-nums">{{ formatDate(item.at) }}</span>
+                                <span class="shrink-0 text-xs text-zinc-600 tabular-nums">{{ formatDateTime(item.at) }}</span>
                             </div>
                         </li>
                     </ul>

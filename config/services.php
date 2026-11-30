@@ -14,6 +14,12 @@ return [
     |
     */
 
+    'dataforseo' => [
+        'login' => env('DATAFORSEO_LOGIN'),
+        'password' => env('DATAFORSEO_PASSWORD'),
+        'base_url' => env('DATAFORSEO_BASE_URL', 'https://api.dataforseo.com'),
+    ],
+
     'postmark' => [
         'key' => env('POSTMARK_API_KEY'),
     ],
@@ -45,7 +51,7 @@ return [
     'dokploy' => [
         'webhook_secret' => env('DOKPLOY_WEBHOOK_SECRET'),
         'api_token' => env('DOKPLOY_API_TOKEN'),
-        'base_url' => env('DOKPLOY_BASE_URL', 'https://dokploy.example.com'),
+        'base_url' => env('DOKPLOY_BASE_URL'),
     ],
 
     'ai' => [
@@ -54,6 +60,12 @@ return [
         'provider' => env('AI_PROVIDER', 'null'),
         'api_key' => env('AI_API_KEY'),
         'model' => env('AI_MODEL', 'gemini-2.5-flash'),
+    ],
+
+    // Claude Code routines (API trigger), used by the `claude` notification channel.
+    'claude_routines' => [
+        'version' => env('CLAUDE_ROUTINES_API_VERSION', '2026-10-21'),
+        'base_url' => env('CLAUDE_ROUTINES_BASE_URL', 'https://api.anthropic.com'),
     ],
 
     'bing' => [

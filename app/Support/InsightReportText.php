@@ -63,18 +63,25 @@ final class InsightReportText
             InsightType::AFFILIATE_REDIRECT_BROKEN => self::affiliateRedirectBroken($payload),
             InsightType::CMP_MISSING => self::cmpMissing($insight, $payload),
             InsightType::SITEMAP_HEALTH => self::sitemapHealth($insight, $payload),
+            InsightType::TARGET_PAGE_DEINDEXED => null,
+            InsightType::KEYWORD_TARGET_MISMATCH => null,
+            InsightType::SERP_FEATURE_OUTRANKS => null,
+            InsightType::SERP_BUDGET_EXCEEDED => null,
             InsightType::KEYWORD_DROP => self::keywordDrop($payload),
             InsightType::KEYWORD_CANNIBALISATION => self::keywordCannibalisation($payload),
             InsightType::HREFLANG_BROKEN => self::hreflangBroken($payload),
             InsightType::OUTDATED_CMS => self::outdatedCms($insight, $payload),
             InsightType::HEARTBEAT_MISSED => self::heartbeatMissed($payload),
+            InsightType::HEARTBEAT_FAILED => self::heartbeatFailed($payload),
             InsightType::ZOMBIE_PAGE => self::zombiePage($payload),
             InsightType::SERVER_HEALTH => self::serverHealth($payload),
+            InsightType::CONTAINER_HEALTH => null,
             InsightType::SSL_EXPIRY => self::sslExpiry($payload),
             InsightType::DOMAIN_EXPIRY => self::domainExpiry($payload),
             InsightType::WARMING_DISABLED => self::warmingDisabled($insight, $payload),
             InsightType::DEPLOY_ROLLBACK_FAILED => self::deployRollbackFailed($payload),
             InsightType::VIKUNJA_UNMAPPED_SITE => self::vikunjaUnmappedSite($insight, $payload),
+            InsightType::MONITOR_FINDING => null,
         };
 
         return $sentence ?? self::fallback($type);
@@ -101,8 +108,31 @@ final class InsightReportText
     private static function trafficChange(array $p): ?string
     {
         if (self::has($p, ['metric', 'previous', 'current', 'delta_pct'])) {
-            return __('reports.insights.traffic_change', [
-                'label' => self::kpiLabel((string) $p['metric']),
+            // A rise on a bot-like engagement rate is not presented as growth, and a drop
+            // on one is not presented as lost visitors (robots leaving the 28-day window).
+            $key = 'traffic_change';
+
+            $extra = [];
+
+            if (! empty($p['likely_non_human'])) {
+                $key = ($p['direction'] ?? 'improvement') === 'decline'
+                    ? 'traffic_change_non_human_decline'
+                    : 'traffic_change_non_human';
+
+                // Diluted decline: the engaged sessions say how many real visitors left.
+                if (isset($p['engaged_delta_pct'])) {
+                    $key = 'traffic_change_non_human_diluted';
+                    $extra = [
+                        'engaged_sign' => self::sign((float) $p['engaged_delta_pct']),
+                        'engaged_delta_pct' => ReportFormatter::number(abs((float) $p['engaged_delta_pct']), 0),
+                        'engaged_previous' => ReportFormatter::number((float) ($p['engaged_sessions_previous'] ?? 0), 0),
+                        'engaged_current' => ReportFormatter::number((float) ($p['engaged_sessions_current'] ?? 0), 0),
+                    ];
+                }
+            }
+
+            return __('reports.insights.'.$key, $extra + [
+                'label' => self::kpiLabel((string) $p['metric'], self::engines($p)),
                 'sign' => self::sign((float) $p['delta_pct']),
                 'delta_pct' => ReportFormatter::number(abs((float) $p['delta_pct']), 0),
                 'previous' => ReportFormatter::number((float) $p['previous'], 0),
@@ -110,8 +140,18 @@ final class InsightReportText
             ], 'fr');
         }
 
-        // GA4-looks-broken shape (WhatChangedService::detectGa4Broken()).
+        // GA4-looks-broken shape (WhatChangedService::detectGa4Broken()). `engines`
+        // names the engines showing traffic; Google alone (or a payload written
+        // before Bing was counted) keeps the Search Console sentence.
         if (self::has($p, ['gsc_clicks', 'ga4_users'])) {
+            $engines = self::engines($p);
+
+            if ($engines !== [] && $engines !== ['google']) {
+                return __('reports.insights.traffic_change_ga4_broken_search', [
+                    'engines' => implode(', ', SearchEngineClicks::names($engines)),
+                ], 'fr');
+            }
+
             return __('reports.insights.traffic_change_ga4_broken', [], 'fr');
         }
 
@@ -460,6 +500,25 @@ final class InsightReportText
         ], 'fr');
     }
 
+    private static function heartbeatFailed(array $p): ?string
+    {
+        if (! self::has($p, ['name'])) {
+            return null;
+        }
+
+        if (($p['reason'] ?? null) === 'size_drop' && self::has($p, ['size_bytes', 'median_bytes'])) {
+            return __('reports.insights.heartbeat_failed_size_drop', [
+                'name' => $p['name'],
+                'size' => self::humanizeBytes((int) $p['size_bytes']),
+                'median' => self::humanizeBytes((int) $p['median_bytes']),
+            ], 'fr');
+        }
+
+        return __('reports.insights.heartbeat_failed_failure', [
+            'name' => $p['name'],
+        ], 'fr');
+    }
+
     private static function zombiePage(array $p): ?string
     {
         if (! self::has($p, ['zombie_count', 'published_count'])) {
@@ -630,8 +689,28 @@ final class InsightReportText
         return is_string($path) && $path !== '' ? $path : $url;
     }
 
-    private static function kpiLabel(string $metric): string
+    /**
+     * The search engines a payload says were counted, strings only ([] when absent).
+     *
+     * @param  array<string, mixed>  $payload
+     * @return list<string>
+     */
+    private static function engines(array $payload): array
     {
+        $engines = $payload['engines'] ?? [];
+
+        return is_array($engines) ? array_values(array_filter($engines, 'is_string')) : [];
+    }
+
+    /**
+     * @param  list<string>  $engines  Search engines counted; clicks that include Bing name them.
+     */
+    private static function kpiLabel(string $metric, array $engines = []): string
+    {
+        if ($metric === 'clicks_28d' && in_array('bing', $engines, true)) {
+            return 'Clics ('.implode(' + ', SearchEngineClicks::names($engines)).')';
+        }
+
         return match ($metric) {
             'clicks_28d' => 'Clics',
             'impressions_28d' => 'Impressions',
@@ -700,5 +779,22 @@ final class InsightReportText
         }
 
         return ReportFormatter::number(round($minutes / 1440, 1), 1).' j';
+    }
+
+    /**
+     * French size with SI-style units ("o" for octet), as in the rest of the reports.
+     */
+    private static function humanizeBytes(int $bytes): string
+    {
+        $units = ['o', 'Ko', 'Mo', 'Go', 'To'];
+        $value = (float) $bytes;
+        $unit = 0;
+
+        while ($value >= 1024 && $unit < count($units) - 1) {
+            $value /= 1024;
+            $unit++;
+        }
+
+        return ReportFormatter::number(round($value, 1), $unit === 0 ? 0 : 1).' '.$units[$unit];
     }
 }

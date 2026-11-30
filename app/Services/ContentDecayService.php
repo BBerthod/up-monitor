@@ -103,7 +103,7 @@ class ContentDecayService
 
         $currentPeriodStart = now()->subDays($periodDays);
 
-        $siteDeclinePct = $this->siteClicksDeclinePct($site, $windowDays, $currentPeriodStart);
+        $siteDeclinePct = $this->siteClicksDeclinePct($site, $monitor->site_id, $windowDays, $currentPeriodStart);
 
         // Every snapshot within the look-back window, aggregated by page in a
         // single SQL query (GROUP BY + conditional aggregates), instead of
@@ -294,12 +294,14 @@ class ContentDecayService
     /**
      * Relative decline (%) of the site's GSC clicks between the baseline and the
      * current window, from kpi_snapshots; null when either window is empty or the
-     * baseline is zero (not enough data to qualify a page decline against).
+     * baseline is zero (not enough data to qualify a page decline against). Only
+     * the monitor's site's rows are read; without a site, only rows written
+     * without one.
      */
-    private function siteClicksDeclinePct(string $site, int $windowDays, Carbon $currentPeriodStart): ?float
+    private function siteClicksDeclinePct(string $site, ?int $siteId, int $windowDays, Carbon $currentPeriodStart): ?float
     {
         $row = KpiSnapshot::query()
-            ->where('site', $site)
+            ->forSite($site, $siteId)
             ->where('source', KpiSource::GSC->value)
             ->where('metric', 'clicks_28d')
             ->where('captured_at', '>=', now()->subDays($windowDays))

@@ -17,18 +17,25 @@ enum InsightType: string
     case AFFILIATE_REDIRECT_BROKEN = 'affiliate_redirect_broken';
     case CMP_MISSING = 'cmp_missing';
     case SITEMAP_HEALTH = 'sitemap_health';
+    case TARGET_PAGE_DEINDEXED = 'target_page_deindexed';
+    case KEYWORD_TARGET_MISMATCH = 'keyword_target_mismatch';
+    case SERP_FEATURE_OUTRANKS = 'serp_feature_outranks';
+    case SERP_BUDGET_EXCEEDED = 'serp_budget_exceeded';
     case KEYWORD_DROP = 'keyword_drop';
     case KEYWORD_CANNIBALISATION = 'keyword_cannibalisation';
     case HREFLANG_BROKEN = 'hreflang_broken';
     case OUTDATED_CMS = 'outdated_cms';
     case HEARTBEAT_MISSED = 'heartbeat_missed';
+    case HEARTBEAT_FAILED = 'heartbeat_failed';
     case ZOMBIE_PAGE = 'zombie_page';
     case SERVER_HEALTH = 'server_health';
+    case CONTAINER_HEALTH = 'container_health';
     case SSL_EXPIRY = 'ssl_expiry';
     case DOMAIN_EXPIRY = 'domain_expiry';
     case WARMING_DISABLED = 'warming_disabled';
     case DEPLOY_ROLLBACK_FAILED = 'deploy_rollback_failed';
     case VIKUNJA_UNMAPPED_SITE = 'vikunja_unmapped_site';
+    case MONITOR_FINDING = 'monitor_finding';
 
     public function label(): string
     {
@@ -46,18 +53,25 @@ enum InsightType: string
             self::AFFILIATE_REDIRECT_BROKEN => 'Affiliate redirect broken',
             self::CMP_MISSING => 'Consent management missing',
             self::SITEMAP_HEALTH => 'Sitemap health issue',
+            self::TARGET_PAGE_DEINDEXED => 'Target page deindexed',
+            self::KEYWORD_TARGET_MISMATCH => 'Ranking page differs from target',
+            self::SERP_FEATURE_OUTRANKS => 'SERP feature above our result',
+            self::SERP_BUDGET_EXCEEDED => 'Monthly SERP budget exceeded',
             self::KEYWORD_DROP => 'Keyword ranking drop',
             self::KEYWORD_CANNIBALISATION => 'Keyword cannibalisation',
             self::HREFLANG_BROKEN => 'Hreflang misconfiguration',
             self::OUTDATED_CMS => 'Outdated CMS version',
             self::HEARTBEAT_MISSED => 'Scheduled task stopped reporting',
+            self::HEARTBEAT_FAILED => 'Job reported a failure',
             self::ZOMBIE_PAGE => 'Page with no search visibility',
             self::SERVER_HEALTH => 'Server health alert',
+            self::CONTAINER_HEALTH => 'Container health',
             self::SSL_EXPIRY => 'SSL certificate expiring',
             self::DOMAIN_EXPIRY => 'Domain name expiring',
             self::WARMING_DISABLED => 'Cache warming auto-disabled',
             self::DEPLOY_ROLLBACK_FAILED => 'Deployment rollback failed',
             self::VIKUNJA_UNMAPPED_SITE => 'Site not mapped to a Vikunja project',
+            self::MONITOR_FINDING => 'Monitor finding',
         };
     }
 
@@ -77,13 +91,19 @@ enum InsightType: string
             self::AFFILIATE_REDIRECT_BROKEN => InsightDomain::SEO_BUSINESS,
             self::CMP_MISSING => InsightDomain::SEO_BUSINESS,
             self::SITEMAP_HEALTH => InsightDomain::SEO_BUSINESS,
+            self::TARGET_PAGE_DEINDEXED => InsightDomain::SEO_BUSINESS,
+            self::KEYWORD_TARGET_MISMATCH => InsightDomain::SEO_BUSINESS,
+            self::SERP_FEATURE_OUTRANKS => InsightDomain::SEO_BUSINESS,
+            self::SERP_BUDGET_EXCEEDED => InsightDomain::SEO_BUSINESS,
             self::KEYWORD_DROP => InsightDomain::SEO_BUSINESS,
             self::KEYWORD_CANNIBALISATION => InsightDomain::SEO_BUSINESS,
             self::HREFLANG_BROKEN => InsightDomain::SEO_BUSINESS,
             self::OUTDATED_CMS => InsightDomain::INFRASTRUCTURE,
             self::HEARTBEAT_MISSED => InsightDomain::INFRASTRUCTURE,
+            self::HEARTBEAT_FAILED => InsightDomain::INFRASTRUCTURE,
             self::ZOMBIE_PAGE => InsightDomain::SEO_BUSINESS,
             self::SERVER_HEALTH => InsightDomain::INFRASTRUCTURE,
+            self::CONTAINER_HEALTH => InsightDomain::INFRASTRUCTURE,
             self::SSL_EXPIRY => InsightDomain::AVAILABILITY,
             self::DOMAIN_EXPIRY => InsightDomain::AVAILABILITY,
             // A disabled warming site is an operational/performance concern, not a
@@ -98,6 +118,9 @@ enum InsightType: string
             // far only) type to use ALERTING, since it is a meta-alert about the
             // pipeline rather than about the monitored asset.
             self::VIKUNJA_UNMAPPED_SITE => InsightDomain::ALERTING,
+            // Findings pushed by the /monitor report: most of its codes are SEO
+            // (indexing, Search Console, ads), so they sit with the SEO types.
+            self::MONITOR_FINDING => InsightDomain::SEO_BUSINESS,
         };
     }
 
@@ -136,7 +159,11 @@ enum InsightType: string
             // content, unbuilt caches. Ranked alongside the expiry warnings it
             // resembles: a deadline quietly passing rather than a live outage.
             self::HEARTBEAT_MISSED => 6,
+            // Same weight as a missed ping: the job either did not run or ran and
+            // said it failed, and both need the same single fix.
+            self::HEARTBEAT_FAILED => 6,
             self::SERVER_HEALTH => 5,
+            self::CONTAINER_HEALTH => 5,
             // A dead sitemap does not break the site, but it silently starves
             // discovery of every new page — a slow revenue leak rather than an
             // outage, hence below infrastructure but above ranking movements.
@@ -151,6 +178,10 @@ enum InsightType: string
             // with HEALTH_DROP: real, gradual, not an incident.
             self::WARMING_DISABLED => 4,
             self::TRAFFIC_CHANGE => 3,
+            self::TARGET_PAGE_DEINDEXED => 3,
+            self::KEYWORD_TARGET_MISMATCH => 1,
+            self::SERP_FEATURE_OUTRANKS => 0,
+            self::SERP_BUDGET_EXCEEDED => 1,
             // A named keyword losing rank is more actionable than an aggregate
             // position shift: it points at one page and one intent, so it sits
             // just above the site-wide POSITION_CHANGE it would otherwise hide in.
@@ -175,6 +206,10 @@ enum InsightType: string
             // site raises afterwards is degraded (misrouted to the Inbox) until
             // it is fixed.
             self::VIKUNJA_UNMAPPED_SITE => 4,
+            // A /monitor finding covers anything from a missing header to a
+            // Search Console drop: ranked with the generic SEO signals, below
+            // the expiry warnings Up detects itself.
+            self::MONITOR_FINDING => 3,
         };
     }
 }

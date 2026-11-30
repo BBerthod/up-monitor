@@ -3,8 +3,8 @@
 namespace App\Jobs\Notifications;
 
 use App\Exceptions\UnsafeUrlException;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class SendWebhookNotification extends BaseNotificationJob
@@ -35,7 +35,7 @@ class SendWebhookNotification extends BaseNotificationJob
             $headers['X-Up-Signature'] = 'sha256='.hash_hmac('sha256', $body, $secret);
         }
 
-        Http::timeout(10)
+        SafeHttp::client()->timeout(10)
             ->withHeaders($headers)
             ->withBody($body, 'application/json')
             ->post($url)

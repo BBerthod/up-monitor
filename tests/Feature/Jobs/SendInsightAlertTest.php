@@ -166,6 +166,31 @@ class SendInsightAlertTest extends TestCase
         });
     }
 
+    public function test_webhook_to_internal_address_is_never_contacted(): void
+    {
+        $reached = false;
+        Http::fake(function () use (&$reached) {
+            $reached = true;
+
+            return Http::response('ok');
+        });
+
+        $team = Team::factory()->create();
+        $channel = NotificationChannel::factory()->webhook()->create([
+            'team_id' => $team->id,
+            'settings' => ['url' => 'http://[::ffff:10.0.0.5]:8080/hook'],
+        ]);
+        $insight = $this->makeInsight($team);
+
+        try {
+            (new SendInsightAlert($channel, $insight))->handle();
+        } catch (\Throwable) {
+            // A refused request may surface as an exception; only reaching the target matters.
+        }
+
+        $this->assertFalse($reached);
+    }
+
     // -------------------------------------------------------------------------
     // 5. Telegram — missing credentials → nothing sent (early return)
     // -------------------------------------------------------------------------

@@ -19,9 +19,11 @@ use Inertia\Response;
 
 class UserController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
+        // Only super admins see across teams; an admin manages their own team.
         $users = User::with('team')
+            ->unless($request->user()->isSuperAdmin(), fn ($q) => $q->where('team_id', $request->user()->team_id))
             ->paginate(15)
             ->through(fn (User $user) => [
                 'id' => $user->id,
@@ -47,11 +49,16 @@ class UserController extends Controller
     public function store(StoreUserRequest $request): RedirectResponse
     {
         $validated = $request->validated();
+        $actor = $request->user();
 
-        DB::transaction(function () use ($validated) {
-            $team = Team::create([
-                'name' => $validated['name']."'s Team",
-            ]);
+        // An admin adds people to their own team: without one there is nowhere to add them.
+        abort_if(! $actor->isSuperAdmin() && $actor->team === null, 403);
+
+        DB::transaction(function () use ($validated, $actor) {
+            // A super admin provisions a new tenant; an admin adds people to their own team.
+            $team = $actor->isSuperAdmin()
+                ? Team::create(['name' => $validated['name']."'s Team"])
+                : $actor->team;
 
             $user = User::create([
                 'name' => $validated['name'],
@@ -70,6 +77,7 @@ class UserController extends Controller
     public function edit(Request $request, User $user): Response
     {
         $actor = $request->user();
+        $this->ensureSameTeam($actor, $user);
         $canChangeRole = $actor->id !== $user->id && $actor->role->level() > $user->role->level();
 
         return Inertia::render('Admin/Users/Edit', [
@@ -110,6 +118,7 @@ class UserController extends Controller
     public function destroy(Request $request, User $user): RedirectResponse
     {
         $actor = $request->user();
+        $this->ensureSameTeam($actor, $user);
 
         if ($user->id === $actor->id) {
             return redirect()->route('admin.users.index')->with('error', 'You cannot delete your own account.');
@@ -128,6 +137,12 @@ class UserController extends Controller
         }
 
         return redirect()->route('admin.users.index')->with('success', 'User deleted successfully.');
+    }
+
+    /** Non-super-admins cannot reach users of other teams (404, so existence is not revealed). */
+    private function ensureSameTeam(User $actor, User $target): void
+    {
+        abort_unless($actor->isSuperAdmin() || $target->team_id === $actor->team_id, 404);
     }
 
     private function getAssignableRoles(): array

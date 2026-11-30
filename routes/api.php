@@ -1,21 +1,36 @@
 <?php
 
+use App\Http\Controllers\Api\AiReferralApiController;
+use App\Http\Controllers\Api\ContainerSnapshotController;
 use App\Http\Controllers\Api\DeployHookController;
 use App\Http\Controllers\Api\HeartbeatController;
 use App\Http\Controllers\Api\IngestController;
 use App\Http\Controllers\Api\IngestSourceApiController;
 use App\Http\Controllers\Api\InsightDispatchApiController;
 use App\Http\Controllers\Api\InsightIngestionController;
+use App\Http\Controllers\Api\KeywordSeoApiController;
 use App\Http\Controllers\Api\KpiCollectionApiController;
 use App\Http\Controllers\Api\LinkMonitorsApiController;
 use App\Http\Controllers\Api\MonitorApiController;
+use App\Http\Controllers\Api\MonitorFindingSyncController;
+use App\Http\Controllers\Api\MonitorReportController;
 use App\Http\Controllers\Api\NotificationChannelApiController;
+use App\Http\Controllers\Api\OperationsApiController;
+use App\Http\Controllers\Api\PageRevenueApiController;
 use App\Http\Controllers\Api\SearchApiController;
+use App\Http\Controllers\Api\SearchEngineUpdateApiController;
 use App\Http\Controllers\Api\ServerMetricController;
 use App\Http\Controllers\Api\SiteApiController;
+use App\Http\Controllers\Api\SiteMilestoneApiController;
+use App\Http\Controllers\Api\SiteRecommendationApiController;
+use App\Http\Controllers\Api\SiteSeoBriefApiController;
+use App\Http\Controllers\Api\SiteSeoDailyApiController;
 use App\Http\Controllers\Api\StatusPageApiController;
+use App\Http\Controllers\Api\TrackedKeywordImportController;
+use App\Http\Controllers\Api\TrackedPageMetricsApiController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\PushSubscriptionController;
+use App\Http\Middleware\RequireDeclaredTokenAbility;
 use Illuminate\Support\Facades\Route;
 
 Route::get('/health', HealthController::class);
@@ -68,8 +83,19 @@ Route::post('/servers/metrics', [ServerMetricController::class, 'store'])
     ->name('api.servers.metrics')
     ->middleware('throttle:12,1');
 
+Route::post('/servers/containers', [ContainerSnapshotController::class, 'store'])
+    ->name('api.servers.containers')
+    ->middleware('throttle:server-containers');
+
 // Authenticated API routes
-Route::middleware('auth:sanctum')->group(function () {
+// A token without `*` may only call a route that declares one of its abilities
+// with `->middleware('ability:…')`; every other route refuses it (403).
+Route::middleware(['auth:sanctum', RequireDeclaredTokenAbility::class])->group(function () {
+    Route::get('/search-engine-updates', SearchEngineUpdateApiController::class)->name('api.search-engine-updates.index')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/seo-brief', [SiteSeoBriefApiController::class, 'show'])->name('api.sites.seo-brief.show')->middleware('ability:seo:read');
+    Route::put('/sites/{site}/seo-brief', [SiteSeoBriefApiController::class, 'update'])->name('api.sites.seo-brief.update')->middleware('ability:seo:write');
+    Route::get('/sites/{site}/page-revenue', PageRevenueApiController::class)->name('api.sites.page-revenue.index')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/ai-referrals', AiReferralApiController::class)->name('api.sites.ai-referrals.index')->middleware('ability:seo:read');
     Route::get('/search', SearchApiController::class)->name('api.search');
     Route::apiResource('monitors', MonitorApiController::class)->names('api.monitors');
     Route::post('/monitors/{monitor}/pause', [MonitorApiController::class, 'pause'])->name('api.monitors.pause');
@@ -87,21 +113,73 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/ingest-sources/{ingestSource}/rotate-token', [IngestSourceApiController::class, 'rotateToken'])->name('api.ingest-sources.rotate-token');
     Route::get('/ingest-sources/{ingestSource}/events', [IngestSourceApiController::class, 'events'])->name('api.ingest-sources.events');
 
-    Route::apiResource('sites', SiteApiController::class)->names('api.sites');
+    Route::apiResource('sites', SiteApiController::class)->names('api.sites')
+        ->middlewareFor(['index', 'show'], 'ability:seo:read');
+    Route::get('/sites/{site}/kpis', [SiteApiController::class, 'kpis'])->name('api.sites.kpis');
+
+    Route::post('/sites/{site}/tracked-keywords/import', TrackedKeywordImportController::class)->name('api.sites.tracked-keywords.import')->middleware('ability:keywords:write');
+    Route::get('/sites/{site}/index-states', [TrackedPageMetricsApiController::class, 'indexStates'])->name('api.sites.index-states.index')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/url-crux', [TrackedPageMetricsApiController::class, 'crux'])->name('api.sites.url-crux.index')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/backlinks', [TrackedPageMetricsApiController::class, 'backlinks'])->name('api.sites.backlinks.index')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/tracked-keywords', [KeywordSeoApiController::class, 'index'])->name('api.sites.tracked-keywords.index')->middleware('ability:seo:read');
+    Route::get('/tracked-keywords/{trackedKeyword}/history', [KeywordSeoApiController::class, 'history'])->name('api.tracked-keywords.history')->middleware('ability:seo:read');
+    Route::get('/tracked-keywords/{trackedKeyword}/serp/latest', [KeywordSeoApiController::class, 'latest'])->name('api.tracked-keywords.serp.latest')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/serp/competitors', [KeywordSeoApiController::class, 'competitors'])->name('api.sites.serp.competitors')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/serp/ai-overviews', [KeywordSeoApiController::class, 'aiOverviews'])->name('api.sites.serp.ai-overviews')->middleware('ability:seo:read');
+    Route::get('/sites/{site}/seo-insights', [KeywordSeoApiController::class, 'insights'])->name('api.sites.seo-insights.index')->middleware('ability:seo:read');
+
+    // Intervention log of a site; site_id NULL = marker shared by the whole team.
+    Route::get('/sites/{site}/milestones', [SiteMilestoneApiController::class, 'index'])->name('api.sites.milestones.index');
+    Route::post('/sites/{site}/milestones', [SiteMilestoneApiController::class, 'store'])->name('api.sites.milestones.store');
+    Route::post('/sites/{site}/milestones/batch', [SiteMilestoneApiController::class, 'batch'])->name('api.sites.milestones.batch');
+    Route::patch('/milestones/{milestone}', [SiteMilestoneApiController::class, 'update'])->name('api.milestones.update');
+    Route::delete('/milestones/{milestone}', [SiteMilestoneApiController::class, 'destroy'])->name('api.milestones.destroy');
+
+    // Weekly recommendations of a site, pushed by an external analysis.
+    Route::get('/recommendations', [SiteRecommendationApiController::class, 'teamIndex'])->name('api.recommendations.index');
+    Route::get('/sites/{site}/recommendations', [SiteRecommendationApiController::class, 'index'])->name('api.sites.recommendations.index');
+    Route::post('/sites/{site}/recommendations/batch', [SiteRecommendationApiController::class, 'batch'])->name('api.sites.recommendations.batch');
+    Route::patch('/recommendations/{recommendation}', [SiteRecommendationApiController::class, 'update'])->name('api.recommendations.update');
+
+    // Daily Search Console / Bing series of a site.
+    Route::get('/sites/{site}/seo-daily', [SiteSeoDailyApiController::class, 'index'])->name('api.sites.seo-daily.index')->middleware('ability:seo:read');
 
     // On-demand KPI collection (TTFB + GSC + GA4 per site) instead of waiting for 03:00.
-    Route::post('/kpi/collect', [KpiCollectionApiController::class, 'collect'])->name('api.kpi.collect');
+    Route::post('/kpi/collect', [KpiCollectionApiController::class, 'collect'])->middleware('throttle:2,1')->name('api.kpi.collect');
 
     // On-demand insight detection (striking-distance, content-decay, broken pages,
     // affiliate leaks) instead of waiting for 04:00. Run after a KPI collection.
-    Route::post('/insights/dispatch', [InsightDispatchApiController::class, 'dispatch'])->name('api.insights.dispatch');
+    Route::post('/insights/dispatch', [InsightDispatchApiController::class, 'dispatch'])->middleware('throttle:2,1')->name('api.insights.dispatch');
 
     // External insight ingestion — e.g. the /monitor Claude Code skill pushes
     // pre-computed findings (ssl_expiry, domain_expiry, uptime_incident …)
     // directly into Up. source is forced to 'monitor' server-side.
     Route::post('/insights', [InsightIngestionController::class, 'store'])->name('api.insights.store');
 
+    // Full sync of a /monitor run: findings become acknowledgeable insights,
+    // deduplicated by fingerprint, and their state comes back to the report.
+    Route::post('/monitor-findings/sync', [MonitorFindingSyncController::class, 'sync'])->middleware('throttle:10,1')->name('api.monitor-findings.sync');
+
+    // History of the /monitor runs (idempotent on run_id) and its read endpoints.
+    Route::get('/monitor-reports', [MonitorReportController::class, 'index'])->name('api.monitor-reports.index');
+    Route::post('/monitor-reports', [MonitorReportController::class, 'store'])->name('api.monitor-reports.store');
+    Route::get('/monitor-reports/{monitorReport}', [MonitorReportController::class, 'show'])->name('api.monitor-reports.show');
+
     // On-demand monitor↔site linking (sets monitor.site_id by domain) instead of
     // waiting for the 02:45 scheduled run. Run after adding monitors or sites.
     Route::post('/sites/link-monitors', [LinkMonitorsApiController::class, 'link'])->name('api.sites.link-monitors');
+
+    // Read-only operational API: everything needed to build a daily health report
+    // (incidents, insights, servers, cache warming, deployments, heartbeats,
+    // Lighthouse) plus a single aggregated /overview with a derived attention list.
+    Route::get('/overview', [OperationsApiController::class, 'overview'])->name('api.overview');
+    Route::get('/incidents', [OperationsApiController::class, 'incidents'])->name('api.incidents');
+    Route::get('/insights', [OperationsApiController::class, 'insights'])->name('api.insights');
+    Route::get('/servers', [OperationsApiController::class, 'servers'])->name('api.servers');
+    Route::get('/servers/{server}/metrics', [OperationsApiController::class, 'serverMetrics'])->name('api.servers.history');
+    Route::get('/warm-sites', [OperationsApiController::class, 'warmSites'])->name('api.warm-sites');
+    Route::get('/warm-sites/{warmSite}/runs', [OperationsApiController::class, 'warmRuns'])->name('api.warm-sites.runs');
+    Route::get('/deployments', [OperationsApiController::class, 'deployments'])->name('api.deployments');
+    Route::get('/heartbeats', [OperationsApiController::class, 'heartbeats'])->name('api.heartbeats');
+    Route::get('/lighthouse', [OperationsApiController::class, 'lighthouse'])->name('api.lighthouse');
 });

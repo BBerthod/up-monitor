@@ -1,0 +1,72 @@
+/* Thème Tailwind v4 de la charte Radiank : les jetons de charte.css deviennent des utilitaires (bg-fond, text-doux, border-bord...).
+   À importer après `@import 'tailwindcss'` et `@import './charte.css'`. `inline` garde la lecture de la variable au rendu (clair et sombre).
+   `@theme` reste hors de la couche `radiank` : c'est une directive de Tailwind, pas une règle. */
+@import './hors-application.css';
+@theme inline {
+  --color-bord-champ: var(--bord-champ);
+  --color-pastille-rouge: var(--pastille-rouge);
+  --color-pastille-bleu: var(--pastille-bleu);
+  --color-pastille-or: var(--pastille-or);
+  --color-pastille-violet: var(--pastille-violet);
+  --color-pastille-rouge-texte: var(--pastille-rouge-texte);
+  --color-pastille-bleu-texte: var(--pastille-bleu-texte);
+  --color-pastille-or-texte: var(--pastille-or-texte);
+  --color-pastille-violet-texte: var(--pastille-violet-texte);
+  --color-vert: var(--vert);
+  --color-fond: var(--fond);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-bord: var(--bord);
+  --color-texte: var(--texte);
+  --color-doux: var(--doux);
+  --color-doux-sur-vert: var(--doux-sur-vert);
+  --color-faible: var(--faible);
+  --color-survol: var(--survol);
+  --color-etat-ok: var(--etat-ok);
+  --color-etat-avert: var(--etat-avert);
+  --color-etat-erreur: var(--etat-erreur);
+  --color-accent: var(--accent);
+  --color-accent-trait: var(--accent-trait);
+  --color-sur-accent: var(--sur-accent);
+  --color-accent-fond: var(--accent-fond);
+  --color-info: var(--info);
+  --color-violet: var(--violet);
+  --color-danger: var(--danger);
+  --color-danger-fond: var(--danger-fond);
+  --color-succes: var(--succes);
+  --color-succes-fond: var(--succes-fond);
+  --color-alerte: var(--alerte);
+  --color-alerte-fond: var(--alerte-fond);
+  --radius-carte: var(--rayon-carte);
+  --radius-controle: var(--rayon-controle);
+  --radius-pastille: var(--rayon-pastille);
+  --radius-logo: var(--rayon-logo);
+  --text-2xs: var(--taille-2xs);
+  --font-weight-normale: var(--graisse-normale);
+  --font-weight-moyenne: var(--graisse-moyenne);
+  --font-weight-semi-grasse: var(--graisse-semi-grasse);
+  --leading-serre: var(--interligne-serre);
+  --leading-valeur: var(--interligne-valeur);
+  --leading-titre: var(--interligne-titre);
+  --leading-etiquette: var(--interligne-etiquette);
+  --leading-compact: var(--interligne-compact);
+  --leading-corps: var(--interligne-corps);
+  --leading-ample: var(--interligne-ample);
+  --z-index-collant: var(--z-collant);
+  --z-index-menu: var(--z-menu);
+  --z-index-flottant: var(--z-flottant);
+  --z-index-menu-contextuel: var(--z-menu-contextuel);
+  --z-index-modale: var(--z-modale);
+  --z-index-toast: var(--z-toast);
+  /* Points de rupture (`POINTS_RUPTURE`) en valeurs écrites : Tailwind les pose dans `@media`, où une variable ne se lit pas. En rem
+     comme les défauts de Tailwind (16 px = 1 rem) ; sm à 2xl reprennent ces défauts, 2xs et xs s'y ajoutent. */
+  --breakpoint-2xs: 22.5rem;
+  --breakpoint-xs: 30rem;
+  --breakpoint-sm: 40rem;
+  --breakpoint-md: 48rem;
+  --breakpoint-lg: 64rem;
+  --breakpoint-xl: 80rem;
+  --breakpoint-2xl: 96rem;
+  --font-sans: 'IBM Plex Sans', ui-sans-serif, system-ui, -apple-system, 'SF Pro Text', 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}

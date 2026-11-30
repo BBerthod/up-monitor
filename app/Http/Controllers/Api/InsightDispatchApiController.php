@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Jobs\DispatchInsights;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 
 /**
  * Triggers an on-demand insight detection run (striking-distance, content-decay,
@@ -15,11 +16,16 @@ use Illuminate\Http\JsonResponse;
  */
 class InsightDispatchApiController extends Controller
 {
-    public function dispatch(): JsonResponse
+    public function dispatch(Request $request): JsonResponse
     {
+        // A token only triggers its own team's run; the platform-wide run is for super admins.
+        $user = $request->user();
+        $teamId = $user->isSuperAdmin() ? null : $user->team_id;
+        abort_if(! $user->isSuperAdmin() && $teamId === null, 403);
+
         // Same dispatcher the scheduler runs at 04:00. It iterates active
         // monitors and chains the per-monitor detectors on the queue.
-        DispatchInsights::dispatch();
+        DispatchInsights::dispatch($teamId);
 
         return response()->json([
             'dispatched' => true,

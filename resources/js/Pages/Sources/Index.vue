@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import { useForm } from '@inertiajs/vue3'
+import { Bouton, CaseACocher } from '../../../theme/src/vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import GlobalScopeNote from '@/Components/GlobalScopeNote.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
 import GlassCard from '@/Components/GlassCard.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { activeState } from '@/lib/state'
 
 interface NotificationChannel {
     id: number
@@ -133,12 +136,12 @@ const doRotate = () => {
 const maskToken = (token: string) => token.slice(0, 8) + '•'.repeat(24) + token.slice(-8)
 
 const typeColors: Record<string, string> = {
-    email: 'bg-blue-500/20 text-blue-400',
-    webhook: 'bg-purple-500/20 text-purple-400',
-    slack: 'bg-orange-500/20 text-orange-400',
-    discord: 'bg-indigo-500/20 text-indigo-400',
-    telegram: 'bg-sky-500/20 text-sky-400',
-    push: 'bg-green-500/20 text-green-400',
+    email: 'bg-[var(--info)]/15 text-[var(--info)]',
+    webhook: 'bg-[var(--doux)]/15 text-[var(--doux)]',
+    slack: 'bg-[var(--etat-avert)]/15 text-[var(--etat-avert)]',
+    discord: 'bg-[var(--info)]/15 text-[var(--info)]',
+    telegram: 'bg-[var(--info)]/15 text-[var(--info)]',
+    push: 'bg-[var(--etat-ok)]/15 text-[var(--etat-ok)]',
 }
 
 const toggleChannel = (form: typeof createForm | typeof editForm, id: number) => {
@@ -160,14 +163,14 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
 
         <PageHeader title="Ingest Sources" description="Manage sources that push events to Up.">
             <template #actions>
-                <button @click="showCreateForm = true" class="btn-primary py-3 px-4">
+                <Bouton variante="primaire" @click="showCreateForm = true">
                     Add Source
-                </button>
+                </Bouton>
             </template>
         </PageHeader>
 
         <!-- Create Form -->
-        <GlassCard v-if="showCreateForm" class="border border-emerald-500/20">
+        <GlassCard v-if="showCreateForm" class="border border-accent-trait/40">
             <h3 class="text-base font-semibold text-white mb-4">New Ingest Source</h3>
             <form @submit.prevent="submitCreate" class="space-y-4">
                 <div>
@@ -176,17 +179,14 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                         v-model="createForm.name"
                         type="text"
                         placeholder="e.g. example-shop FR"
-                        class="w-full bg-transparent border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+                        class="w-full bg-transparent border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:border-accent-trait focus:ring-1 focus:ring-accent-trait outline-none"
                         required
                     />
-                    <p v-if="createForm.errors.name" class="mt-1 text-xs text-red-400">{{ createForm.errors.name }}</p>
+                    <p v-if="createForm.errors.name" class="mt-1 text-xs text-[var(--danger)]">{{ createForm.errors.name }}</p>
                 </div>
 
                 <div>
-                    <label class="flex items-center gap-2 cursor-pointer">
-                        <input v-model="createForm.is_active" type="checkbox" class="rounded border-white/20" />
-                        <span class="text-sm text-zinc-300">Active</span>
-                    </label>
+                    <CaseACocher v-model="createForm.is_active" name="is_active" libelle="Active" />
                 </div>
 
                 <div v-if="notificationChannels.length > 0">
@@ -204,18 +204,18 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                                 class="rounded border-white/20"
                             />
                             <span class="text-sm text-zinc-300">{{ ch.name }}</span>
-                            <span :class="['px-1.5 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-zinc-500/20 text-zinc-400']">{{ ch.type }}</span>
+                            <span :class="['px-1.5 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-[var(--doux)]/15 text-[var(--doux)]']">{{ ch.type }}</span>
                         </label>
                     </div>
                 </div>
 
                 <div class="flex gap-2 pt-2">
-                    <button type="submit" :disabled="createForm.processing" class="btn-primary px-4 py-2 text-sm">
+                    <Bouton type="submit" variante="primaire" :desactive="createForm.processing">
                         Create
-                    </button>
-                    <button type="button" @click="showCreateForm = false" class="px-4 py-2 text-sm text-zinc-400 hover:text-white transition-colors">
+                    </Bouton>
+                    <Bouton variante="discret" @click="showCreateForm = false">
                         Cancel
-                    </button>
+                    </Bouton>
                 </div>
             </form>
         </GlassCard>
@@ -231,15 +231,12 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                             <input
                                 v-model="editForm.name"
                                 type="text"
-                                class="w-full bg-transparent border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500 outline-none"
+                                class="w-full bg-transparent border border-white/10 rounded-md px-3 py-2 text-sm text-white focus:border-accent-trait focus:ring-1 focus:ring-accent-trait outline-none"
                                 required
                             />
                         </div>
                         <div>
-                            <label class="flex items-center gap-2 cursor-pointer">
-                                <input v-model="editForm.is_active" type="checkbox" class="rounded border-white/20" />
-                                <span class="text-sm text-zinc-300">Active</span>
-                            </label>
+                            <CaseACocher v-model="editForm.is_active" name="is_active" libelle="Active" />
                         </div>
                         <div v-if="notificationChannels.length > 0">
                             <label class="block text-xs font-medium text-zinc-400 mb-2">Notification Channels</label>
@@ -252,13 +249,13 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                                         class="rounded border-white/20"
                                     />
                                     <span class="text-sm text-zinc-300">{{ ch.name }}</span>
-                                    <span :class="['px-1.5 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-zinc-500/20 text-zinc-400']">{{ ch.type }}</span>
+                                    <span :class="['px-1.5 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-[var(--doux)]/15 text-[var(--doux)]']">{{ ch.type }}</span>
                                 </label>
                             </div>
                         </div>
                         <div class="flex gap-2">
-                            <button type="submit" :disabled="editForm.processing" class="btn-primary px-4 py-2 text-sm">Save</button>
-                            <button type="button" @click="editingSource = null" class="px-4 py-2 text-sm text-zinc-400 hover:text-white transition-colors">Cancel</button>
+                            <Bouton type="submit" variante="primaire" :desactive="editForm.processing">Save</Bouton>
+                            <Bouton variante="discret" @click="editingSource = null">Cancel</Bouton>
                         </div>
                     </form>
                 </div>
@@ -267,42 +264,35 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                 <div v-else>
                     <div class="flex items-start justify-between gap-4">
                         <div class="flex items-center gap-3 min-w-0">
-                            <div :class="['w-2 h-2 rounded-full shrink-0 mt-1', source.is_active ? 'bg-emerald-400' : 'bg-zinc-600']" />
+                            <StateDot :tone="activeState(source.is_active).tone" :label="activeState(source.is_active).label" class="mt-1" />
                             <div class="min-w-0">
                                 <p class="text-white font-medium">{{ source.name }}</p>
-                                <p class="text-xs text-zinc-500 font-mono mt-0.5">{{ source.slug }}</p>
+                                <p class="text-xs text-[var(--doux)] font-mono mt-0.5">{{ source.slug }}</p>
                             </div>
                         </div>
                         <div class="flex items-center gap-2 shrink-0">
-                            <span class="text-xs text-zinc-500">{{ source.events_count }} events</span>
-                            <button @click="openEdit(source)" class="px-3 py-1.5 rounded-lg text-sm text-zinc-300 hover:text-white bg-white/5 hover:bg-white/10 border border-white/10 transition-colors">Edit</button>
-                            <button @click="confirmDelete(source)" class="px-3 py-1.5 rounded-lg text-sm text-red-400 hover:text-red-300 bg-red-500/10 hover:bg-red-500/20 border border-red-500/20 transition-colors">Delete</button>
+                            <span class="text-xs text-[var(--doux)]">{{ source.events_count }} event{{ source.events_count === 1 ? '' : 's' }}</span>
+                            <Bouton taille="petit" @click="openEdit(source)">Edit</Bouton>
+                            <Bouton variante="danger" taille="petit" @click="confirmDelete(source)">Delete</Bouton>
                         </div>
                     </div>
 
                     <!-- Token row -->
                     <div class="mt-3 pt-3 border-t border-white/5">
                         <div class="flex items-center gap-2">
-                            <span class="text-xs text-zinc-500">Token:</span>
+                            <span class="text-xs text-[var(--doux)]">Token:</span>
                             <code class="flex-1 text-xs font-mono text-zinc-300 bg-white/5 px-2 py-1 rounded truncate">
                                 {{ visibleTokens.has(source.id) ? source.token : maskToken(source.token) }}
                             </code>
-                            <button @click="toggleToken(source.id)" class="px-2 py-1 text-xs text-zinc-400 hover:text-white transition-colors">
+                            <Bouton variante="discret" taille="petit" @click="toggleToken(source.id)">
                                 {{ visibleTokens.has(source.id) ? 'Hide' : 'Show' }}
-                            </button>
-                            <button @click="copyToken(source)" class="px-2 py-1 text-xs transition-colors" :class="copiedToken === source.id ? 'text-emerald-400' : 'text-zinc-400 hover:text-white'">
+                            </Bouton>
+                            <Bouton variante="discret" taille="petit" @click="copyToken(source)">
                                 {{ copiedToken === source.id ? 'Copied!' : 'Copy' }}
-                            </button>
-                            <button
-                                @click="confirmRotate(source)"
-                                :disabled="rotating"
-                                :class="[
-                                    'px-2 py-1 text-xs transition-colors disabled:opacity-50',
-                                    rotatedSourceId === source.id ? 'text-emerald-400' : 'text-yellow-500/70 hover:text-yellow-400',
-                                ]"
-                            >
+                            </Bouton>
+                            <Bouton variante="discret" taille="petit" :desactive="rotating" @click="confirmRotate(source)">
                                 {{ rotatedSourceId === source.id ? 'Rotated!' : 'Rotate' }}
-                            </button>
+                            </Bouton>
                         </div>
                     </div>
 
@@ -311,7 +301,7 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
                         <span
                             v-for="ch in source.notification_channels"
                             :key="ch.id"
-                            :class="['px-2 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-zinc-500/20 text-zinc-400']"
+                            :class="['px-2 py-0.5 rounded text-xs font-medium', typeColors[ch.type] || 'bg-[var(--doux)]/15 text-[var(--doux)]']"
                         >{{ ch.name }}</span>
                     </div>
                 </div>
@@ -326,9 +316,9 @@ const toggleChannel = (form: typeof createForm | typeof editForm, id: number) =>
             icon-color="emerald"
         >
             <template #action>
-                <button @click="showCreateForm = true" class="btn-primary py-3 px-4 inline-block">
+                <Bouton variante="primaire" @click="showCreateForm = true">
                     Create Your First Source
-                </button>
+                </Bouton>
             </template>
         </EmptyState>
     </div>

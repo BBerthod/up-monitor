@@ -107,7 +107,7 @@ class WhatChangedImplausibleSurgeTest extends TestCase
 
     /**
      * Users +359% (1669 → 7662) while GSC clicks fall -14% (5 → 4.3). This mirrors
-     * the webcompare.com production case: a large GA4 improvement that search clicks
+     * the wexample.com production case: a large GA4 improvement that search clicks
      * do not corroborate. The insight must be requalified as WARNING with the bot
      * suffix and payload.implausible_surge = true.
      */
@@ -343,5 +343,66 @@ class WhatChangedImplausibleSurgeTest extends TestCase
         $this->assertEquals(InsightSeverity::INFO->value, $insight->severity->value);
         $this->assertStringNotContainsString('not corroborated', $insight->title);
         $this->assertFalse($insight->payload['implausible_surge']);
+    }
+
+    // ──────────────────────────────────────────────────────────────────────────
+    // Case 7 — corroboration reads Google + Bing clicks
+    // ──────────────────────────────────────────────────────────────────────────
+
+    /**
+     * Users +150% on a site Google does not cover, with Bing clicks +100%. The
+     * search clicks (Bing alone here) corroborate the rise: it stays INFO.
+     */
+    public function test_surge_corroborated_by_bing_alone_stays_info(): void
+    {
+        $team = $this->makeTeamWithMonitor('bing-surge.example.com');
+
+        $this->seedWeekSnapshots('bing-surge.example.com', KpiSource::GA4, 'users_28d', 2500.0, 1000.0);
+        $this->seedWeekSnapshots('bing-surge.example.com', KpiSource::BING, 'bing_clicks_28d', 200.0, 100.0);
+
+        $this->service->forTeam($team);
+
+        $insight = \App\Models\Insight::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('site', 'bing-surge.example.com')
+            ->where('type', InsightType::TRAFFIC_CHANGE->value)
+            ->whereJsonContains('payload->metric', 'users_28d')
+            ->firstOrFail();
+
+        $this->assertEquals(InsightSeverity::INFO->value, $insight->severity->value);
+        $this->assertFalse($insight->payload['implausible_surge']);
+    }
+
+    /**
+     * Google clicks flat and Bing clicks seen this week only: Bing has no reference
+     * week, so it cannot corroborate, and the flat Google clicks leave the surge
+     * uncorroborated (WARNING), as without Bing.
+     */
+    public function test_bing_without_reference_week_does_not_corroborate(): void
+    {
+        $team = $this->makeTeamWithMonitor('bing-new-surge.example.com');
+
+        $this->seedWeekSnapshots('bing-new-surge.example.com', KpiSource::GA4, 'users_28d', 2500.0, 1000.0);
+        $this->seedWeekSnapshots('bing-new-surge.example.com', KpiSource::GSC, 'clicks_28d', 100.0, 100.0);
+        KpiSnapshot::create([
+            'site' => 'bing-new-surge.example.com',
+            'source' => KpiSource::BING->value,
+            'metric' => 'bing_clicks_28d',
+            'value' => 400.0,
+            'period_days' => 28,
+            'captured_at' => now()->subDays(2),
+        ]);
+
+        $this->service->forTeam($team);
+
+        $insight = \App\Models\Insight::withoutGlobalScopes()
+            ->where('team_id', $team->id)
+            ->where('site', 'bing-new-surge.example.com')
+            ->where('type', InsightType::TRAFFIC_CHANGE->value)
+            ->whereJsonContains('payload->metric', 'users_28d')
+            ->firstOrFail();
+
+        $this->assertEquals(InsightSeverity::WARNING->value, $insight->severity->value);
+        $this->assertTrue($insight->payload['implausible_surge']);
     }
 }

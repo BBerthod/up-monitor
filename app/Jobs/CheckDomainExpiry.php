@@ -30,6 +30,11 @@ use Throwable;
  * a day granularity. A daily check at 03:30 UTC is more than sufficient — avoid
  * the temptation to run this more frequently.  Scheduling is in routes/console.php.
  *
+ * PACING
+ * ──────
+ * A pause of config('monitoring.domain_expiry.delay_ms') separates two sites so the RDAP
+ * servers do not rate-limit (429) the burst. Tests set it to 0.
+ *
  * CURSOR ITERATION
  * ────────────────
  * Sites are streamed via cursor() to avoid loading all rows into memory at once.
@@ -42,7 +47,10 @@ class CheckDomainExpiry implements ShouldQueue
 
     public int $tries = 3;
 
-    public int $timeout = 30;
+    // Budget for a full run: about 40 sites x (1 s pause + up to 10 s RDAP lookup + a one-off
+    // 3 s bootstrap read) is ~450 s worst case, so 600 s. Must stay under the redis
+    // connection's retry_after (660 s).
+    public int $timeout = 600;
 
     public array $backoff = [60, 300];
 
@@ -57,10 +65,19 @@ class CheckDomainExpiry implements ShouldQueue
         $insights = 0;
         $failed = 0;
 
+        $delayMs = max(0, (int) config('monitoring.domain_expiry.delay_ms', 1000));
+        $first = true;
+
         Site::withoutGlobalScopes()
-            ->where('is_active', true)
+            ->active()
             ->cursor()
-            ->each(function (Site $site) use ($service, &$checked, &$insights, &$failed): void {
+            ->each(function (Site $site) use ($service, $delayMs, &$first, &$checked, &$insights, &$failed): void {
+                // Space the RDAP lookups out (no pause before the first site).
+                if (! $first && $delayMs > 0) {
+                    $this->pause($delayMs);
+                }
+                $first = false;
+
                 try {
                     $insights += $service->detectForSite($site);
                     $checked++;
@@ -80,6 +97,11 @@ class CheckDomainExpiry implements ShouldQueue
             'insights' => $insights,
             'failed' => $failed,
         ]);
+    }
+
+    protected function pause(int $milliseconds): void
+    {
+        usleep($milliseconds * 1000);
     }
 
     public function failed(Throwable $e): void

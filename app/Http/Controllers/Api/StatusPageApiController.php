@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Http\Resources\PublicStatusPageResource;
 use App\Http\Resources\StatusPageResource;
 use App\Models\StatusPage;
 use Illuminate\Http\JsonResponse;
@@ -38,9 +39,9 @@ class StatusPageApiController extends Controller
             'slug' => 'nullable|string|max:255|unique:status_pages,slug',
             'description' => 'nullable|string',
             'is_active' => 'boolean',
-            'theme' => 'required|in:dark,light',
+            'theme' => 'required|in:dark,light,auto',
             'monitors' => 'array',
-            'monitors.*' => 'exists:monitors,id',
+            'monitors.*' => ['integer', Rule::exists('monitors', 'id')->where('team_id', $request->user()->team_id)],
         ]);
 
         $monitors = $validated['monitors'] ?? [];
@@ -74,9 +75,9 @@ class StatusPageApiController extends Controller
             'slug' => ['sometimes', 'string', 'max:255', Rule::unique('status_pages', 'slug')->ignore($statusPage->id)],
             'description' => 'nullable|string',
             'is_active' => 'boolean',
-            'theme' => 'sometimes|required|in:dark,light',
+            'theme' => 'sometimes|required|in:dark,light,auto',
             'monitors' => 'array',
-            'monitors.*' => 'exists:monitors,id',
+            'monitors.*' => ['integer', Rule::exists('monitors', 'id')->where('team_id', $request->user()->team_id)],
         ]);
 
         if (isset($validated['monitors'])) {
@@ -101,14 +102,14 @@ class StatusPageApiController extends Controller
         return response()->noContent();
     }
 
-    public function publicShow(string $slug): StatusPageResource
+    public function publicShow(string $slug): PublicStatusPageResource
     {
         $statusPage = StatusPage::withoutGlobalScopes()
             ->where('slug', $slug)
             ->where('is_active', true)
-            ->with('monitors')
+            ->with('monitors:id,name')
             ->firstOrFail();
 
-        return new StatusPageResource($statusPage);
+        return new PublicStatusPageResource($statusPage);
     }
 }

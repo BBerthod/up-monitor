@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\InsightType;
 use App\Http\Presenters\InsightTriagePresenter;
 use App\Http\Requests\StoreServerRequest;
 use App\Http\Requests\UpdateServerRequest;
@@ -190,6 +191,21 @@ class ServerController extends Controller
             'history' => $history,
             'sites' => $sites,
             'insights' => $this->buildServerInsights($server),
+            'recentAlerts' => fn () => Insight::withoutGlobalScopes()
+                ->where('team_id', $server->team_id)
+                ->where('type', InsightType::SERVER_HEALTH->value)
+                ->where('payload->server_id', $server->id)
+                ->where('detected_at', '>=', now()->subDays(30))
+                ->orderByDesc('detected_at')
+                ->limit(20)
+                ->get(['id', 'severity', 'title', 'detected_at', 'acknowledged_at'])
+                ->map(fn (Insight $alert) => [
+                    'id' => $alert->id,
+                    'severity' => $alert->severity->value,
+                    'title' => $alert->title,
+                    'detected_at' => $alert->detected_at?->toIso8601String(),
+                    'acknowledged_at' => $alert->acknowledged_at?->toIso8601String(),
+                ])->values(),
         ]);
     }
 

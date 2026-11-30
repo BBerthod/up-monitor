@@ -175,7 +175,7 @@ class WordPressVersionServiceTest extends TestCase
 
         // Every site in this fleet sits behind a page cache, so ver= reports the
         // core that was current when the page was stored. campsite.fr runs
-        // 6.9.4 and serves 6.9.4 here — but webcompare.com runs 7.0.3 and serves
+        // 6.9.4 and serves 6.9.4 here — but wexample.com runs 7.0.3 and serves
         // an asset stamped years earlier. A stale stamp is always a real past
         // release, so it survives the plausibility guard and reads as a
         // trustworthy "outdated" that is simply false.
@@ -202,7 +202,7 @@ class WordPressVersionServiceTest extends TestCase
     }
 
     /**
-     * Real bug reproduction: webcompare.com reported "3.7.1" — the version of
+     * Real bug reproduction: wexample.com reported "3.7.1" — the version of
      * jQuery, bundled and served from wp-includes/js/jquery/, not the core.
      * A blanket wp-includes/…?ver= match used to read it as the core's.
      */
@@ -267,7 +267,7 @@ class WordPressVersionServiceTest extends TestCase
     }
 
     /**
-     * Real bug reproduction: webcompare.de reported "2" — the "2" in "GNU
+     * Real bug reproduction: wexample.de reported "2" — the "2" in "GNU
      * General Public License) version 2", the licence paragraph every
      * default readme.html carries. Modern WordPress readme.html never
      * states the core version in its text at all (verified against the

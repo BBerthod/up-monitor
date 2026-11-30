@@ -4,7 +4,7 @@ namespace App\Services\Checkers\Functional;
 
 use App\DTOs\FunctionalResult;
 use App\Models\FunctionalCheck;
-use Illuminate\Support\Facades\Http;
+use App\Support\SafeHttp;
 
 class RobotsChecker
 {
@@ -14,7 +14,7 @@ class RobotsChecker
         $url = $check->resolveUrl();
 
         try {
-            $response = Http::timeout(15)->connectTimeout(10)
+            $response = SafeHttp::client()->timeout(15)->connectTimeout(10)
                 ->withHeaders(['User-Agent' => 'Up-Monitor/1.0 (+https://github.com/BBerthod/up-monitor)'])
                 ->get($url);
 

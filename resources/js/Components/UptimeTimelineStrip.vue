@@ -5,6 +5,7 @@
 // the public page's brand-tinted one (colour signals a problem here, not
 // identity).
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue'
+import { formatDuration } from '@/lib/format'
 
 interface DayIncident {
     id: number
@@ -27,16 +28,6 @@ const props = defineProps<{ days: Day[] }>()
 
 const dayFmt = new Intl.DateTimeFormat('en-US', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' })
 const formatDay = (date: string) => dayFmt.format(new Date(`${date}T00:00:00Z`))
-
-function formatDuration(seconds: number): string {
-    if (seconds < 60) return `${Math.max(1, Math.round(seconds))}s`
-    const minutes = Math.round(seconds / 60)
-    if (minutes < 60) return `${minutes} min`
-    const hours = Math.floor(minutes / 60)
-    if (hours < 24) return minutes % 60 ? `${hours}h ${minutes % 60}m` : `${hours}h`
-    const days = Math.floor(hours / 24)
-    return hours % 24 ? `${days}d ${hours % 24}h` : `${days}d`
-}
 
 function cellClass(day: Day): string {
     switch (day.status) {
@@ -148,7 +139,7 @@ const tipStyle = computed(() => {
                 :tabindex="tabIndexFor(i)"
                 :aria-label="dayLabel(day)"
                 :aria-describedby="activeDay === day ? 'uptime-strip-tip' : undefined"
-                class="h-full min-w-0 flex-1 rounded-[1px] transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                class="h-full min-w-0 flex-1 rounded-[1px] transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-trait/60"
                 :class="[cellClass(day), activeDay && activeDay !== day ? 'opacity-60' : '']"
                 @mouseenter="show(i)"
                 @focus="onFocus(i)"
@@ -183,14 +174,14 @@ const tipStyle = computed(() => {
                     </span>
                 </li>
             </ul>
-            <p v-else-if="activeDay.uptime !== null" class="mt-1 text-zinc-500">No incidents</p>
+            <p v-else-if="activeDay.uptime !== null" class="mt-1 text-[var(--doux)]">No incidents</p>
         </div>
     </div>
 </template>
 
 <style scoped>
 .cell-no-data {
-    background-color: #131417;
-    background-image: repeating-linear-gradient(135deg, #25262b 0 1px, transparent 1px 4px);
+    background-color: var(--surface-2);
+    background-image: repeating-linear-gradient(135deg, color-mix(in srgb, var(--faible) 40%, transparent) 0 1px, transparent 1px 4px);
 }
 </style>

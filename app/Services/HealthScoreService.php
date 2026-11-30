@@ -9,27 +9,32 @@ use App\Models\Monitor;
 use App\Models\MonitorCheck;
 use App\Models\MonitorLighthouseScore;
 use App\Models\Team;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 
 /**
  * Computes a composite health score (0–100) for each monitored site.
  *
- * The score blends four dimensions that describe whether the site WORKS:
+ * The score blends three dimensions that describe whether the site WORKS:
  *   - Uptime (40%)  : 7-day uptime percentage from MonitorCheck
- *   - SEO    (30%)  : GSC average position over the last 7 days
- *   - Perf   (20%)  : Latest Lighthouse performance score (0–100)
- *   - TTFB   (10%)  : Latest TTFB p95 in milliseconds
+ *   - Perf   (20%)  : Median Lighthouse performance over the last N days
+ *   - TTFB   (10%)  : Median TTFB p95 over the last N days
  *
  * A dimension with no data is dropped and its weight renormalised across the
  * dimensions that do have data, so the score always describes the site rather
  * than our measurement coverage. `coverage` in the result reports what backed it.
  *
- * plus a fifth that describes whether it still EARNS:
+ * plus a fourth that describes whether it still EARNS:
  *   - Monetization (15%) : revenue trend, ad fill rate, and unresolved
  *     revenue-blocking insights — applied only to sites that declare an ad
- *     network or a merchant, and redistributed across the four above otherwise.
+ *     network or a merchant, and redistributed across the three above otherwise.
  *
- * The fifth dimension exists because the first four cannot see the failure that
+ * Search visibility is deliberately NOT in the score. Average position is a
+ * poor health signal (it degrades when Google shows a site on new distant
+ * queries while visibility grows), so it is reported apart as `seo_trend`, a
+ * five-level volume trend computed by SeoTrendService. `trend` follows uptime only.
+ *
+ * The fourth dimension exists because the first three cannot see the failure that
  * matters most here: a site can be up, fast and well ranked while earning
  * nothing, and has repeatedly scored an untroubled A while doing so.
  *
@@ -49,8 +54,18 @@ use Illuminate\Support\Facades\Cache;
  */
 class HealthScoreService
 {
+    /**
+     * Version of the scoring formula, stored in kpi_snapshots.meta.formula.
+     * Bump it whenever a change shifts scores on its own (dimension added or
+     * removed, weights changed), so HealthDropDetector does not read the step
+     * between two formulas as a real regression. Snapshots without the key
+     * predate versioning and count as 1.
+     */
+    public const int FORMULA_VERSION = 3;
+
     public function __construct(
         private readonly KpiCollector $kpiCollector,
+        private readonly SeoTrendService $seoTrend,
     ) {}
 
     // ──────────────────────────────────────────────────────────
@@ -67,18 +82,18 @@ class HealthScoreService
      *   score: int,
      *   grade: string,
      *   trend: string,
+     *   seo_trend: array,
      *   breakdown: array
      * }
      */
-    public function scoreForMonitor(Monitor $monitor): array
+    public function scoreForMonitor(Monitor $monitor, ?array $seoTrend = null): array
     {
         $weights = config('monitoring.health_score.weights');
         $site = $this->kpiCollector->siteNameFromUrl($monitor->url);
 
         [$uptimeScore, $uptimeValue] = $this->computeUptimeScore($monitor);
-        [$seoScore, $seoAvailable, $position] = $this->computeSeoScore($site);
         [$perfScore, $perfAvailable, $perfValue] = $this->computePerfScore($monitor);
-        [$ttfbScore, $ttfbAvailable, $ttfbP95] = $this->computeTtfbScore($site);
+        [$ttfbScore, $ttfbAvailable, $ttfbP95] = $this->computeTtfbScore($site, $monitor->site_id);
         [$moneyScore, $moneyApplies, $moneyDetail] = $this->computeMonetizationScore($monitor, $site);
 
         // A dimension with no data is EXCLUDED, not scored 50 at full weight.
@@ -95,13 +110,13 @@ class HealthScoreService
         // identical to the previous formula.
         $core = [
             'uptime' => ['score' => $uptimeScore, 'weight' => (float) $weights['uptime'], 'available' => true],
-            'seo' => ['score' => $seoScore, 'weight' => (float) $weights['seo'], 'available' => $seoAvailable],
             'perf' => ['score' => $perfScore, 'weight' => (float) $weights['perf'], 'available' => $perfAvailable],
             'ttfb' => ['score' => $ttfbScore, 'weight' => (float) $weights['ttfb'], 'available' => $ttfbAvailable],
         ];
 
         $covered = array_filter($core, static fn (array $d): bool => $d['available'] && $d['weight'] > 0.0);
         $coveredWeight = array_sum(array_column($covered, 'weight'));
+        $totalCoreWeight = array_sum(array_column($core, 'weight'));
 
         // Uptime always has data (it falls back to 100), so $coveredWeight is
         // only zero if uptime itself is configured to weight 0.
@@ -136,17 +151,22 @@ class HealthScoreService
 
         return [
             'monitor_id' => $monitor->id,
+            // Hostnames are shared by sites; readers match on this id first.
+            // Absent from a score cached by the previous release.
+            'site_id' => $monitor->site_id,
             'site' => $site,
             'name' => $monitor->name,
             'score' => $score,
             'grade' => $this->grade($score),
-            'trend' => $this->computeTrend($monitor, $site, $weights),
+            'trend' => $this->computeTrend($monitor),
+            // Reported apart from the score: see the class docblock.
+            'seo_trend' => $seoTrend ?? $this->seoTrend->forSite($site, $monitor->site_id),
             // How much of the intended signal actually backs this score, so the
             // UI can distinguish "healthy" from "we only measured uptime".
             'coverage' => [
                 'available' => array_keys($covered),
                 'missing' => array_keys(array_diff_key($core, $covered)),
-                'ratio' => round($coveredWeight, 4),
+                'ratio' => $totalCoreWeight > 0.0 ? round($coveredWeight / $totalCoreWeight, 4) : 0.0,
             ],
             'breakdown' => [
                 'uptime' => [
@@ -154,12 +174,6 @@ class HealthScoreService
                     'weight' => $effective('uptime'),
                     'available' => true,
                     'value' => $uptimeValue,              // uptime % (0–100)
-                ],
-                'seo' => [
-                    'score' => (int) round($seoScore),
-                    'weight' => $effective('seo'),
-                    'available' => $seoAvailable,
-                    'position' => $position,              // null when unavailable
                 ],
                 'perf' => [
                     'score' => (int) round($perfScore),
@@ -203,8 +217,15 @@ class HealthScoreService
             // Eager-load once; apply the active scope so paused monitors are excluded.
             $monitors = $team->monitors()->active()->get();
 
+            // Several monitors can share a site; its SEO trend is read once.
+            $seoTrends = [];
+
             $sites = $monitors
-                ->map(fn (Monitor $m) => $this->scoreForMonitor($m))
+                ->map(function (Monitor $m) use (&$seoTrends) {
+                    $site = $this->kpiCollector->siteNameFromUrl($m->url);
+
+                    return $this->scoreForMonitor($m, $seoTrends[$site.'|'.$m->site_id] ??= $this->seoTrend->forSite($site, $m->site_id));
+                })
                 ->sortBy('score')               // worst first
                 ->values()
                 ->all();
@@ -261,34 +282,6 @@ class HealthScoreService
     }
 
     /**
-     * SEO score derived from the 7-day average GSC position.
-     *
-     * Normalisation: position 1 → 100, position 26+ → 0.
-     * Formula: max(0, 100 - (position - 1) * 4)
-     * Examples: pos 1→100, pos 6→80, pos 11→60, pos 26→0.
-     *
-     * Position "lower is better" so we invert to a score where higher is better.
-     * When no GSC data exists the returned score is a placeholder and the
-     * `available` flag is false — scoreForMonitor() then drops this dimension
-     * and renormalises the remaining weights, so a monitor with no GSC
-     * integration is not marked down for it.
-     *
-     * @return array{float, bool, ?float} [score, available, position]
-     */
-    private function computeSeoScore(string $site): array
-    {
-        $position = KpiSnapshot::averageOver($site, KpiSource::GSC, 'position_28d', 7);
-
-        if ($position === null) {
-            return [50.0, false, null];
-        }
-
-        $score = (float) max(0, 100 - ($position - 1) * 4);
-
-        return [$score, true, $position];
-    }
-
-    /**
      * Monetization health: is this site still earning what it should?
      *
      * WHY THIS DIMENSION EXISTS
@@ -338,8 +331,8 @@ class HealthScoreService
         $components = [];
 
         // ── Revenue trend ────────────────────────────────────────────────────
-        $current = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'earnings_28d', 7);
-        $baseline = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'earnings_28d', 30);
+        $current = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'earnings_28d', 7, $monitor->site_id);
+        $baseline = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'earnings_28d', 30, $monitor->site_id);
 
         if ($current !== null && $baseline !== null && $baseline > 0.0) {
             $ratio = $current / $baseline;
@@ -355,7 +348,7 @@ class HealthScoreService
         }
 
         // ── Fill rate ────────────────────────────────────────────────────────
-        $fillRate = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'ad_fill_rate_28d', 7);
+        $fillRate = KpiSnapshot::averageOver($site, KpiSource::ADSENSE, 'ad_fill_rate_28d', 7, $monitor->site_id);
 
         if ($fillRate !== null) {
             // Already a percentage; a healthy site fills most of what it asks for.
@@ -401,20 +394,62 @@ class HealthScoreService
     }
 
     /**
-     * Performance score from the most recent Lighthouse run.
+     * Performance score from the median Lighthouse run over a rolling window.
      *
      * Lighthouse already returns a 0–100 score so no normalisation is needed.
      * The score is a placeholder when no Lighthouse data exists; the
      * `available` flag false makes scoreForMonitor() drop the dimension.
      *
-     * When the latest run landed on a PSI worker much slower than the previous
-     * one (benchmark_index ratio below monitoring.perf_regression.min_benchmark_ratio),
-     * the previous score is kept: the drop measures the hardware, not the page, and
-     * would otherwise surface as a HEALTH_DROP the perf detector already discarded.
+     * Window: the last monitoring.health.perf_window_days days (default 7),
+     * capped at 10 runs. A single noisy PSI night therefore cannot collapse
+     * the grade. Runs whose benchmark_index is below min_benchmark_ratio ×
+     * the median benchmark_index of the window are excluded from the median
+     * (same spirit as the previous two-run guard): those drops measure the
+     * hardware, not the page. Runs without a benchmark_index stay in the set.
      *
-     * @return array{float, bool, ?int} [score, available, performance_value]
+     * When the window is empty the previous behaviour is kept: the latest run,
+     * unless its PSI worker is much slower than the one before it, and unless
+     * that run is older than monitoring.health.perf_max_age_days (default 30),
+     * in which case the dimension is unavailable.
+     *
+     * @return array{float, bool, ?float} [score, available, performance_value]
      */
     private function computePerfScore(Monitor $monitor): array
+    {
+        $windowDays = max(1, (int) config('monitoring.health.perf_window_days', 7));
+
+        $windowScores = $monitor->lighthouseScores()
+            ->where('scored_at', '>=', now()->subDays($windowDays))
+            ->latest('scored_at')
+            ->limit(10)
+            ->get(['performance', 'benchmark_index', 'scored_at']);
+
+        if ($windowScores->isEmpty()) {
+            return $this->computePerfScoreFromLatest($monitor);
+        }
+
+        $usable = $this->excludeSlowPsiWorkers($windowScores);
+
+        if ($usable->isEmpty()) {
+            $usable = $windowScores;
+        }
+
+        $median = $this->median($usable->pluck('performance')->all());
+
+        if ($median === null) {
+            return [50.0, false, null];
+        }
+
+        return [$median, true, $median];
+    }
+
+    /**
+     * Previous behaviour: the most recent Lighthouse run, keeping the previous
+     * score when the latest PSI worker is much slower than the one before it.
+     *
+     * @return array{float, bool, ?float} [score, available, performance_value]
+     */
+    private function computePerfScoreFromLatest(Monitor $monitor): array
     {
         $scores = $monitor->lighthouseScores()
             ->latest('scored_at')
@@ -425,6 +460,13 @@ class HealthScoreService
         $latest = $scores->first();
 
         if ($latest === null) {
+            return [50.0, false, null];
+        }
+
+        // A run older than perf_max_age_days no longer describes the page: drop the dimension.
+        $maxAgeDays = max(1, (int) config('monitoring.health.perf_max_age_days', 30));
+
+        if ($latest->scored_at->lt(now()->subDays($maxAgeDays))) {
             return [50.0, false, null];
         }
 
@@ -440,11 +482,55 @@ class HealthScoreService
             $latest = $previous;
         }
 
-        return [(float) $latest->performance, true, $latest->performance];
+        return [(float) $latest->performance, true, (float) $latest->performance];
     }
 
     /**
-     * TTFB score derived from the latest p95 millisecond reading.
+     * Drop runs whose PSI worker is slower than min_benchmark_ratio × the
+     * median benchmark_index of the window. Runs with a null benchmark_index
+     * are kept (historical rows, same as hostsAreComparable()).
+     *
+     * @param  Collection<int, MonitorLighthouseScore>  $scores
+     * @return Collection<int, MonitorLighthouseScore>
+     */
+    private function excludeSlowPsiWorkers(Collection $scores): Collection
+    {
+        $minRatio = (float) config('monitoring.perf_regression.min_benchmark_ratio', 0.7);
+
+        if ($minRatio <= 0.0) {
+            return $scores;
+        }
+
+        $benchmarks = $scores
+            ->pluck('benchmark_index')
+            ->filter(static fn ($value): bool => $value !== null)
+            ->all();
+
+        $medianBenchmark = $this->median($benchmarks);
+
+        if ($medianBenchmark === null || $medianBenchmark <= 0.0) {
+            return $scores;
+        }
+
+        $threshold = $minRatio * $medianBenchmark;
+
+        return $scores->reject(static function (MonitorLighthouseScore $run) use ($threshold): bool {
+            if ($run->benchmark_index === null) {
+                return false;
+            }
+
+            return (float) $run->benchmark_index < $threshold;
+        })->values();
+    }
+
+    /**
+     * TTFB score derived from the median p95 millisecond reading over a
+     * rolling window (monitoring.health.ttfb_window_days, default 7).
+     *
+     * A single slow night-time capture no longer collapses the grade: the
+     * median of the window is used instead of KpiSnapshot::latestFor().
+     * When the window is empty the previous behaviour is kept (latest
+     * snapshot, else unavailable).
      *
      * ≤200ms → 100 (excellent)
      * 200–800ms → linearly interpolated to 20 (poor)
@@ -458,18 +544,40 @@ class HealthScoreService
      *
      * @return array{float, bool, ?float} [score, available, p95_ms]
      */
-    private function computeTtfbScore(string $site): array
+    private function computeTtfbScore(string $site, ?int $siteId): array
     {
-        $snapshot = KpiSnapshot::latestFor($site, KpiSource::TTFB, 'ttfb_p95_ms');
+        $days = max(1, (int) config('monitoring.health.ttfb_window_days', 7));
+        $ttfb = $this->medianTtfbOver($site, $siteId, $days);
 
-        if ($snapshot === null) {
-            return [50.0, false, null];
+        if ($ttfb === null) {
+            $snapshot = KpiSnapshot::latestFor($site, KpiSource::TTFB, 'ttfb_p95_ms', $siteId);
+
+            if ($snapshot === null) {
+                return [50.0, false, null];
+            }
+
+            $ttfb = (float) $snapshot->value;
         }
 
-        $ttfb = (float) $snapshot->value;
         $score = (float) max(20.0, min(100.0, 100.0 - ($ttfb - 200.0) / 6.0));
 
         return [$score, true, $ttfb];
+    }
+
+    /**
+     * Median ttfb_p95_ms for a site over the last $days days, in one query.
+     */
+    private function medianTtfbOver(string $site, ?int $siteId, int $days): ?float
+    {
+        $values = KpiSnapshot::query()
+            ->forSite($site, $siteId)
+            ->where('source', KpiSource::TTFB->value)
+            ->where('metric', 'ttfb_p95_ms')
+            ->where('captured_at', '>=', now()->subDays($days))
+            ->pluck('value')
+            ->all();
+
+        return $this->median($values);
     }
 
     // ──────────────────────────────────────────────────────────
@@ -477,55 +585,23 @@ class HealthScoreService
     // ──────────────────────────────────────────────────────────
 
     /**
-     * Compute a simple week-over-week trend signal.
+     * Week-over-week trend signal, on availability only.
      *
-     * Strategy: compare the current-week composite (uptime + SEO) against the
-     * prior-week composite. Perf and TTFB are excluded because they rarely
-     * change week-over-week and add noise. If prior-week data is absent the
-     * uptime comparison alone is used as a proxy.
+     * Compares this week's uptime against the previous week's. Perf and TTFB
+     * are excluded because they rarely change week-over-week and add noise;
+     * search visibility has its own indicator (seo_trend) and is not blended in.
      *
-     * delta ≥ +3 → 'up'  (measurable improvement)
-     * delta ≤ −3 → 'down' (measurable degradation)
-     * otherwise  → 'flat'
+     * delta >= +3 -> 'up'  (measurable improvement)
+     * delta <= -3 -> 'down' (measurable degradation)
+     * otherwise   -> 'flat'
      *
      * A 3-point dead-band filters out statistical jitter from small check
      * windows so day-to-day noise doesn't flip the trend arrow.
      */
-    private function computeTrend(Monitor $monitor, string $site, array $weights): string
+    private function computeTrend(Monitor $monitor): string
     {
-        // Current week components (already computed, but cheaply re-fetched to
-        // keep this method self-contained and avoid coupling to the caller's
-        // local variables).
         [$currentUptime] = $this->computeUptimeScore($monitor);
-        [$currentSeo] = $this->computeSeoScore($site);
-
-        // Prior week: uptime window -14d→-7d; GSC position over 14d vs 7d.
-        $previousUptime = $this->previousUptimeScore($monitor);
-
-        // Prior-week SEO: average position over the 7-day window ending 7 days
-        // ago (i.e. days -7 to -14 relative to now).
-        // KpiSnapshot::averageOver() anchors to now(), so we approximate by
-        // using the 30-day baseline as a stable prior — an imperfect but
-        // practical proxy that avoids a custom date-windowed query.
-        $previousPosition = KpiSnapshot::averageOver($site, KpiSource::GSC, 'position_28d', 30);
-        $previousSeoScore = $previousPosition !== null
-            ? (float) max(0, 100 - ($previousPosition - 1) * 4)
-            : $currentSeo; // identical → contributes 0 delta
-
-        // Weighted partial scores (only the two time-sensitive dimensions).
-        $uptimeWeight = $weights['uptime'];
-        $seoWeight = $weights['seo'];
-        $partialDenominator = $uptimeWeight + $seoWeight;
-
-        // Avoid division by zero if someone zeroes both weights in config.
-        if ($partialDenominator <= 0) {
-            return 'flat';
-        }
-
-        $currentPartial = ($currentUptime * $uptimeWeight + $currentSeo * $seoWeight) / $partialDenominator;
-        $previousPartial = ($previousUptime * $uptimeWeight + $previousSeoScore * $seoWeight) / $partialDenominator;
-
-        $delta = $currentPartial - $previousPartial;
+        $delta = $currentUptime - $this->previousUptimeScore($monitor);
 
         return match (true) {
             $delta >= 3.0 => 'up',
@@ -547,5 +623,31 @@ class HealthScoreService
             $score >= 60 => 'D',
             default => 'F',
         };
+    }
+
+    /**
+     * Median of the non-null numeric values, or null when there are none.
+     *
+     * @param  array<int, mixed>  $values
+     */
+    private function median(array $values): ?float
+    {
+        $values = array_map(
+            static fn ($value): float => (float) $value,
+            array_values(array_filter($values, static fn ($value): bool => $value !== null)),
+        );
+
+        if ($values === []) {
+            return null;
+        }
+
+        sort($values);
+
+        $count = count($values);
+        $middle = intdiv($count, 2);
+
+        return $count % 2 === 1
+            ? $values[$middle]
+            : ($values[$middle - 1] + $values[$middle]) / 2;
     }
 }

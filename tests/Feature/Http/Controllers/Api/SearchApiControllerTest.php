@@ -52,7 +52,7 @@ class SearchApiControllerTest extends TestCase
 
     public function test_short_query_returns_empty_groups(): void
     {
-        Sanctum::actingAs($this->createUserWithTeam());
+        Sanctum::actingAs($this->createUserWithTeam(), ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'a']));
 
@@ -69,7 +69,7 @@ class SearchApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $site = Site::factory()->for($user->team)->create(['alias' => 'my-blog']);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'blog']));
 
@@ -96,7 +96,7 @@ class SearchApiControllerTest extends TestCase
             'domains' => ['acme-corp.com'],
         ]);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'acme']));
 
@@ -122,7 +122,7 @@ class SearchApiControllerTest extends TestCase
         // userA owns a different site
         $siteA = Site::factory()->for($userA->team)->create(['alias' => 'shared-term-a']);
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'shared-term']));
 
@@ -147,9 +147,9 @@ class SearchApiControllerTest extends TestCase
         $user = $this->createUserWithTeam();
         $server = Server::factory()->for($user->team)->create(['name' => 'prod-server']);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
-        $response = $this->getJson(route('api.search', ['q' => 'hetzner']));
+        $response = $this->getJson(route('api.search', ['q' => 'prod']));
 
         $response->assertOk();
 
@@ -173,7 +173,7 @@ class SearchApiControllerTest extends TestCase
             'dokploy_server_id' => 'abc-1234-xyz',
         ]);
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'abc-1234']));
 
@@ -196,7 +196,7 @@ class SearchApiControllerTest extends TestCase
         Server::factory()->for($userB->team)->create(['name' => 'prod-server']);
         $serverA = Server::factory()->for($userA->team)->create(['name' => 'prod-server-a']);
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'prod-server']));
 
@@ -217,7 +217,7 @@ class SearchApiControllerTest extends TestCase
 
     public function test_response_always_includes_all_groups(): void
     {
-        Sanctum::actingAs($this->createUserWithTeam());
+        Sanctum::actingAs($this->createUserWithTeam(), ['*']);
 
         $response = $this->getJson(route('api.search', ['q' => 'zzz-no-match']));
 

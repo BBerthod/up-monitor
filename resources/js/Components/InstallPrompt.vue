@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Bouton, Icone } from '../../theme/src/vue'
 import { usePwaInstall } from '@/Composables/usePwaInstall'
 
 const { showPrompt, install, dismiss } = usePwaInstall()
@@ -24,32 +25,34 @@ const { showPrompt, install, dismiss } = usePwaInstall()
             aria-label="Install app prompt"
         >
             <div class="shrink-0 flex items-center justify-center w-6 h-6 rounded-md bg-zinc-950 border border-zinc-800">
-                <svg class="w-3.5 h-3.5 text-emerald-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 19V5M5 12l7-7 7 7"/>
-                </svg>
+                <Icone nom="fleche-haut" taille="xs" class="text-accent" />
             </div>
 
             <p class="flex-1 min-w-0 text-xs text-zinc-400">
                 <span class="text-zinc-100 font-medium">Install Up</span> for quick access — works offline, no browser chrome.
             </p>
 
-            <button
-                @click="install"
-                class="shrink-0 px-3 py-1.5 text-xs font-medium text-zinc-950 bg-emerald-500 hover:bg-emerald-400 rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900"
+            <Bouton
+                variante="primaire"
+                taille="petit"
+                class="shrink-0"
                 aria-label="Install the app"
+                @click="install"
             >
                 Install
-            </button>
+            </Bouton>
 
-            <button
-                @click="dismiss"
-                class="shrink-0 p-1 text-zinc-400 hover:text-zinc-100 rounded-md hover:bg-zinc-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/20"
+            <Bouton
+                variante="discret"
+                taille="petit"
+                class="shrink-0 max-sm:min-w-11"
                 aria-label="Dismiss install prompt"
+                @click="dismiss"
             >
-                <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>
-                </svg>
-            </button>
+                <template #icone-avant>
+                    <Icone nom="fermer" taille="sm" />
+                </template>
+            </Bouton>
         </div>
     </Transition>
 </template>

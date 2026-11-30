@@ -1,0 +1,570 @@
+/* Surcouches et états : modale, notifications, infobulle, état vide, squelette. Aucune couleur en dur : tout vient des jetons de `charte.css`.
+   Surfaces à fond plein par défaut ; verre en option explicite sur la modale. À importer après `composants.css`.
+   Les boutons d'action (`.rk-bouton`, `.rk-bouton-primaire`, `.rk-bouton-secondaire`, `.rk-bouton-discret`) viennent de `formulaires.css`, pas d'ici. */
+@layer radiank {
+
+/* Modale : élément natif <dialog> ouvert par showModal() (piège de focus, Échap et couche supérieure natifs). */
+/* Bord des surfaces élevées (modale, notification), plus marqué que --bord pour qu'elles se détachent du fond, surtout en sombre. */
+.rk-modale, .rk-toast { --rk-bord-eleve: color-mix(in srgb, var(--bord) 70%, var(--texte) 30%); }
+.rk-modale {
+  box-sizing: border-box;
+  z-index: var(--z-modale);
+  width: 560px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--rk-bord-eleve);
+  border-radius: var(--rayon-carte);
+  background: var(--verre-repli);
+  color: var(--texte);
+  box-shadow: var(--ombre-elevee);
+}
+/* Matière verre facultative : le fond plein de .rk-modale sert de repli sans support du flou. */
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  /* Verre fort identique à la navigation, avec le relief de la modale. */
+  .rk-modale-verre {
+    background-color: var(--verre-fort);
+    background-image: var(--verre-lumiere);
+    -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre));
+    border-color: var(--bord-verre);
+    box-shadow: var(--verre-reflet), var(--ombre-elevee);
+  }
+}
+/* La préférence de transparence réduite prime sur le verre facultatif. */
+@media (prefers-reduced-transparency: reduce) {
+  /* Fond opaque, sans lumière ni flou. */
+  .rk-modale-verre { background: var(--verre-repli); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.rk-modale-petite { width: 400px; }
+.rk-modale-large { width: 720px; }
+.rk-modale[open] {
+  display: flex;
+  flex-direction: column;
+  animation: rk-modale-entree var(--duree-normale) var(--courbe-sortie);
+}
+.rk-modale::backdrop { background: var(--voile); }
+/* Verrou du défilement : tant qu'une modale ou un panneau latéral de la charte est ouvert par showModal(), le document ne défile plus (la molette sur le voile
+   ne le fait plus bouger). Restreint aux classes de la charte, pour ne pas toucher un <dialog> modal propre à l'application. Quand `overflow: hidden`
+   retire la barre de défilement classique, le contenu s'élargit : `--rk-compensation-defilement`, posée par le premier dialogue qui s'ouvre avec la largeur
+   mesurée de la barre, la rend en marge intérieure. Une page qui ne défile pas, ou aux barres en surimpression, n'a rien mesuré : aucune bande vide, aucun décalage. */
+html:has(dialog.rk-modale:modal, dialog.rk-panneau-lateral:modal) { overflow: hidden; padding-inline-end: var(--rk-compensation-defilement, 0px); }
+.rk-modale-entete {
+  /* Garde sa hauteur avec un titre long : seul le corps défile. */
+  flex: none;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  min-height: 61px;
+  padding: var(--espace-2) var(--espace-5);
+  border-bottom: 1px solid var(--bord);
+}
+.rk-modale-entete-texte { display: flex; flex: 1; min-width: 0; flex-direction: column; }
+.rk-modale-surtitre { margin: 0; color: var(--doux); font-size: var(--taille-s); font-weight: var(--graisse-normale); white-space: nowrap; overflow: clip; text-overflow: ellipsis; }
+/* Les autres dialogues partagent le titre, sans conteneur de texte. */
+.rk-modale-entete > .rk-modale-titre { flex: 1; }
+.rk-modale-titre { min-width: 0; margin: 0; font-size: var(--taille-l); font-weight: var(--graisse-semi-grasse); overflow-wrap: anywhere; }
+/* Actions facultatives de l'en-tête, entre le titre et la croix. */
+.rk-modale-entete-actions { display: flex; align-items: center; gap: var(--espace-1); flex: none; }
+/* La croix (20 px dans 44 px) s'aligne sur le bord des actions du pied ; les boutons des actions d'en-tête gardent leur place. */
+.rk-modale-entete > .rk-bouton-icone { margin-right: calc(-1 * var(--espace-3)); }
+.rk-modale-corps { flex: 1 1 auto; min-height: 0; padding: var(--espace-5); overflow-y: auto; font-size: var(--taille-corps); line-height: var(--interligne-corps); }
+.rk-modale-corps > :first-child { margin-top: 0; }
+.rk-modale-corps > :last-child { margin-bottom: 0; }
+.rk-modale-description { margin: 0 0 var(--espace-3); color: var(--doux); font-size: var(--taille-s); }
+.rk-modale-pied {
+  /* Garde sa hauteur : seul le corps défile. */
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--espace-2);
+  padding: var(--espace-3) var(--espace-5);
+  border-top: 1px solid var(--bord);
+}
+@keyframes rk-modale-entree {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Sous 480 px : feuille collée en bas, rayons hauts seulement, actions empilées pleine largeur. */
+@media (max-width: 479px) {
+  .rk-modale, .rk-modale-petite, .rk-modale-large {
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100dvh - var(--espace-6));
+    margin: auto 0 0;
+    border-radius: var(--rayon-carte) var(--rayon-carte) 0 0;
+    border-bottom: 0;
+  }
+  .rk-modale-pied { flex-direction: column; align-items: stretch; padding-bottom: calc(var(--espace-3) + env(safe-area-inset-bottom)); }
+  .rk-modale-corps:last-child { padding-bottom: calc(var(--espace-5) + env(safe-area-inset-bottom)); }
+}
+
+/* Volet de la modale (`volet`) : un seul <details>, placé sous l'en-tête. Sous 768 px, c'est un bloc repliable (fermé par défaut) avant le corps ;
+   à partir de 768 px, le composant le tient ouvert, son résumé disparaît et il devient une colonne de 280 px à droite du corps.
+   En-tête et pied restent pleine largeur ; le corps et le volet défilent chacun de leur côté. */
+.rk-modale-volet { flex: none; border-bottom: 1px solid var(--bord); }
+/* Détache les étiquettes du fond du volet, sans changer leurs couleurs de texte. */
+.rk-modale-volet .rk-etiquette-neutre,
+.rk-modale-volet .rk-etiquette-attenue,
+.rk-modale-volet .rk-etiquette-info { background: var(--surface); }
+.rk-modale-volet > summary {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espace-3);
+  min-height: var(--hauteur-controle-l);
+  padding: var(--espace-1) var(--espace-5);
+  background: var(--surface-2);
+  color: var(--texte);
+  font-size: var(--taille-s);
+  font-weight: var(--graisse-semi-grasse);
+  list-style: none;
+  cursor: pointer;
+}
+.rk-modale-volet-entete { flex: 1; min-width: 0; }
+.rk-modale-volet-resume { display: block; color: var(--doux); font-size: var(--taille-s); font-weight: var(--graisse-normale); white-space: nowrap; overflow: clip; text-overflow: ellipsis; }
+/* Déplié, le contenu garde le fond de la modale : la bande du résumé (fond `--surface-2`) et son filet restent donc ceux du volet replié. */
+.rk-modale-volet[open] > summary { border-bottom: 1px solid var(--bord); }
+.rk-modale-volet > summary::-webkit-details-marker { display: none; }
+.rk-modale-volet > summary:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+/* Le chevron du jeu pointe vers le bas : le volet ouvert le garde, fermé il se tourne vers la droite. */
+.rk-modale-volet-chevron { display: inline-grid; flex: none; place-items: center; color: var(--doux); transition: transform var(--duree-rapide) ease; }
+.rk-modale-volet:not([open]) .rk-modale-volet-chevron { transform: rotate(-90deg); }
+@media (prefers-reduced-motion: reduce) { .rk-modale-volet-chevron { transition: none; } }
+.rk-modale-volet-contenu { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--espace-4); padding: var(--espace-2) var(--espace-5) var(--espace-4); }
+/* Sous 768 px, le volet garde sa hauteur naturelle et c'est la modale qui défile (le corps ne défile plus seul). */
+@media (max-width: 767px) {
+  .rk-modale-avec-volet { overflow-y: auto; }
+  /* Même fond opaque pour les matières pleine et verre : le contenu ne passe pas sous le titre. */
+  .rk-modale-avec-volet > .rk-modale-entete { position: sticky; top: 0; z-index: 1; background: var(--verre-repli); }
+  .rk-modale-avec-volet > .rk-modale-corps { flex: none; overflow-y: visible; }
+}
+@media (min-width: 768px) {
+  /* La colonne ajoute ses 280 px à la largeur de la modale. */
+  .rk-modale-avec-volet { width: 840px; }
+  .rk-modale-avec-volet.rk-modale-petite { width: 680px; }
+  .rk-modale-avec-volet.rk-modale-large { width: 1000px; }
+  .rk-modale-avec-volet[open] { display: grid; grid-template-columns: minmax(0, 1fr) 280px; grid-template-rows: auto minmax(0, 1fr) auto; }
+  .rk-modale-avec-volet > .rk-modale-entete, .rk-modale-avec-volet > .rk-modale-pied { grid-column: 1 / -1; }
+  .rk-modale-avec-volet > .rk-modale-entete { grid-row: 1; }
+  .rk-modale-avec-volet > .rk-modale-corps { grid-column: 1; grid-row: 2; }
+  .rk-modale-avec-volet > .rk-modale-pied { grid-row: 3; }
+  .rk-modale-volet { grid-column: 2; grid-row: 2; min-height: 0; overflow-y: auto; border-bottom: 0; border-left: 1px solid var(--bord); background: var(--surface-2); }
+  .rk-modale-volet > summary { display: none; }
+  .rk-modale-volet-contenu { padding: var(--espace-4) var(--espace-5); }
+}
+
+/* Éléments du volet (`GroupeVolet`, `ProprieteVolet`, `ActionVolet`) et zone de danger (`ZoneDanger`, utilisable hors volet). */
+.rk-volet-groupe { display: flex; flex-direction: column; gap: var(--espace-2); min-width: 0; }
+.rk-volet-titre { margin: 0; color: var(--doux); font-size: var(--taille-xs); font-weight: var(--graisse-moyenne); line-height: var(--interligne-etiquette); letter-spacing: 0.06em; text-transform: uppercase; }
+.rk-volet-propriete { display: flex; flex-direction: column; gap: var(--espace-1); min-width: 0; }
+.rk-volet-propriete-libelle { color: var(--doux); font-size: var(--taille-xs); }
+.rk-volet-propriete-valeur { min-width: 0; font-size: var(--taille-s); overflow-wrap: anywhere; }
+/* Le texte d'une valeur ou d'une action tombe sur le bord du libellé : un bouton discret (bordure de 1 px + marge intérieure) recule d'autant, sa zone cliquable
+   gardant sa taille. Sa valeur se centre sur une ligne de texte (le bouton déborde à parts égales, 28 ou 44 px selon le pointeur) : l'écart avec le libellé
+   est celui d'une valeur en texte. Le bouton de valeur tient sur une ligne. */
+.rk-volet-propriete-valeur:has(> .rk-bouton-discret) { display: flex; align-items: center; height: calc(var(--taille-s) * var(--interligne-corps)); }
+.rk-volet-propriete-valeur > .rk-bouton-discret { flex: none; margin-inline-start: calc(-1 * (var(--espace-3) + 1px)); }
+.rk-volet-propriete-valeur > .rk-bouton-discret.rk-bouton-petit { margin-inline-start: calc(-1 * (var(--espace-2) + 1px)); }
+.rk-volet-propriete-valeur > .rk-bouton-discret.rk-bouton-large { margin-inline-start: calc(-1 * (var(--espace-4) + 1px)); }
+/* Action : bouton discret pleine largeur, contenu aligné à gauche. L'action désactivée prend un libellé en `--faible`, comme les autres contrôles désactivés, et sa raison en `--doux`, graisse normale, sans cadre ni atténuation par opacité.
+   Son texte tombe sur le bord des libellés (ou du titre de la zone de danger) : le bouton déborde de sa bordure et de sa marge intérieure de chaque côté. */
+.rk-bouton.rk-volet-action { --rk-volet-retrait: calc(var(--espace-3) + 1px); justify-content: flex-start; flex: none; width: calc(100% + 2 * var(--rk-volet-retrait)); margin-inline: calc(-1 * var(--rk-volet-retrait)); text-align: left; }
+/* Anneau de focus à l'intérieur du bouton : avec le débord ci-dessus, un anneau extérieur sortirait de la colonne du volet. */
+.rk-bouton.rk-volet-action:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-volet-action-texte { display: flex; flex-direction: column; min-width: 0; }
+.rk-volet-action-raison { color: var(--doux); font-size: var(--taille-xs); font-weight: var(--graisse-normale); }
+.rk-volet-action-danger { color: var(--danger); }
+.rk-volet-action[aria-disabled='true']:not([aria-busy='true']) { background: transparent; border-color: transparent; color: var(--faible); }
+/* L'infobulle d'une action désactivée enveloppe le bouton : la zone prend toute la largeur. */
+.rk-infobulle-zone:has(> .rk-volet-action) { display: flex; width: 100%; }
+/* Même matière et même marge intérieure que `.carte` (celle de `GroupeReglages`), sous le contour rouge. */
+.rk-zone-danger { box-sizing: border-box; display: flex; flex-direction: column; gap: var(--espace-2); padding: var(--espace-4); border: 1px solid var(--danger); border-radius: var(--rayon-carte); background-color: var(--verre-repli); box-shadow: var(--verre-reflet), var(--ombre-carte); }
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .rk-zone-danger { background-color: var(--verre); background-image: var(--verre-lumiere); -webkit-backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre)); backdrop-filter: blur(var(--flou-verre)) saturate(var(--saturation-verre)); }
+}
+@media (prefers-reduced-transparency: reduce) {
+  .rk-zone-danger { background: var(--verre-repli); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+.rk-zone-danger-titre { margin: 0; color: var(--danger); font-size: var(--taille-s); font-weight: var(--graisse-semi-grasse); }
+
+/* Modale de confirmation (`ModaleConfirmation`) : champ de saisie de confirmation sous le message. */
+.rk-modale-confirmation-saisie { margin-top: var(--espace-4); }
+
+/* Panneau latéral (`PanneauLateral`) : tiroir sur <dialog> ouvert par showModal(), collé à droite, sur toute la hauteur. Il glisse depuis la droite
+   (transform et opacité seulement) et laisse sous 640 px une bande de voile (largeur normale `calc(100vw - 3.5rem)`, étroite `min(20rem, 100vw - 3.5rem)`) à toucher pour le fermer. En-tête, corps et pied reprennent les classes `.rk-modale-entete`,
+   `.rk-modale-corps` et `.rk-modale-pied` : seul le corps défile. */
+.rk-panneau-lateral {
+  --rk-bord-eleve: color-mix(in srgb, var(--bord) 70%, var(--texte) 30%);
+  box-sizing: border-box;
+  z-index: var(--z-modale);
+  width: 480px;
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-left: 1px solid var(--rk-bord-eleve);
+  border-radius: 0;
+  background: var(--verre-repli);
+  color: var(--texte);
+  box-shadow: var(--ombre-elevee);
+}
+.rk-panneau-lateral-etroite { width: 360px; }
+.rk-panneau-lateral[open] {
+  display: flex;
+  flex-direction: column;
+  animation: rk-panneau-lateral-entree var(--duree-normale) var(--courbe-sortie);
+}
+.rk-panneau-lateral::backdrop { background: var(--voile); }
+/* Comme dans une modale, la pile de notifications n'a pas besoin du décalage de la barre d'actions. */
+.rk-panneau-lateral .rk-toasts { --rk-toasts-decalage-bas: 0px; }
+@keyframes rk-panneau-lateral-entree {
+  from { opacity: 0; transform: translateX(100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+/* Côté gauche : le miroir exact du côté droit (bord, marge et entrée). */
+.rk-panneau-lateral-gauche { margin: 0 auto 0 0; border-left: 0; border-right: 1px solid var(--rk-bord-eleve); }
+.rk-panneau-lateral-gauche[open] { animation-name: rk-panneau-lateral-entree-gauche; }
+@keyframes rk-panneau-lateral-entree-gauche {
+  from { opacity: 0; transform: translateX(-100%); }
+  to { opacity: 1; transform: translateX(0); }
+}
+/* En-tête personnalisé : il occupe la place du titre, le titre accessible est masqué par `.rk-sr`. */
+.rk-panneau-lateral-entete { flex: 1; min-width: 0; }
+@media (max-width: 639px) {
+  .rk-panneau-lateral { width: calc(100vw - 3.5rem); }
+  .rk-panneau-lateral-etroite { width: min(20rem, calc(100vw - 3.5rem)); }
+  .rk-panneau-lateral .rk-modale-pied { padding-bottom: calc(var(--espace-3) + env(safe-area-inset-bottom)); }
+}
+
+/* Notifications : pile fixe en bas à droite, bas centré pleine largeur sous 640 px. */
+.rk-toasts {
+  position: fixed;
+  right: var(--espace-4);
+  bottom: calc(var(--espace-4) + var(--rk-toasts-decalage-bas, 0px));
+  z-index: var(--z-toast);
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--espace-2);
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  pointer-events: none;
+}
+.rk-toasts > * { pointer-events: auto; }
+/* Décalage réglable de la pile basse (barre d'actions fixe, par exemple) ; dans une modale la pile n'en a plus besoin. */
+.rk-modale .rk-toasts { --rk-toasts-decalage-bas: 0px; }
+/* Dans une modale ouverte, la pile est un popover manuel enfant du dialogue (seul moyen de rester active au-dessus d'elle) :
+   on annule les styles du navigateur pour un popover, y compris le inset: 0 dont top et left restent après nos right et bottom. */
+.rk-toasts[popover] { top: auto; left: auto; margin: 0; padding: 0; border: 0; background: none; overflow: visible; color: inherit; }
+@media (max-width: 639px) {
+  .rk-toasts { left: var(--espace-4); width: auto; max-width: none; bottom: calc(var(--espace-4) + env(safe-area-inset-bottom) + var(--rk-toasts-decalage-bas, 0px)); }
+  .rk-toasts[popover] { left: var(--espace-4); }
+}
+/* Position haute facultative : même largeur, avec la zone sûre supérieure sur tous les écrans. */
+.rk-toasts-haut { top: calc(var(--espace-4) + env(safe-area-inset-top)); bottom: auto; }
+.rk-toasts-haut[popover] { top: calc(var(--espace-4) + env(safe-area-inset-top)); }
+/* La spécificité conserve bottom:auto après le repli mobile de la pile basse. */
+@media (max-width: 639px) {
+  /* Haut centré pleine largeur entre les marges communes. */
+  .rk-toasts.rk-toasts-haut { bottom: auto; }
+}
+/* Les notifications hautes entrent depuis le haut, sans déplacer la pile. */
+.rk-toasts-haut .rk-toast { animation-name: rk-toast-entree-haut; }
+/* Entrée haute : transform et opacité seulement. */
+@keyframes rk-toast-entree-haut {
+  from { opacity: 0; transform: translateY(-8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.rk-toast {
+  --rk-toast-couleur: var(--info);
+  position: relative;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-3);
+  min-height: 44px;
+  padding: var(--espace-2) var(--espace-2) var(--espace-2) calc(var(--espace-4) + 4px);
+  overflow: clip;
+  border: 1px solid var(--rk-bord-eleve);
+  border-radius: var(--rayon-carte);
+  background: var(--verre-repli);
+  color: var(--texte);
+  box-shadow: var(--ombre-carte);
+  animation: rk-toast-entree var(--duree-normale) var(--courbe-sortie);
+}
+/* Liseré d'état droit, rogné par le rayon de la carte. */
+.rk-toast::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: 0; width: 4px; background: var(--rk-toast-couleur); }
+.rk-toast-info { --rk-toast-couleur: var(--info); }
+.rk-toast-succes { --rk-toast-couleur: var(--succes); }
+.rk-toast-alerte { --rk-toast-couleur: var(--alerte); }
+.rk-toast-erreur { --rk-toast-couleur: var(--danger); }
+.rk-toast-icone { display: inline-flex; flex: none; color: var(--rk-toast-couleur); }
+.rk-toast-icone .rk-icone { width: 20px; height: 20px; }
+/* Avec un titre, le corps réunit titre et message dans la colonne centrale. */
+.rk-toast-corps { flex: 1; min-width: 0; display: grid; gap: var(--espace-1); }
+.rk-toast-titre { margin: 0; font-size: var(--taille-s); font-weight: var(--graisse-moyenne); overflow-wrap: anywhere; }
+.rk-toast-texte { flex: 1; min-width: 0; margin: 0; font-size: var(--taille-s); overflow-wrap: anywhere; }
+.rk-toast-action { flex: none; }
+.rk-toast-fermer { margin-left: auto; }
+@keyframes rk-toast-entree {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* Palette de commandes (`PaletteCommandes`) : une `.rk-modale` sans en-tête ni pied, ancrée en haut de la fenêtre dès 480 px ; sous 480 px, elle reste la feuille basse de la modale.
+   Le champ de recherche est sans cadre sous une loupe ; la liste défile seule, et reprend les options de `Combobox` (`.rk-combobox-option*`, `formulaires.css`). */
+.rk-palette { width: 640px; }
+@media (min-width: 480px) { .rk-palette { margin-block: 12dvh auto; max-height: min(480px, 76dvh); } }
+.rk-palette-entete { flex: none; box-sizing: border-box; display: flex; align-items: center; gap: var(--espace-3); padding: var(--espace-1) var(--espace-4); border-bottom: 1px solid var(--bord); color: var(--doux); }
+.rk-palette-entete .rk-icone { flex: none; width: 20px; height: 20px; }
+.rk-palette-saisie {
+  flex: 1; min-width: 0; box-sizing: border-box; min-height: var(--hauteur-controle-l); padding: 0; border: 0; background: transparent; color: var(--texte);
+  font: inherit; font-size: var(--taille-corps); line-height: var(--interligne-compact);
+}
+.rk-palette-saisie::placeholder { color: var(--doux); opacity: 1; }
+.rk-palette-saisie:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-palette-liste { flex: 1 1 auto; min-height: 0; padding: var(--espace-2); overflow-y: auto; overscroll-behavior: contain; }
+.rk-palette-raccourci { display: inline-flex; flex: none; gap: var(--espace-1); }
+.rk-palette-raccourci kbd {
+  box-sizing: border-box; min-width: 20px; padding: 0 var(--espace-1); border: 1px solid var(--bord-champ); border-radius: var(--rayon-controle);
+  color: var(--doux); font-family: ui-monospace, SFMono-Regular, Menlo, system-ui, sans-serif; font-size: var(--taille-xs); font-weight: var(--graisse-normale); line-height: var(--interligne-corps); text-align: center;
+}
+/* Icône d'une commande (`icone`), avant le libellé, en `--doux` comme les raccourcis ; `--faible` sur une option désactivée, comme sa description.
+   Taille `sm` du composant `Icone` (`--icone-sm`). En couleurs forcées : `CanvasText`, `GrayText` désactivée, `HighlightText` sur l'option active (`formulaires.css`). */
+.rk-palette-icone { flex: none; color: var(--doux); }
+.rk-combobox-option[aria-disabled='true'] .rk-palette-icone { color: var(--faible); }
+/* Ligne d'état de la recherche asynchrone (chargement ou erreur), sous la liste, alignée sur le texte des options. */
+.rk-palette-statut { margin: 0; padding: var(--espace-2) var(--espace-3); color: var(--doux); font-size: var(--taille-s); }
+@media (forced-colors: active) {
+  .rk-palette-entete { border-bottom-color: CanvasText; color: CanvasText; }
+  .rk-palette-raccourci kbd { border-color: currentColor; color: inherit; }
+  .rk-palette-icone { color: CanvasText; }
+  .rk-combobox-option[aria-disabled='true'] .rk-palette-icone { color: GrayText; }
+  .rk-palette-statut { color: CanvasText; }
+}
+
+/* Menu d'actions contextuel (`MenuActions`) : panneau de verre flottant ancré sous son déclencheur à partir de 1024 px (point de rupture de la coque),
+   feuille basse en dessous. Position et hauteur maximale viennent de `--rk-menu-actions-x`, `--rk-menu-actions-y` et `--rk-menu-actions-hauteur-max`,
+   posées par le composant. Le voile est transparent sur ordinateur : il ne sert qu'à attraper le clic extérieur. */
+/* Le voile et le panneau sont des popovers manuels (couche supérieure) : on annule les styles du navigateur pour un popover (marge automatique, cadre, fond, remplissage). */
+.rk-menu-actions-voile { position: fixed; inset: 0; z-index: calc(var(--z-menu-contextuel) - 1); width: auto; height: auto; margin: 0; padding: 0; border: 0; overflow: visible; background: transparent; }
+.rk-menu-actions {
+  position: fixed;
+  z-index: var(--z-menu-contextuel);
+  right: auto;
+  bottom: auto;
+  margin: 0;
+  left: var(--rk-menu-actions-x, var(--espace-2));
+  top: var(--rk-menu-actions-y, var(--espace-2));
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 256px;
+  max-width: calc(100vw - 2 * var(--espace-2));
+  max-height: var(--rk-menu-actions-hauteur-max, calc(100dvh - 2 * var(--espace-2)));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--espace-1);
+  border: 1px solid var(--bord);
+  border-radius: var(--rayon-carte);
+  color: var(--texte);
+}
+.rk-menu-actions-groupe, .rk-menu-actions-vue { display: flex; flex-direction: column; gap: 2px; }
+.rk-menu-actions .menu-rubrique { margin: 0; padding: var(--espace-2) var(--espace-3) var(--espace-1); }
+.rk-menu-actions-entree {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: var(--espace-2);
+  width: 100%;
+  min-height: var(--hauteur-controle);
+  margin: 0;
+  padding: var(--espace-1) var(--espace-3);
+  border: 0;
+  border-radius: var(--rayon-controle);
+  background: transparent;
+  color: var(--texte);
+  font: inherit;
+  font-size: var(--taille-s);
+  text-align: left;
+  cursor: pointer;
+}
+.rk-menu-actions-entree:hover, .rk-menu-actions-entree:focus-visible { background: var(--survol); }
+.rk-menu-actions-entree:focus-visible { outline-offset: calc(var(--focus-epaisseur) * -1); }
+.rk-menu-actions-danger { color: var(--danger); }
+/* Entrée désactivée : atteignable au clavier, libellé en `--faible`, comme les autres contrôles désactivés (pas d'atténuation par opacité), raison dessous en `--doux`, graisse normale. */
+.rk-menu-actions-entree[aria-disabled='true'] { color: var(--faible); cursor: not-allowed; }
+.rk-menu-actions-entree[aria-disabled='true']:hover { background: transparent; }
+.rk-menu-actions-entree[aria-disabled='true']:focus-visible { background: var(--survol); }
+.rk-menu-actions-texte { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+.rk-menu-actions-libelle { overflow-wrap: anywhere; }
+.rk-menu-actions-detail { color: var(--doux); font-size: var(--taille-xs); font-weight: var(--graisse-normale); overflow-wrap: anywhere; }
+/* Valeur courante en fin d'entrée : sur une ligne, le libellé se tronque avant elle. */
+.rk-menu-actions-valeur { flex: none; color: var(--doux); font-size: var(--taille-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rk-menu-actions-entree:has(.rk-menu-actions-valeur) .rk-menu-actions-libelle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rk-menu-actions-coche { display: inline-grid; flex: none; place-items: center; width: 16px; height: 16px; color: var(--accent); }
+.rk-menu-actions-coche .rk-icone { width: 16px; height: 16px; }
+.rk-menu-actions-suite, .rk-menu-actions-precedent { display: inline-grid; flex: none; place-items: center; color: var(--doux); }
+.rk-menu-actions-suite .rk-icone { transform: rotate(-90deg); }
+.rk-menu-actions-precedent .rk-icone { transform: rotate(90deg); }
+@media (max-width: 1023px) {
+  .rk-menu-actions-voile { background: var(--voile); }
+  .rk-menu-actions {
+    left: var(--espace-2);
+    right: var(--espace-2);
+    top: auto;
+    bottom: calc(var(--espace-2) + env(safe-area-inset-bottom));
+    width: auto;
+    max-width: none;
+    max-height: calc(100dvh - var(--espace-6));
+  }
+}
+@media (max-width: 1023px), (pointer: coarse) { .rk-menu-actions-entree { min-height: var(--hauteur-controle-l); } }
+
+/* Infobulle : bulle inversée, positionnée relativement à la zone qui enveloppe le déclencheur. Sans le composant, elle s'affiche au survol
+   et au focus de la zone (CSS seul, délai de 300 ms) ; le composant pose `.rk-infobulle-pilotee` et pilote `.rk-infobulle-visible`. */
+.rk-infobulle-zone { position: relative; display: inline-flex; width: fit-content; }
+.rk-infobulle {
+  position: absolute;
+  z-index: var(--z-flottant);
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 240px;
+  padding: var(--espace-1) var(--espace-2);
+  border-radius: var(--rayon-controle);
+  background: var(--texte);
+  color: var(--fond);
+  font-size: var(--taille-xs);
+  line-height: var(--interligne-compact);
+  text-align: left;
+  visibility: hidden;
+  opacity: 0;
+  transition: opacity var(--duree-rapide) ease, visibility 0s linear var(--duree-rapide), transform 0s linear var(--duree-rapide);
+}
+.rk-infobulle-zone:not(.rk-infobulle-pilotee):hover > .rk-infobulle,
+.rk-infobulle-zone:not(.rk-infobulle-pilotee):focus-within > .rk-infobulle {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity var(--duree-rapide) ease 300ms, visibility 0s linear 300ms, transform 0s linear 300ms;
+}
+.rk-infobulle.rk-infobulle-visible {
+  visibility: visible;
+  opacity: 1;
+  transition: opacity var(--duree-rapide) ease, visibility 0s, transform 0s;
+}
+/* Cachée, la bulle (`visibility: hidden` compte encore dans la zone défilable) se réduit à un point sur son déclencheur : elle n'élargit aucun conteneur.
+   `--rk-infobulle-echelle` vaut 0 au repos et 1 quand la bulle s'affiche ; l'échelle ne change qu'après le fondu de sortie. La largeur de la bulle se mesure
+   par `offsetWidth`, que l'échelle ne touche pas. */
+.rk-infobulle { --rk-infobulle-echelle: 0; transform-origin: 50% 100%; }
+.rk-infobulle-zone:not(.rk-infobulle-pilotee):hover > .rk-infobulle,
+.rk-infobulle-zone:not(.rk-infobulle-pilotee):focus-within > .rk-infobulle,
+.rk-infobulle.rk-infobulle-visible { --rk-infobulle-echelle: 1; }
+/* Un pont transparent comble l'écart avec le déclencheur : le pointeur peut gagner la bulle sans la perdre (WCAG 1.4.13). */
+.rk-infobulle::before { content: ''; position: absolute; }
+/* `--rk-infobulle-decalage` (posée par les composants) recale horizontalement la bulle qui sortirait de la fenêtre ; le mode CSS seul reste centré. */
+.rk-infobulle, .rk-infobulle-haut { bottom: calc(100% + var(--espace-2)); left: 50%; transform: translateX(calc(-50% + var(--rk-infobulle-decalage, 0px))) scale(var(--rk-infobulle-echelle)); }
+.rk-infobulle::before, .rk-infobulle-haut::before { top: 100%; left: 0; right: 0; height: var(--espace-2); }
+.rk-infobulle-bas { top: calc(100% + var(--espace-2)); bottom: auto; left: 50%; transform: translateX(calc(-50% + var(--rk-infobulle-decalage, 0px))) scale(var(--rk-infobulle-echelle)); transform-origin: 50% 0; }
+.rk-infobulle-bas::before { top: auto; bottom: 100%; left: 0; right: 0; height: var(--espace-2); }
+.rk-infobulle-gauche { top: 50%; bottom: auto; right: calc(100% + var(--espace-2)); left: auto; transform: translateY(-50%) scale(var(--rk-infobulle-echelle)); transform-origin: 100% 50%; }
+.rk-infobulle-gauche::before { top: 0; bottom: 0; left: 100%; right: auto; width: var(--espace-2); height: auto; }
+.rk-infobulle-droite { top: 50%; bottom: auto; left: calc(100% + var(--espace-2)); transform: translateY(-50%) scale(var(--rk-infobulle-echelle)); transform-origin: 0 50%; }
+.rk-infobulle-droite::before { top: 0; bottom: 0; right: 100%; left: auto; width: var(--espace-2); height: auto; }
+
+/* État vide : colonne centrée. */
+.rk-etat-vide {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--espace-2);
+  padding: var(--espace-6) var(--espace-4);
+  text-align: center;
+}
+.rk-etat-vide-icone { display: inline-flex; color: var(--faible); }
+.rk-etat-vide-icone svg { width: 32px; height: 32px; stroke-width: 1.5; }
+.rk-etat-vide-titre { margin: 0; font-size: var(--taille-m); font-weight: var(--graisse-semi-grasse); }
+.rk-etat-vide-texte { max-width: 40ch; margin: 0; color: var(--doux); font-size: var(--taille-s); text-wrap: balance; }
+.rk-etat-vide-action { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--espace-2); margin-top: var(--espace-2); }
+
+/* Squelette : largeur et hauteur réglables par variables (`--rk-squelette-largeur`, `--rk-squelette-hauteur`). Son fond, `--rk-squelette-fond`,
+   vaut 17 % de `--texte` en clair (12 % se perdait sur une carte claire) et 18 % en sombre : le clair reste en dessous de la présence du sombre (1,42:1 contre 1,64:1 avec la carte). */
+:root { --rk-squelette-fond: color-mix(in srgb, var(--texte) 17%, transparent); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) { --rk-squelette-fond: color-mix(in srgb, var(--texte) 18%, transparent); }
+}
+:root[data-theme='dark'] { --rk-squelette-fond: color-mix(in srgb, var(--texte) 18%, transparent); }
+.rk-squelette {
+  display: block;
+  box-sizing: border-box;
+  width: var(--rk-squelette-largeur, 100%);
+  height: var(--rk-squelette-hauteur, 80px);
+  border-radius: var(--rayon-controle);
+  background: var(--rk-squelette-fond);
+  animation: rk-squelette-balayage var(--duree-pulsation) ease-in-out infinite;
+}
+.rk-squelette-texte { height: var(--rk-squelette-hauteur, 1em); border-radius: var(--rayon-pastille); }
+.rk-squelette-rond {
+  width: var(--rk-squelette-largeur, 40px);
+  height: var(--rk-squelette-hauteur, var(--rk-squelette-largeur, 40px));
+  flex: none;
+  border-radius: 50%;
+}
+.rk-squelette-lignes { display: flex; flex-direction: column; gap: var(--espace-2); width: var(--rk-squelette-largeur, 100%); }
+.rk-squelette-lignes > .rk-squelette-texte { width: 100%; }
+.rk-squelette-lignes > .rk-squelette-texte:last-child { width: 60%; }
+/* État de requête : squelettes prêts à l'emploi et indicateur de rafraîchissement (filet d'accent au-dessus du contenu, dans la marge du conteneur : le contenu reste en place).
+   L'indicateur est un `.rk-squelette` : il reprend son balayage d'opacité, coupé sous mouvement réduit, et `GrayText` en couleurs forcées. */
+.rk-etat-requete-zone { position: relative; }
+.rk-etat-requete-carte { display: flex; flex-direction: column; gap: var(--espace-4); }
+.rk-etat-requete-carte-entete { display: flex; align-items: center; gap: var(--espace-3); }
+.rk-etat-requete-tableau { display: flex; flex-direction: column; gap: var(--espace-3); }
+.rk-etat-requete-tableau-ligne { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--espace-4); }
+.rk-etat-requete-indicateur {
+  position: absolute;
+  inset: auto 0 auto 0;
+  top: calc(var(--espace-2) * -1);
+  width: auto;
+  height: 2px;
+  border-radius: 0;
+  background: var(--accent);
+  pointer-events: none;
+}
+@keyframes rk-squelette-balayage {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.6; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rk-modale[open], .rk-toast, .rk-squelette { animation: none; }
+  .rk-panneau-lateral[open] { animation: none; }
+  /* La variante haute garde le mouvement réduit malgré sa spécificité. */
+  .rk-toasts-haut .rk-toast { animation: none; }
+  .rk-infobulle, .rk-infobulle-zone:not(.rk-infobulle-pilotee):hover > .rk-infobulle,
+  .rk-infobulle-zone:not(.rk-infobulle-pilotee):focus-within > .rk-infobulle, .rk-infobulle.rk-infobulle-visible { transition: none; }
+}
+
+/* Couleurs forcées : modale, panneau, toast, menu d'actions et infobulle deviennent la surface opaque du système, bordée (l'infobulle, sans
+   bordure ailleurs, en reçoit une). Le squelette, un aplat translucide que le navigateur effacerait, passe en `GrayText`. */
+@media (forced-colors: active) {
+  .rk-modale, .rk-modale-verre, .rk-panneau-lateral, .rk-toast, .rk-menu-actions {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .rk-infobulle { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .rk-squelette { background: GrayText; }
+}
+}

@@ -61,12 +61,12 @@ class SiteProjectMapperTest extends TestCase
     public function test_board_mode_maps_a_site_to_the_board_when_its_label_exists(): void
     {
         $this->setLabels([
-            ['id' => 77, 'title' => 'projet: radiank.com'],
+            ['id' => 77, 'title' => 'projet: brand-example.com'],
         ]);
 
         $site = Site::factory()->create([
             'team_id' => $this->team->id,
-            'primary_domain' => 'radiank.com',
+            'primary_domain' => 'brand-example.com',
             'alias' => 'radiank-alias',
             'vikunja_project_id' => null,
         ]);
@@ -82,7 +82,7 @@ class SiteProjectMapperTest extends TestCase
 
         $site = Site::factory()->create([
             'team_id' => $this->team->id,
-            'primary_domain' => 'radiank.com',
+            'primary_domain' => 'brand-example.com',
             'alias' => 'radiank-alias',
             'vikunja_project_id' => null,
         ]);
@@ -95,7 +95,7 @@ class SiteProjectMapperTest extends TestCase
         $this->assertNull($insight->acknowledged_at);
 
         $this->setLabels([
-            ['id' => 77, 'title' => 'projet: radiank.com'],
+            ['id' => 77, 'title' => 'projet: brand-example.com'],
         ]);
 
         $this->mapper->mapOne($site->fresh());

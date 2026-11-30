@@ -35,7 +35,7 @@ export interface Auth {
     team: Team
 }
 
-declare module '@inertiajs/vue3' {
+declare module '@inertiajs/core' {
     interface PageProps {
         auth: Auth
         flash?: Flash

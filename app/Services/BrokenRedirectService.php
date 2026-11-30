@@ -7,10 +7,10 @@ use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Monitor;
 use App\Models\PageMetric;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Response;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -278,7 +278,7 @@ class BrokenRedirectService
             }
 
             try {
-                $response = Http::timeout(15)
+                $response = SafeHttp::client()->timeout(15)
                     ->connectTimeout(10)
                     ->withHeaders(['User-Agent' => self::USER_AGENT])
                     ->get($page);
@@ -406,7 +406,7 @@ class BrokenRedirectService
         try {
             // withoutRedirecting(): we want to inspect the hop, not resolve it.
             // See the class docblock for why.
-            $response = Http::withoutRedirecting()
+            $response = SafeHttp::client()->withoutRedirecting()
                 ->timeout(15)
                 ->connectTimeout(10)
                 ->withHeaders($this->probeHeaders($sourcePage))
@@ -421,7 +421,7 @@ class BrokenRedirectService
                     return null;
                 }
 
-                $proofResponse = Http::withoutRedirecting()
+                $proofResponse = SafeHttp::client()->withoutRedirecting()
                     ->timeout(15)
                     ->connectTimeout(10)
                     ->withHeaders($this->probeHeaders(

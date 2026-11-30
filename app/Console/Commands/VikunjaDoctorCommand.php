@@ -116,7 +116,7 @@ class VikunjaDoctorCommand extends Command
 
         $rows = [];
 
-        foreach (Site::query()->where('is_active', true)->orderBy('primary_domain')->get() as $site) {
+        foreach (Site::query()->active()->orderBy('primary_domain')->get() as $site) {
             $labelId = $projectLabels->labelIdForSite($site);
             $rows[] = [$site->primary_domain, $labelId !== null ? (string) $labelId : '<fg=yellow>aucune</>'];
         }
@@ -184,7 +184,7 @@ class VikunjaDoctorCommand extends Command
     private function reportMapping(array $projects): void
     {
         $titles = collect($projects)->keyBy('id');
-        $sites = Site::query()->where('is_active', true)->orderBy('primary_domain')->get();
+        $sites = Site::query()->active()->orderBy('primary_domain')->get();
         $unmapped = 0;
         $rows = [];
 
@@ -227,8 +227,8 @@ class VikunjaDoctorCommand extends Command
      * Match sites to projects by name.
      *
      * Matching is deliberately conservative — exact title, or title equal to the
-     * domain minus its TLD. A fuzzy match that silently files webcompare.fr under
-     * webcompare.com would be worse than no mapping at all, since the fallback
+     * domain minus its TLD. A fuzzy match that silently files wexample.fr under
+     * wexample.com would be worse than no mapping at all, since the fallback
      * Inbox at least makes the omission visible. The rule itself lives in
      * SiteProjectMapper, shared with the automatic mapping fired on
      * Site::created (see MapSiteToVikunjaProject).

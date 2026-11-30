@@ -6,22 +6,27 @@ use App\Enums\KpiSource;
 use App\Models\KpiSnapshot;
 use App\Models\Site;
 use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Collection;
 
 class CheckAffiliateDecisionReadinessCommand extends Command
 {
     protected $signature = 'affiliate:decision-check
-                            {site : Site alias or primary domain}
+                            {site : Site ID, alias or primary domain}
                             {--max-age-hours=48 : Maximum acceptable age for every source}';
 
     protected $description = 'Refuse an affiliate diagnosis until fresh GSC, GA4 and tracking-ID-filtered Amazon evidence exists.';
 
     public function handle(): int
     {
-        $site = Site::withoutGlobalScopes()
-            ->where(fn ($query) => $query
-                ->where('alias', (string) $this->argument('site'))
-                ->orWhere('primary_domain', (string) $this->argument('site')))
-            ->first();
+        $sites = $this->matchingSites((string) $this->argument('site'));
+
+        if ($sites->count() > 1) {
+            $this->error('Site name is ambiguous: sites '.$sites->pluck('id')->implode(', ').' match it. Pass the site ID instead.');
+
+            return self::FAILURE;
+        }
+
+        $site = $sites->first();
 
         if ($site === null) {
             $this->error('Unknown site.');
@@ -40,14 +45,15 @@ class CheckAffiliateDecisionReadinessCommand extends Command
         }
 
         $checks = [
-            'GSC impressions' => $this->latestExact($site->primary_domain, KpiSource::GSC, 'impressions_28d'),
-            'GSC clicks' => $this->latestExact($site->primary_domain, KpiSource::GSC, 'clicks_28d'),
-            'GA4 users' => $this->latestExact($site->primary_domain, KpiSource::GA4, 'users_28d'),
-            'Amazon clicks' => $this->latestPrefix($site->primary_domain, 'clicks_'),
-            'Amazon earnings' => $this->latestPrefix($site->primary_domain, 'earnings_'),
+            'GSC impressions' => $this->latestExact($site, KpiSource::GSC, 'impressions_28d'),
+            'GSC clicks' => $this->latestExact($site, KpiSource::GSC, 'clicks_28d'),
+            'GA4 users' => $this->latestExact($site, KpiSource::GA4, 'users_28d'),
+            'Amazon clicks' => $this->latestPrefix($site, 'clicks_'),
+            'Amazon earnings' => $this->latestPrefix($site, 'earnings_'),
         ];
 
-        $ready = ! empty($site->amazon_tag);
+        $amazonTags = $site->amazonTags();
+        $ready = $amazonTags !== [];
         $rows = [];
 
         foreach ($checks as $label => $snapshot) {
@@ -62,7 +68,7 @@ class CheckAffiliateDecisionReadinessCommand extends Command
             } elseif ($snapshot->source === KpiSource::AMAZON) {
                 $trackingId = (string) data_get($snapshot->meta, 'tracking_id');
 
-                if ($trackingId === '' || ! hash_equals(trim((string) $site->amazon_tag), $trackingId)) {
+                if ($trackingId === '' || ! in_array($trackingId, $amazonTags, true)) {
                     $ready = false;
                     $reason = 'wrong or unfiltered tracking ID';
                 }
@@ -89,20 +95,38 @@ class CheckAffiliateDecisionReadinessCommand extends Command
         return self::SUCCESS;
     }
 
-    private function latestExact(string $site, KpiSource $source, string $metric): ?KpiSnapshot
+    /**
+     * Every site the argument names. A command runs without a team: an alias is
+     * only unique within a team and a primary domain is free text, so a name can
+     * match the sites of several teams. Only the id names exactly one.
+     *
+     * @return Collection<int, Site>
+     */
+    private function matchingSites(string $value): Collection
+    {
+        if (ctype_digit($value)) {
+            return Site::withoutGlobalScopes()->whereKey((int) $value)->get();
+        }
+
+        return Site::withoutGlobalScopes()
+            ->where(fn ($query) => $query->where('alias', $value)->orWhere('primary_domain', $value))
+            ->get();
+    }
+
+    private function latestExact(Site $site, KpiSource $source, string $metric): ?KpiSnapshot
     {
         return KpiSnapshot::withoutGlobalScopes()
-            ->where('site', $site)
+            ->forSite($site->primary_domain, $site->id)
             ->where('source', $source->value)
             ->where('metric', $metric)
             ->latest('captured_at')
             ->first();
     }
 
-    private function latestPrefix(string $site, string $metricPrefix): ?KpiSnapshot
+    private function latestPrefix(Site $site, string $metricPrefix): ?KpiSnapshot
     {
         return KpiSnapshot::withoutGlobalScopes()
-            ->where('site', $site)
+            ->forSite($site->primary_domain, $site->id)
             ->where('source', KpiSource::AMAZON->value)
             ->where('metric', 'like', $metricPrefix.'%')
             ->latest('captured_at')

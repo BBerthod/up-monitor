@@ -4,11 +4,16 @@ namespace App\Services\Vikunja;
 
 use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
+use App\Enums\RecommendationLevel;
 use App\Exceptions\VikunjaException;
 use App\Models\Insight;
+use App\Models\Site;
+use App\Models\SiteRecommendation;
 use App\Models\Team;
 use App\Models\VikunjaTaskLink;
 use App\Services\FixPromptService;
+use App\Services\TaskLinkObserver;
+use App\Services\TeamSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Log;
 
@@ -49,6 +54,7 @@ class VikunjaTaskService
         private readonly VikunjaClient $client,
         private readonly FixPromptService $fixPrompts,
         private readonly ProjectLabelResolver $projectLabels,
+        private readonly TaskLinkObserver $observer,
     ) {}
 
     // -------------------------------------------------------------------------
@@ -66,89 +72,17 @@ class VikunjaTaskService
      */
     public function observe(Team $team): int
     {
-        $insights = Insight::withoutGlobalScopes()
-            ->where('team_id', $team->id)
-            ->whereNull('acknowledged_at')
-            ->notSnoozed()
-            ->get();
-
-        $touched = 0;
-
-        foreach ($insights as $insight) {
-            try {
-                $this->observeOne($team, $insight);
-                $touched++;
-            } catch (\Throwable $e) {
-                Log::error('Vikunja observe failed for insight', [
-                    'insight_id' => $insight->id,
-                    'error' => $e->getMessage(),
-                ]);
-                // Continue — one bad insight must not abort the sweep.
-            }
-        }
-
-        return $touched;
+        return $this->observer->observe($team, $this->reopenCooldownHours(), 'Vikunja');
     }
 
     private function observeOne(Team $team, Insight $insight): void
     {
-        $key = VikunjaTaskLink::scopeKeyFor($insight);
-        $now = now();
+        $this->observer->observeOne($team, $insight, $this->reopenCooldownHours());
+    }
 
-        $link = VikunjaTaskLink::withoutGlobalScopes()
-            ->where('team_id', $team->id)
-            ->where('scope_key', $key)
-            ->first();
-
-        $attributes = [
-            'insight_type' => $insight->type,
-            'site_id' => $insight->site_id,
-            'server_id' => $insight->server_id,
-            'monitor_id' => $insight->monitor_id,
-            'insight_id' => $insight->id,
-            'title' => mb_substr((string) $insight->title, 0, 500),
-            'severity' => $insight->severity,
-            'last_seen_at' => $now,
-        ];
-
-        if ($link === null) {
-            VikunjaTaskLink::withoutGlobalScopes()->create($attributes + [
-                'team_id' => $team->id,
-                'scope_key' => $key,
-                'first_seen_at' => $now,
-            ]);
-
-            return;
-        }
-
-        // A closed link means this problem already had its card. Coming back is a
-        // RECURRENCE, and it starts a fresh observation window — but only after a
-        // cooldown, otherwise a card closed this morning is recreated this
-        // afternoon and the board flaps.
-        if ($link->closed_at !== null) {
-            $cooldown = (int) config('vikunja.reconcile.reopen_cooldown_hours', 24);
-
-            if ($link->closed_at->addHours($cooldown)->isFuture()) {
-                $link->update(['last_seen_at' => $now]);
-
-                return;
-            }
-
-            $link->update($attributes + [
-                'first_seen_at' => $now,
-                'vikunja_task_id' => null,
-                'vikunja_project_id' => null,
-                'promoted_at' => null,
-                'closed_at' => null,
-                'close_reason' => null,
-            ]);
-
-            return;
-        }
-
-        // Still open: refresh what we know, but never touch first_seen_at — that
-        // timestamp is the whole point of this table.
-        $link->update($attributes);
+    private function reopenCooldownHours(): int
+    {
+        return (int) config('vikunja.reconcile.reopen_cooldown_hours', 24);
     }
 
     // -------------------------------------------------------------------------
@@ -268,6 +202,78 @@ class VikunjaTaskService
         return $link->refresh();
     }
 
+    /**
+     * Put a recommendation of the weekly analysis on the board, on demand.
+     *
+     * Same project choice, labels and "À faire" column as an insight card, but the
+     * title and the description are the recommendation's own. Idempotent: a
+     * recommendation that already carries a task id creates nothing and returns it.
+     * The id is stored right after creation, before the best-effort decoration.
+     *
+     * @throws VikunjaException when Vikunja refuses the card or answers without an id.
+     */
+    public function createForRecommendation(SiteRecommendation $recommendation): int
+    {
+        if ($recommendation->vikunja_task_id !== null) {
+            return $recommendation->vikunja_task_id;
+        }
+
+        $site = $recommendation->site ?? Site::withoutGlobalScopes()->findOrFail($recommendation->site_id);
+        $projectId = $this->isBoardMode()
+            ? (int) config('vikunja.board_project_id')
+            : (int) ($site->vikunja_project_id ?: app(TeamSettings::class)->get($recommendation->team_id, 'vikunja_fallback_project_id'));
+
+        $task = $this->client->createTask($projectId, [
+            'title' => $this->recommendationTitle($recommendation, $site),
+            'description' => $this->recommendationDescription($recommendation, $site),
+            'priority' => match ($recommendation->impact) {
+                RecommendationLevel::HIGH => 4,
+                RecommendationLevel::MEDIUM => 3,
+                default => 2,
+            },
+        ]);
+
+        $taskId = (int) ($task['id'] ?? 0);
+
+        if ($taskId === 0) {
+            throw new VikunjaException('Vikunja returned a task without an id');
+        }
+
+        $recommendation->update(['vikunja_task_id' => $taskId]);
+
+        $this->decorateCard($recommendation->team_id, $taskId, $projectId, fn () => $this->projectLabels->labelIdForSite($site));
+
+        return $taskId;
+    }
+
+    private function recommendationTitle(SiteRecommendation $recommendation, Site $site): string
+    {
+        $subject = $site->alias ?: $site->primary_domain;
+
+        return $subject ? "[{$subject}] {$recommendation->title}" : $recommendation->title;
+    }
+
+    private function recommendationDescription(SiteRecommendation $recommendation, Site $site): string
+    {
+        $parts = [];
+        $parts[] = '<p><strong>Recommandation de l\'analyse hebdomadaire</strong> — '.e($recommendation->kind->value)
+            .($recommendation->facet !== null ? ' · '.e($recommendation->facet) : '').'.</p>';
+
+        if ($recommendation->detail !== null && $recommendation->detail !== '') {
+            $parts[] = '<p><strong>Détail</strong></p><p>'.nl2br(e($recommendation->detail)).'</p>';
+        }
+
+        if ($recommendation->evidence !== null && $recommendation->evidence !== '') {
+            $parts[] = '<p><strong>Preuve</strong></p><p>'.nl2br(e($recommendation->evidence)).'</p>';
+        }
+
+        $parts[] = '<p>Impact : '.e($recommendation->impact?->value ?? 'n/a')
+            .' · effort : '.e($recommendation->effort?->value ?? 'n/a').'</p>';
+        $parts[] = '<p><a href="'.e(route('sites.show', $site)).'">Fiche du site dans Up</a></p>';
+
+        return implode("\n", $parts);
+    }
+
     private function createCard(VikunjaTaskLink $link): void
     {
         $projectId = $this->projectIdFor($link);
@@ -308,6 +314,14 @@ class VikunjaTaskService
      */
     private function decorate(VikunjaTaskLink $link, int $taskId, int $projectId): void
     {
+        $this->decorateCard($link->team_id, $taskId, $projectId, fn () => $this->projectLabels->labelIdFor($link));
+    }
+
+    /**
+     * @param  \Closure(): ?int  $projectLabelId  Resolves the "projet: …" label; only called in board mode.
+     */
+    private function decorateCard(int $teamId, int $taskId, int $projectId, \Closure $projectLabelId): void
+    {
         try {
             $labelId = (int) config('vikunja.labels.claude');
 
@@ -322,14 +336,14 @@ class VikunjaTaskService
                     $this->client->addLabel($taskId, $sphereLabelId);
                 }
 
-                $projectLabelId = $this->projectLabels->labelIdFor($link);
+                $resolvedLabelId = $projectLabelId();
 
-                if ($projectLabelId !== null) {
-                    $this->client->addLabel($taskId, $projectLabelId);
+                if ($resolvedLabelId !== null) {
+                    $this->client->addLabel($taskId, $resolvedLabelId);
                 }
             }
 
-            $this->client->moveToBucket($projectId, $taskId, (string) config('vikunja.buckets.todo'));
+            $this->client->moveToBucket($projectId, $taskId, (string) app(TeamSettings::class)->get($teamId, 'vikunja_bucket_todo'));
         } catch (VikunjaException $e) {
             Log::warning('Vikunja card created but not fully decorated', [
                 'task_id' => $taskId,
@@ -436,7 +450,7 @@ class VikunjaTaskService
         $projectId = $this->currentProjectIdFor($link);
 
         $column = $this->client->bucketTitleOfTask($projectId, $taskId);
-        $locked = $column === (string) config('vikunja.buckets.in_progress');
+        $locked = $column === (string) app(TeamSettings::class)->get($link->team_id, 'vikunja_bucket_in_progress');
 
         $since = $link->last_seen_at->diffForHumans();
 
@@ -486,7 +500,7 @@ class VikunjaTaskService
             ?? $link->site?->vikunja_project_id
             ?? $link->monitor?->site?->vikunja_project_id;
 
-        return (int) ($projectId ?: config('vikunja.fallback_project_id', 1));
+        return (int) ($projectId ?: app(TeamSettings::class)->get($link->team_id, 'vikunja_fallback_project_id'));
     }
 
     /**

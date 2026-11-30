@@ -17,6 +17,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Sleep;
 use Tests\TestCase;
 
 class RunWarmSiteTest extends TestCase
@@ -26,6 +27,9 @@ class RunWarmSiteTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // The job pauses 1s between URLs (5s after a 429): never wait for real here.
+        Sleep::fake();
 
         // Fake DNS: example.com resolves to a public IP so SSRF guard passes.
         UrlSafetyValidator::setResolver(static fn (string $host, int $type): array => match ($type) {
@@ -107,6 +111,46 @@ class RunWarmSiteTest extends TestCase
         $this->assertEquals(1, $run->urls_hit);
         $this->assertEquals(0, $run->urls_miss);
         $this->assertEquals(1, $run->urls_error);
+    }
+
+    public function test_stops_before_timeout_and_finalises_the_run_with_partial_results(): void
+    {
+        Http::fake([
+            'https://example.com/*' => Http::response('OK', 200, ['cf-cache-status' => 'HIT']),
+        ]);
+
+        $site = WarmSite::factory()->create([
+            'domain' => 'example.com',
+            'urls' => [
+                'https://example.com/a',
+                'https://example.com/b',
+                'https://example.com/c',
+                'https://example.com/d',
+            ],
+            'max_urls' => 50,
+            'last_warmed_at' => null,
+        ]);
+
+        // timeout 31s - 30s margin = 1s budget; the 1s pause between URLs exhausts it
+        // after two URLs, so the 3rd and 4th must be skipped, not the job killed.
+        // The clock is frozen and each pause advances it virtually: no real wait, and
+        // no dependence on how fast the machine runs the code between two checks.
+        $this->freezeTime();
+        Sleep::fake(syncWithCarbon: true);
+
+        $job = new RunWarmSite($site);
+        $job->timeout = 31;
+
+        $job->handle(app(WarmingService::class));
+
+        $run = WarmRun::first();
+        $this->assertEquals(WarmRunStatus::COMPLETED, $run->status);
+        $this->assertEquals(2, $run->urls_total);
+        $this->assertEquals(2, $run->urls_hit);
+        $this->assertNotNull($run->completed_at);
+        $this->assertStringContainsString('time budget', $run->error_message);
+        $this->assertStringContainsString('2 of 4', $run->error_message);
+        $this->assertNotNull($site->fresh()->last_warmed_at);
     }
 
     public function test_creates_warm_run_url_records(): void

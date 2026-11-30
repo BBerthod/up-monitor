@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { ref, watch, computed, toRef, useId } from 'vue'
+import { Bouton, Icone } from '../../theme/src/vue'
 import { useFocusTrap } from '@/Composables/useFocusTrap'
 
 const props = withDefaults(defineProps<{
@@ -47,13 +48,13 @@ const variantConfig = computed(() => {
     const configs = {
         danger: {
             iconBg: 'border-red-500/30 bg-red-500/10',
-            iconText: 'text-red-400',
-            buttonClass: 'bg-red-600 hover:bg-red-700 border-red-600 text-white',
+            iconText: 'text-[var(--danger)]',
+            confirmVariante: 'danger' as const,
         },
         warning: {
             iconBg: 'border-amber-500/30 bg-amber-500/10',
             iconText: 'text-amber-400',
-            buttonClass: 'bg-amber-500 hover:bg-amber-400 border-amber-500 text-zinc-950',
+            confirmVariante: 'primaire' as const,
         },
     }
     return configs[props.variant]
@@ -99,24 +100,20 @@ watch(() => props.show, (val) => {
                         :aria-describedby="descId"
                     >
                         <div class="flex items-center justify-center w-10 h-10 mx-auto mb-4 rounded-md border" :class="variantConfig.iconBg">
-                            <svg v-if="variant === 'danger'" class="w-5 h-5" :class="variantConfig.iconText" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" />
-                            </svg>
-                            <svg v-else class="w-5 h-5" :class="variantConfig.iconText" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4m0 4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
-                            </svg>
+                            <Icone v-if="variant === 'danger'" nom="alerte" taille="md" :class="variantConfig.iconText" />
+                            <Icone v-else nom="exclamation" taille="md" :class="variantConfig.iconText" />
                         </div>
 
                         <h3 :id="titleId" class="text-base font-semibold text-zinc-100 text-center mb-2">{{ title }}</h3>
                         <p :id="descId" class="text-sm text-zinc-400 text-center mb-6">{{ message }}</p>
 
                         <div class="flex gap-3">
-                            <button @click="handleCancel" class="flex-1 px-4 py-2 text-sm font-medium text-zinc-100 bg-zinc-900 hover:bg-[#202126] border border-zinc-800 rounded-md transition-colors">
+                            <Bouton class="flex-1" @click="handleCancel">
                                 Cancel
-                            </button>
-                            <button ref="confirmButton" @click="handleConfirm" class="flex-1 px-4 py-2 text-sm font-medium border rounded-md transition-colors" :class="variantConfig.buttonClass">
+                            </Bouton>
+                            <Bouton ref="confirmButton" :variante="variantConfig.confirmVariante" class="flex-1" @click="handleConfirm">
                                 {{ confirmLabel }}
-                            </button>
+                            </Bouton>
                         </div>
                     </div>
                 </Transition>

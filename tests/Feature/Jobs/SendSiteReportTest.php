@@ -8,9 +8,11 @@ use App\Mail\SiteReportMail;
 use App\Models\Site;
 use App\Models\Team;
 use Carbon\Carbon;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Config;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
 
 class SendSiteReportTest extends TestCase
@@ -83,5 +85,40 @@ class SendSiteReportTest extends TestCase
         (new SendSiteReport($site->id, ReportFrequency::WEEKLY->value))->handle(app(\App\Services\SiteReportService::class));
 
         $this->assertSame('2026-09-21 07:30:00', $site->fresh()->last_report_sent_at->toDateTimeString());
+    }
+
+    public function test_is_unique_per_site_and_frequency(): void
+    {
+        $job = new SendSiteReport(42, ReportFrequency::WEEKLY->value);
+
+        $this->assertInstanceOf(ShouldBeUnique::class, $job);
+        $this->assertSame('42:weekly', $job->uniqueId());
+    }
+
+    public function test_dispatching_twice_queues_a_single_job(): void
+    {
+        Queue::fake();
+
+        SendSiteReport::dispatch(7, ReportFrequency::WEEKLY->value);
+        SendSiteReport::dispatch(7, ReportFrequency::WEEKLY->value);
+
+        Queue::assertPushed(SendSiteReport::class, 1);
+    }
+
+    public function test_a_retry_after_a_successful_send_does_not_mail_again(): void
+    {
+        Mail::fake();
+        Config::set('reports.default_recipients', ['owner@example.com']);
+
+        $team = Team::factory()->create();
+        $site = Site::factory()->for($team)->weeklyReport()->create();
+
+        $job = new SendSiteReport($site->id, ReportFrequency::WEEKLY->value);
+        $service = app(\App\Services\SiteReportService::class);
+
+        $job->handle($service);
+        $job->handle($service);
+
+        Mail::assertSent(SiteReportMail::class, 1);
     }
 }

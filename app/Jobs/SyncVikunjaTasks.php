@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Team;
+use App\Services\Tascinx\TascinxTaskService;
 use App\Services\Vikunja\VikunjaClient;
 use App\Services\Vikunja\VikunjaTaskService;
 use Illuminate\Bus\Queueable;
@@ -55,10 +56,10 @@ class SyncVikunjaTasks implements ShouldQueue
         $this->onQueue('monitors');
     }
 
-    public function handle(VikunjaTaskService $service, VikunjaClient $client): void
+    public function handle(VikunjaTaskService $service, VikunjaClient $client, TascinxTaskService $tascinx): void
     {
-        if (! $client->isConfigured()) {
-            Log::debug('SyncVikunjaTasks: integration disabled, skipping');
+        if (! $client->hasToken()) {
+            Log::debug('SyncVikunjaTasks: no token, skipping');
 
             return;
         }
@@ -66,6 +67,17 @@ class SyncVikunjaTasks implements ShouldQueue
         $totals = ['observed' => 0, 'promoted' => 0, 'closed' => 0, 'acknowledged' => 0];
 
         foreach (Team::query()->cursor() as $team) {
+            // Enabling is per team: a team that left the integration off is skipped.
+            if (! $client->isConfigured($team)) {
+                continue;
+            }
+
+            // Tascinx wins: both syncs write the same link table, so only one may
+            // run for a team, and Vikunja is the one being retired.
+            if ($tascinx->isEnabledFor($team)) {
+                continue;
+            }
+
             try {
                 $totals['observed'] += $service->observe($team);
                 $totals['promoted'] += $service->promote($team);

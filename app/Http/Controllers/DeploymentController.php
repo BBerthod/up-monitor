@@ -13,16 +13,19 @@ class DeploymentController extends Controller
 {
     public function index(Request $request): Response
     {
+        $teamId = $this->teamId($request);
+
         $deployEvents = DeployEvent::query()
+            ->forTeam($teamId)
             ->when($request->input('application_id'), fn ($q, $v) => $q->where('application_id', $v))
             ->when($request->input('status'), fn ($q, $v) => $q->where('smoke_test_status', $v))
             ->orderByDesc('deployed_at')
             ->paginate(20)
             ->withQueryString();
 
-        $smokeTestConfigs = SmokeTestConfig::orderBy('application_name')->get();
+        $smokeTestConfigs = SmokeTestConfig::query()->forTeam($teamId)->orderBy('application_name')->get();
 
-        $applicationIds = DeployEvent::distinct()->pluck('application_id');
+        $applicationIds = DeployEvent::query()->forTeam($teamId)->distinct()->pluck('application_id');
 
         return Inertia::render('Deployments/Index', [
             'deployEvents' => $deployEvents,
@@ -34,6 +37,8 @@ class DeploymentController extends Controller
 
     public function storeSmokeTestConfig(Request $request): RedirectResponse
     {
+        $teamId = $this->teamId($request);
+
         $validated = $request->validate([
             'application_id' => ['required', 'string', 'max:255'],
             'application_name' => ['required', 'string', 'max:255'],
@@ -46,17 +51,29 @@ class DeploymentController extends Controller
         ]);
 
         SmokeTestConfig::updateOrCreate(
-            ['application_id' => $validated['application_id']],
+            ['team_id' => $teamId, 'application_id' => $validated['application_id']],
             $validated
         );
 
         return back()->with('success', 'Smoke test configuration saved.');
     }
 
-    public function destroySmokeTestConfig(SmokeTestConfig $config): RedirectResponse
+    public function destroySmokeTestConfig(Request $request, SmokeTestConfig $config): RedirectResponse
     {
+        abort_unless($config->team_id === $this->teamId($request), 404);
+
         $config->delete();
 
         return back()->with('success', 'Smoke test configuration deleted.');
+    }
+
+    /** Deployments belong to a team: a user without one has nothing to see or change. */
+    private function teamId(Request $request): int
+    {
+        $teamId = $request->user()->team_id;
+
+        abort_if($teamId === null, 403);
+
+        return (int) $teamId;
     }
 }

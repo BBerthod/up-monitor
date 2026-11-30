@@ -18,7 +18,7 @@ use Tests\TestCase;
  * Verifies HealthDropDetector deduplicates HEALTH_DROP insights by SITE, not by
  * monitor (Fix 2). Multiple monitors sharing a hostname (http + https, www +
  * non-www) must yield exactly one insight — this is the fix for the triple-email
- * bug where webcompare.com fired three identical "Health F" alerts.
+ * bug where wexample.com fired three identical "Health F" alerts.
  *
  * siteFromMonitor() strips www. but not the scheme, so http://example.com,
  * https://example.com and http://www.example.com all resolve to "example.com".
@@ -53,6 +53,7 @@ class HealthDropDeduplicationTest extends TestCase
     }
 
     private function seedHealthSnapshots(
+        Site $owner,
         string $site,
         float $prevScore,
         string $prevGrade,
@@ -61,6 +62,7 @@ class HealthDropDeduplicationTest extends TestCase
     ): void {
         KpiSnapshot::factory()->create([
             'site' => $site,
+            'site_id' => $owner->id,
             'source' => KpiSource::CUSTOM->value,
             'metric' => 'health_score',
             'value' => $prevScore,
@@ -70,6 +72,7 @@ class HealthDropDeduplicationTest extends TestCase
         ]);
         KpiSnapshot::factory()->create([
             'site' => $site,
+            'site_id' => $owner->id,
             'source' => KpiSource::CUSTOM->value,
             'metric' => 'health_score',
             'value' => $curScore,
@@ -95,7 +98,7 @@ class HealthDropDeduplicationTest extends TestCase
         $site = $this->makeSite($team);
         $monitor = $this->makeMonitor($team, $site, 'https://example.com');
 
-        $this->seedHealthSnapshots('example.com', 64, 'D', 55, 'F');
+        $this->seedHealthSnapshots($site, 'example.com', 64, 'D', 55, 'F');
 
         $count = app(HealthDropDetector::class)->detectForMonitor($monitor);
 
@@ -121,7 +124,7 @@ class HealthDropDeduplicationTest extends TestCase
         $monitor1 = $this->makeMonitor($team, $site, 'http://example.com');
         $monitor2 = $this->makeMonitor($team, $site, 'https://example.com');
 
-        $this->seedHealthSnapshots('example.com', 82, 'B', 55, 'F');
+        $this->seedHealthSnapshots($site, 'example.com', 82, 'B', 55, 'F');
 
         $detector = app(HealthDropDetector::class);
         $detector->detectForMonitor($monitor1);
@@ -138,7 +141,7 @@ class HealthDropDeduplicationTest extends TestCase
         $monitor1 = $this->makeMonitor($team, $site, 'http://www.example.com');
         $monitor2 = $this->makeMonitor($team, $site, 'https://example.com');
 
-        $this->seedHealthSnapshots('example.com', 75, 'C', 55, 'F');
+        $this->seedHealthSnapshots($site, 'example.com', 75, 'C', 55, 'F');
 
         $detector = app(HealthDropDetector::class);
         $detector->detectForMonitor($monitor1);

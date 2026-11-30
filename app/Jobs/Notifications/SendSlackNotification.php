@@ -3,8 +3,8 @@
 namespace App\Jobs\Notifications;
 
 use App\Exceptions\UnsafeUrlException;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 class SendSlackNotification extends BaseNotificationJob
@@ -26,16 +26,22 @@ class SendSlackNotification extends BaseNotificationJob
             return;
         }
 
-        $color = $this->event === 'down' ? '#DC2626' : '#16A34A';
-        $statusText = $this->event === 'down' ? 'Down' : 'Up';
+        $color = match ($this->event) {
+            'down' => '#DC2626',
+            'flapping' => '#D97706',
+            default => '#16A34A',
+        };
+        $headline = $this->isFlapEvent()
+            ? '[Up] '.$this->flapCopy()
+            : '[Up] '.$this->monitor->name.' is '.($this->event === 'down' ? 'Down' : 'Up');
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'attachments' => [[
                 'color' => $color,
                 'blocks' => [
                     [
                         'type' => 'header',
-                        'text' => ['type' => 'plain_text', 'text' => "[Up] {$this->monitor->name} is {$statusText}", 'emoji' => true],
+                        'text' => ['type' => 'plain_text', 'text' => $headline, 'emoji' => true],
                     ],
                     [
                         'type' => 'section',

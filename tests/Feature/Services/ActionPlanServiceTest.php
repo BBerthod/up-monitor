@@ -123,6 +123,81 @@ class ActionPlanServiceTest extends TestCase
     // REVENUE_AT_RISK sorts above AFFILIATE_LEAK at equal impact (higher ROI)
     // -------------------------------------------------------------------------
 
+    public function test_likely_non_human_traffic_rise_carries_no_impact(): void
+    {
+        $team = Team::factory()->create();
+
+        Insight::factory()->unacknowledged()->create([
+            'team_id' => $team->id,
+            'type' => InsightType::TRAFFIC_CHANGE->value,
+            'severity' => InsightSeverity::INFO->value,
+            'impact_score' => 0,
+            'site' => 'bots.example.com',
+            'payload' => [
+                'metric' => 'users_28d',
+                'delta_pct' => 102.0,
+                'direction' => 'improvement',
+                'likely_non_human' => true,
+                'engagement_rate' => 0.84,
+            ],
+        ]);
+
+        $action = $this->service->forTeam($team)['actions'][0];
+
+        $this->assertSame(0, $action['impact']);
+        $this->assertSame('Check for bot traffic on bots.example.com (users up, engagement 0.8%)', $action['action']);
+    }
+
+    public function test_diluted_traffic_drop_stays_an_investigation_with_its_engaged_impact(): void
+    {
+        $team = Team::factory()->create();
+
+        Insight::factory()->unacknowledged()->create([
+            'team_id' => $team->id,
+            'type' => InsightType::TRAFFIC_CHANGE->value,
+            'severity' => InsightSeverity::WARNING->value,
+            'impact_score' => 48.94,
+            'site' => 'diluted.example.com',
+            'payload' => [
+                'metric' => 'users_28d',
+                'delta_pct' => -92.44,
+                'direction' => 'decline',
+                'likely_non_human' => true,
+                'engaged_delta_pct' => -48.94,
+            ],
+        ]);
+
+        $action = $this->service->forTeam($team)['actions'][0];
+
+        $this->assertSame(98, $action['impact']);
+        $this->assertSame('Investigate traffic drop on diluted.example.com (users -92.4%, engaged sessions -48.9%, rest likely bots)', $action['action']);
+    }
+
+    public function test_likely_non_human_traffic_drop_is_not_worded_as_a_rise(): void
+    {
+        $team = Team::factory()->create();
+
+        Insight::factory()->unacknowledged()->create([
+            'team_id' => $team->id,
+            'type' => InsightType::TRAFFIC_CHANGE->value,
+            'severity' => InsightSeverity::INFO->value,
+            'impact_score' => 0,
+            'site' => 'bots.example.com',
+            'payload' => [
+                'metric' => 'users_28d',
+                'delta_pct' => -66.0,
+                'direction' => 'decline',
+                'likely_non_human' => true,
+                'engagement_rate' => 4.2,
+            ],
+        ]);
+
+        $action = $this->service->forTeam($team)['actions'][0];
+
+        $this->assertSame(0, $action['impact']);
+        $this->assertSame('Check for bot traffic on bots.example.com (users down, likely bots leaving the window, engagement 4.2%)', $action['action']);
+    }
+
     public function test_revenue_at_risk_higher_roi_than_ctr_change_at_equal_impact(): void
     {
         $team = Team::factory()->create();

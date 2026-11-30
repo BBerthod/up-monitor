@@ -45,7 +45,7 @@ class InsightIngestionTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson(route('api.insights.store'), $this->validPayload());
 
@@ -64,7 +64,7 @@ class InsightIngestionTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $this->postJson(route('api.insights.store'), $this->validPayload());
 
@@ -75,7 +75,7 @@ class InsightIngestionTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $this->postJson(route('api.insights.store'), $this->validPayload());
 
@@ -91,7 +91,7 @@ class InsightIngestionTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson(route('api.insights.store'), array_merge(
             $this->validPayload(),
@@ -106,7 +106,7 @@ class InsightIngestionTest extends TestCase
     {
         $user = $this->createUserWithTeam();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson(route('api.insights.store'), []);
 
@@ -136,7 +136,7 @@ class InsightIngestionTest extends TestCase
 
         $siteB = Site::factory()->for($userB->team)->create();
 
-        Sanctum::actingAs($userA);
+        Sanctum::actingAs($userA, ['*']);
 
         $response = $this->postJson(route('api.insights.store'), array_merge(
             $this->validPayload(),
@@ -152,7 +152,7 @@ class InsightIngestionTest extends TestCase
         $user = $this->createUserWithTeam();
         $site = Site::factory()->for($user->team)->create();
 
-        Sanctum::actingAs($user);
+        Sanctum::actingAs($user, ['*']);
 
         $response = $this->postJson(route('api.insights.store'), array_merge(
             $this->validPayload(),

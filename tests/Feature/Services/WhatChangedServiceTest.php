@@ -234,7 +234,7 @@ class WhatChangedServiceTest extends TestCase
 
         $team->load('monitors');
 
-        KpiSnapshot::create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 500, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
+        KpiSnapshot::create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 2000, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
 
         KpiSnapshot::create([
             'site' => 'example.com',
@@ -279,7 +279,7 @@ class WhatChangedServiceTest extends TestCase
 
         $team->load('monitors');
 
-        KpiSnapshot::create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 500, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
+        KpiSnapshot::create(['site' => 'example.com', 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 2000, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
 
         KpiSnapshot::create([
             'site' => 'example.com',
@@ -411,8 +411,8 @@ class WhatChangedServiceTest extends TestCase
 
             $site = ltrim($host, 'www.');
 
-            // meetsVolumeFloor() needs GSC impressions_28d >= 30 for position deltas.
-            KpiSnapshot::create(['site' => $site, 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 500, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
+            // meetsVolumeFloor() needs GSC impressions_28d >= 1000 for position deltas.
+            KpiSnapshot::create(['site' => $site, 'source' => KpiSource::GSC->value, 'metric' => 'impressions_28d', 'value' => 2000, 'period_days' => 28, 'captured_at' => now()->subDays(2)]);
 
             // This week: position 15 (moved from 8 → 15, +87.5%).
             KpiSnapshot::create([

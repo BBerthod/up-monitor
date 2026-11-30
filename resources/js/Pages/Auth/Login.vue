@@ -2,11 +2,7 @@
 import { Head, Link, useForm, usePage } from '@inertiajs/vue3'
 import { computed, ref } from 'vue'
 import GuestLayout from '@/Layouts/GuestLayout.vue'
-import InputText from 'primevue/inputtext'
-import Password from 'primevue/password'
-import Button from 'primevue/button'
-import Checkbox from 'primevue/checkbox'
-import Message from 'primevue/message'
+import { Alerte, Bouton, CaseACocher, ChampMotDePasse, ChampTexte } from '../../../theme/src/vue'
 
 defineOptions({ layout: GuestLayout })
 
@@ -47,27 +43,18 @@ const submit = () => {
         <p class="mt-1 text-sm text-zinc-400">Uptime, SEO and server health for your sites.</p>
     </div>
 
-    <Message v-if="flash?.error" severity="error" class="mb-6">{{ flash.error }}</Message>
+    <Alerte v-if="flash?.error" ton="danger" class="mb-6">{{ flash.error }}</Alerte>
 
     <form @submit.prevent="submit" class="space-y-5">
-        <div class="flex flex-col gap-2">
-            <label for="email" class="text-sm font-medium text-zinc-300">Email</label>
-            <InputText id="email" name="email" type="email" v-model="form.email" required autofocus autocomplete="username" placeholder="you@example.com" class="w-full" :invalid="!!form.errors.email" :aria-describedby="form.errors.email ? 'email-error' : undefined" />
-            <small v-if="form.errors.email" id="email-error" class="text-red-400">{{ form.errors.email }}</small>
-        </div>
+        <ChampTexte id="email" name="email" type="email" v-model="form.email" libelle="Email" required autofocus autocomplete="username" placeholder="you@example.com" :erreur="form.errors.email" />
 
         <div class="flex flex-col gap-2">
-            <label for="password" class="text-sm font-medium text-zinc-300">Password</label>
-            <Password inputId="password" v-model="form.password" :inputProps="{ name: 'password', autocomplete: 'current-password', required: true }" :feedback="false" toggleMask placeholder="••••••••" inputClass="w-full" class="w-full" :invalid="!!form.errors.password" />
-            <small v-if="form.errors.password" class="text-red-400">{{ form.errors.password }}</small>
+            <ChampMotDePasse id="password" name="password" v-model="form.password" libelle="Password" required autocomplete="current-password" placeholder="••••••••" texte-afficher="Show" texte-masquer="Hide" libelle-afficher="Show password" :erreur="form.errors.password" />
             <Link :href="route('password.request')" class="self-start mt-1 text-sm text-zinc-400 underline underline-offset-2 decoration-zinc-700 hover:text-zinc-100 transition-colors">Forgot password?</Link>
         </div>
 
-        <div class="flex items-center gap-2">
-            <Checkbox v-model="form.remember" binary inputId="remember" name="remember" />
-            <label for="remember" class="text-sm text-zinc-300 cursor-pointer">Remember me</label>
-        </div>
+        <CaseACocher id="remember" name="remember" v-model="form.remember" libelle="Remember me" />
 
-        <Button type="submit" :loading="form.processing || rateLimited" label="Sign in" severity="primary" class="w-full font-medium" />
+        <Bouton type="submit" variante="primaire" bloc :charge="form.processing || rateLimited">Sign in</Bouton>
     </form>
 </template>

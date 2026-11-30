@@ -8,6 +8,7 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Enums\WarmRunStatus;
 use App\Jobs\Notifications\SendBusinessKpiNotification;
+use App\Jobs\Notifications\SendClaudeRoutineAlert;
 use App\Jobs\Notifications\SendDiscordNotification;
 use App\Jobs\Notifications\SendEmailNotification;
 use App\Jobs\Notifications\SendNtfyNotification;
@@ -15,6 +16,7 @@ use App\Jobs\Notifications\SendPushNotification;
 use App\Jobs\Notifications\SendSlackNotification;
 use App\Jobs\Notifications\SendTelegramNotification;
 use App\Jobs\Notifications\SendWebhookNotification;
+use App\Jobs\ReemitServerCorrelatedDownAlert;
 use App\Models\BusinessKpiIncident;
 use App\Models\Insight;
 use App\Models\Monitor;
@@ -25,13 +27,18 @@ use App\Models\WarmRun;
 use App\Models\WarmSite;
 use App\Notifications\WarmRunFailedNotification;
 use App\Notifications\WarmSiteDisabledNotification;
+use App\Services\Claude\ClaudeAlertPolicy;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
 class NotificationService
 {
-    public function notifyDown(Monitor $monitor, MonitorIncident $incident, ?MonitorCheck $check = null): void
+    public function __construct(
+        private MonitorFlapDampener $flapDampener,
+    ) {}
+
+    public function notifyDown(Monitor $monitor, MonitorIncident $incident, ?MonitorCheck $check = null, bool $skipServerCorrelationWindow = false): void
     {
         // LOT4.3 deploy window guard — suppress alerts while a deploy is in progress.
         if ($monitor->deploying_until && $monitor->deploying_until->isFuture()) {
@@ -43,24 +50,44 @@ class NotificationService
         // LOT4.2 server correlation guard.
         $monitor->loadMissing('site');
         $serverId = $monitor->site?->server_id;
+        $channels = $monitor->relationLoaded('notificationChannels')
+            ? $monitor->notificationChannels->where('is_active', true)
+            : $monitor->notificationChannels()->where('is_active', true)->get();
+
         if ($serverId !== null) {
             // Mechanism A: heartbeat suppression. Mechanism B: correlation window.
-            $hb = Insight::withoutGlobalScopes()->where('type', InsightType::SERVER_HEALTH->value)->whereNull('acknowledged_at')->where('payload->server_id', $serverId)->where('payload->metric', 'heartbeat')->exists();
+            // Both defer to a job that discards retries only for an already alerted server-wide outage.
+            $hb = Insight::withoutGlobalScopes()
+                ->where('type', InsightType::SERVER_HEALTH->value)
+                ->whereNull('acknowledged_at')
+                ->where('payload->server_id', $serverId)
+                ->where('payload->metric', 'heartbeat')
+                ->where('detected_at', '>', now()->subSeconds(max(0, (int) config('monitoring.server_heartbeat_correlation_max_age_seconds'))))
+                ->where('detected_at', '<=', now())
+                ->latest('detected_at')
+                ->first();
             if ($hb) {
-                Log::info('NotificationService: suppressed — server heartbeat alerted', ['monitor_id' => $monitor->id, 'server_id' => $serverId]);
+                ReemitServerCorrelatedDownAlert::dispatch($incident->id)
+                    ->delay($hb->detected_at->addSeconds(max(0, (int) config('monitoring.server_heartbeat_correlation_max_age_seconds'))));
+                Log::info('NotificationService: deferred — recent server heartbeat insight', ['monitor_id' => $monitor->id, 'server_id' => $serverId]);
 
                 return;
             }
             $corrKey = "server_down_corr:{$serverId}";
-            $corrWindow = config('monitoring.server_correlation_window_seconds', 120);
-            if (Cache::has($corrKey)) {
-                $count = (int) Cache::get($corrKey) + 1;
-                Cache::put($corrKey, $count, now()->addSeconds($corrWindow));
-                Log::info('NotificationService: suppressed — server correlation window active', ['monitor_id' => $monitor->id, 'server_id' => $serverId, 'correlated_count' => $count]);
+            $corrWindow = max(0, (int) config('monitoring.server_correlation_window_seconds', 120));
+            // Reserve atomically only if a channel can receive a down alert.
+            $canSendDown = ! $this->flapDampener->shouldMute($monitor)
+                && $channels->contains(fn ($channel) => ! Cache::has("notify:{$monitor->id}:{$channel->id}:down"));
+            if (
+                ! $skipServerCorrelationWindow && $corrWindow > 0
+                && (Cache::has($corrKey) || ($canSendDown && ! Cache::add($corrKey, 1, now()->addSeconds($corrWindow))))
+            ) {
+                Cache::put($corrKey, 1, now()->addSeconds($corrWindow));
+                ReemitServerCorrelatedDownAlert::dispatch($incident->id)->delay($corrWindow);
+                Log::info('NotificationService: deferred — server correlation window active', ['monitor_id' => $monitor->id, 'server_id' => $serverId]);
 
                 return;
             }
-            Cache::put($corrKey, 1, now()->addSeconds($corrWindow));
         }
         // Record that a "down" notification was triggered for this incident.
         // notifyUp() relies on this to avoid sending an orphan "recovery" alert
@@ -70,12 +97,13 @@ class NotificationService
             $incident->save();
         }
 
-        $cooldownMinutes = config('monitoring.notification_cooldown_minutes', 5);
+        if ($this->suppressDownUpForFlapping($monitor, $incident, $check)) {
+            return;
+        }
 
-        $channels = $monitor->relationLoaded('notificationChannels')
-            ? $monitor->notificationChannels->where('is_active', true)
-            : $monitor->notificationChannels()->where('is_active', true)->get();
+        $cooldownMinutes = (int) app(TeamSettings::class)->get($monitor->team_id, 'notification_cooldown_minutes');
 
+        $downSent = false;
         foreach ($channels as $channel) {
             // Per-channel cooldown: each channel gets its own independent key so a
             // slow/misconfigured channel does not suppress notifications on others.
@@ -87,6 +115,14 @@ class NotificationService
 
             Cache::put($cooldownKey, true, now()->addMinutes($cooldownMinutes));
             $this->dispatchForChannel($channel, 'down', $monitor, $incident, $check);
+
+            if (! $downSent && $serverId !== null) {
+                Cache::put("server_down_corr_sent:{$serverId}", true, now()->addSeconds(max(
+                    $corrWindow,
+                    (int) config('monitoring.server_heartbeat_correlation_max_age_seconds'),
+                )));
+            }
+            $downSent = true;
         }
     }
 
@@ -99,7 +135,11 @@ class NotificationService
             return;
         }
 
-        $cooldownMinutes = config('monitoring.notification_cooldown_minutes', 5);
+        if ($this->suppressDownUpForFlapping($monitor, $incident, $check)) {
+            return;
+        }
+
+        $cooldownMinutes = (int) app(TeamSettings::class)->get($monitor->team_id, 'notification_cooldown_minutes');
 
         $channels = $monitor->relationLoaded('notificationChannels')
             ? $monitor->notificationChannels->where('is_active', true)
@@ -305,6 +345,12 @@ class NotificationService
      */
     public function sendTestNotification(NotificationChannel $channel): void
     {
+        if ($channel->type === ChannelType::CLAUDE) {
+            SendClaudeRoutineAlert::dispatchSync($channel, 'test', 0);
+
+            return;
+        }
+
         $monitor = new Monitor([
             'name' => 'Test Monitor',
             'url' => 'https://example.com',
@@ -347,8 +393,114 @@ class NotificationService
         SendBusinessKpiNotification::dispatch($channel, $message, $incident);
     }
 
-    private function dispatchForChannel(NotificationChannel $channel, string $event, Monitor $monitor, MonitorIncident $incident, ?MonitorCheck $check): void
+    /**
+     * Called from CheckService after every check. Releases mute on a sustained
+     * outage (open incident older than stable_minutes while still DOWN) and
+     * sends one normal down alert; otherwise sends the "stable again" notice
+     * if the monitor has stayed up with no new incident for stable_minutes
+     * (including UP→UP, when no incident transition would reach notifyUp()).
+     */
+    public function recoverFlappingIfStable(Monitor $monitor, bool $isCurrentlyUp, ?MonitorCheck $check = null): void
     {
+        $sustained = $this->flapDampener->releaseIfSustainedOutage($monitor, $isCurrentlyUp);
+
+        if ($sustained !== null) {
+            Log::info('NotificationService: sustained outage after flapping — releasing mute', [
+                'monitor_id' => $monitor->id,
+                'incident_id' => $sustained->id,
+            ]);
+
+            // Mute stamped down_notified_at without sending; clear it so a deploy-window or server-correlation early return leaves the incident eligible for ReemitDownAlertsAfterDeployWindow.
+            if ($sustained->down_notified_at !== null) {
+                $sustained->down_notified_at = null;
+                $sustained->save();
+            }
+
+            $this->notifyDown($monitor, $sustained, $check);
+
+            return;
+        }
+
+        $recovered = $this->flapDampener->recoverIfStable($monitor, $isCurrentlyUp);
+
+        if ($recovered === null) {
+            return;
+        }
+
+        Log::info('NotificationService: monitor stable after flapping', [
+            'monitor_id' => $monitor->id,
+            'incident_count' => $recovered['incident_count'],
+        ]);
+
+        $this->dispatchFlapEvent($monitor, $recovered['incident'], 'stable', [
+            'incident_count' => $recovered['incident_count'],
+        ]);
+    }
+
+    /**
+     * Mute down/up while the monitor is flapping. On the transition into mute,
+     * dispatch a single "flapping" notice instead of the down/up that triggered it.
+     */
+    private function suppressDownUpForFlapping(Monitor $monitor, MonitorIncident $incident, ?MonitorCheck $check): bool
+    {
+        if (! $this->flapDampener->shouldMute($monitor)) {
+            return false;
+        }
+
+        $newlyMuted = $this->flapDampener->markMuted($monitor, $incident);
+
+        if ($newlyMuted) {
+            $count = $this->flapDampener->incidentCountInWindow($monitor);
+
+            Log::info('NotificationService: monitor is flapping — muting down/up alerts', [
+                'monitor_id' => $monitor->id,
+                'incident_count' => $count,
+                'window_minutes' => $this->flapDampener->windowMinutes(),
+            ]);
+
+            $this->dispatchFlapEvent($monitor, $incident, 'flapping', [
+                'incident_count' => $count,
+                'window_minutes' => $this->flapDampener->windowMinutes(),
+                'stable_minutes' => $this->flapDampener->stableMinutes(),
+            ], $check);
+        } else {
+            Log::info('NotificationService: suppressed down/up — monitor flapping', [
+                'monitor_id' => $monitor->id,
+            ]);
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     */
+    private function dispatchFlapEvent(Monitor $monitor, MonitorIncident $incident, string $event, array $meta, ?MonitorCheck $check = null): void
+    {
+        $channels = $monitor->relationLoaded('notificationChannels')
+            ? $monitor->notificationChannels->where('is_active', true)
+            : $monitor->notificationChannels()->where('is_active', true)->get();
+
+        foreach ($channels as $channel) {
+            $this->dispatchForChannel($channel, $event, $monitor, $incident, $check, $meta);
+        }
+    }
+
+    /**
+     * @param  array<string, mixed>  $meta
+     */
+    private function dispatchForChannel(NotificationChannel $channel, string $event, Monitor $monitor, MonitorIncident $incident, ?MonitorCheck $check, array $meta = []): void
+    {
+        // A Claude channel only wakes the routine for a confirmed outage; up, flapping
+        // and stable events stay out of it.
+        if ($channel->type === ChannelType::CLAUDE) {
+            if (ClaudeAlertPolicy::isUrgentMonitorEvent($event)) {
+                SendClaudeRoutineAlert::dispatch($channel, 'incident', $incident->id);
+            }
+
+            return;
+        }
+
         $jobClass = match ($channel->type) {
             ChannelType::EMAIL => SendEmailNotification::class,
             ChannelType::WEBHOOK => SendWebhookNotification::class,
@@ -359,6 +511,6 @@ class NotificationService
             ChannelType::NTFY => SendNtfyNotification::class,
         };
 
-        $jobClass::dispatch($channel, $event, $monitor, $incident, $check);
+        $jobClass::dispatch($channel, $event, $monitor, $incident, $check, $meta);
     }
 }

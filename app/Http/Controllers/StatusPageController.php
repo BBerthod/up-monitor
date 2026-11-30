@@ -115,7 +115,7 @@ class StatusPageController extends Controller
             'slug' => ['required', 'string', 'max:255', Rule::unique('status_pages', 'slug')->ignore($ignoreId)],
             'description' => 'nullable|string',
             'is_active' => 'boolean',
-            'theme' => 'required|in:dark,light',
+            'theme' => 'required|in:dark,light,auto',
             'monitors' => 'array',
             'monitors.*' => ['integer', Rule::exists('monitors', 'id')->where('team_id', $request->user()->team_id)],
         ]);

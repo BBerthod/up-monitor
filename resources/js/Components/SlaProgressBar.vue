@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { TONE_DOT, TONE_TEXT, uptimeTone, type Tone } from '@/lib/state'
 
 const props = defineProps<{
     target: number
@@ -22,9 +23,16 @@ const scalePercent = (value: number): number => {
 const fillPercent = computed(() => scalePercent(props.current))
 const targetPercent = computed(() => scalePercent(props.target))
 
-// Colour marks a problem only — meeting the target is calm, not celebratory.
-const barColorClass = computed(() => (meetsTarget.value ? 'bg-[var(--color-text-faint)]' : 'bg-[var(--color-danger)]'))
-const deltaColorClass = computed(() => (meetsTarget.value ? 'text-[var(--color-text-secondary)]' : 'text-[var(--color-danger)]'))
+// The figure follows the shared uptime rule, like every other uptime on screen.
+const figureTone = computed(() => uptimeTone(props.current))
+// The bar and the gap keep the gap-to-target logic, in the same tones: meeting the target is calm, not
+// celebratory; missing it takes the figure's tone, never calmer than warning (a miss is not "ok").
+const gapTone = computed<Tone>(() => {
+    if (meetsTarget.value) return 'ok'
+    return figureTone.value === 'ok' || figureTone.value === 'neutral' ? 'warning' : figureTone.value
+})
+const barColorClass = computed(() => (gapTone.value === 'ok' ? 'bg-[var(--color-text-faint)]' : TONE_DOT[gapTone.value]))
+const deltaColorClass = computed(() => TONE_TEXT[gapTone.value])
 
 const deltaLabel = computed(() => {
     const abs = Math.abs(delta.value).toFixed(2)
@@ -35,7 +43,7 @@ const deltaLabel = computed(() => {
 <template>
     <div class="glass p-4 space-y-2.5">
         <p class="text-sm">
-            <span class="font-mono font-semibold text-[var(--color-text-primary)]">{{ current.toFixed(2) }}%</span>
+            <span class="font-mono font-semibold" :class="TONE_TEXT[figureTone]">{{ current.toFixed(2) }}%</span>
             <span class="text-[var(--color-text-muted)]"> this month · target </span>
             <span class="font-mono text-[var(--color-text-secondary)]">{{ target.toFixed(2) }}%</span>
             <span class="text-[var(--color-text-muted)]"> · </span>
@@ -44,7 +52,7 @@ const deltaLabel = computed(() => {
 
         <div class="relative w-full h-1.5 rounded-full bg-[var(--color-surface-2)] overflow-hidden">
             <div
-                class="h-full rounded-full transition-all duration-500"
+                class="h-full rounded-full transition-[width] duration-500 motion-reduce:transition-none"
                 :class="barColorClass"
                 :style="{ width: `${fillPercent}%` }"
                 role="progressbar"
@@ -60,7 +68,7 @@ const deltaLabel = computed(() => {
             />
         </div>
 
-        <div class="flex items-center justify-between text-[10px] font-mono text-[var(--color-text-faint)]">
+        <div class="flex items-center justify-between text-xs font-mono text-[var(--color-text-faint)]">
             <span>{{ SCALE_MIN }}%</span>
             <span>100%</span>
         </div>

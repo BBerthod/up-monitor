@@ -8,9 +8,9 @@ use App\Models\Insight;
 use App\Models\Monitor;
 use App\Models\PageAuditState;
 use App\Models\PageMetric;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -252,7 +252,7 @@ class AffiliateAuditService
                 }
 
                 try {
-                    $response = Http::timeout($httpTimeout)
+                    $response = SafeHttp::client()->timeout($httpTimeout)
                         ->connectTimeout($connectTimeout)
                         ->withHeaders(['User-Agent' => self::USER_AGENT])
                         ->get($pageUrl);
@@ -320,9 +320,14 @@ class AffiliateAuditService
         //      minority tags are leaks to third-party accounts or stale configurations.
         //   3. No reference tag found at all — we can still flag "untagged" links
         //      (commission loss) but cannot identify leaks.
-        $referenceTag = ! empty($site->amazon_tag) ? trim($site->amazon_tag) : null;
+        //      A multi-market site configures one tag per market (comma-separated):
+        //      every configured tag is legitimate, and so is any tag of the same
+        //      family (same base, other Amazon market, see Site::isOwnAmazonTag()),
+        //      since the configured list may omit a market the site really serves.
+        $allowedTags = $site->amazonTags();
+        $configuredTags = $allowedTags !== [];
 
-        if ($referenceTag === null) {
+        if ($allowedTags === []) {
             // Tally every tag seen across all pages; the winner becomes the reference.
             $tagFrequency = [];
             foreach ($crawlResults as $result) {
@@ -336,11 +341,11 @@ class AffiliateAuditService
             if (! empty($tagFrequency)) {
                 // arsort keeps keys intact while sorting by value descending.
                 arsort($tagFrequency);
-                $referenceTag = array_key_first($tagFrequency);
+                $allowedTags = [(string) array_key_first($tagFrequency)];
 
                 Log::info('AffiliateAuditService: auto-detected reference tag', [
                     'monitor_id' => $monitor->id,
-                    'reference_tag' => $referenceTag,
+                    'reference_tag' => $allowedTags[0],
                     'tag_frequency' => $tagFrequency,
                 ]);
             } else {
@@ -351,6 +356,9 @@ class AffiliateAuditService
                     ]);
             }
         }
+
+        // Stored/logged as a string: the single tag, or the comma-joined list.
+        $referenceTag = $allowedTags !== [] ? implode(', ', $allowedTags) : null;
 
         // ── Pass 2: classify anomalies and create insights ───────────────────────
         $created = 0;
@@ -379,8 +387,10 @@ class AffiliateAuditService
                     if (count($sampleUrls) < self::MAX_SAMPLE_URLS) {
                         $sampleUrls[] = $link['url'];
                     }
-                } elseif ($referenceTag !== null && $tag !== $referenceTag) {
-                    // Tag present but different from reference — commission leak.
+                } elseif ($allowedTags !== [] && ! ($configuredTags
+                    ? $site->isOwnAmazonTag($tag)
+                    : in_array($tag, $allowedTags, true))) {
+                    // Tag present but not one of the reference tags — commission leak.
                     $leakCount++;
                     $foreignTags[] = $tag;
                     if (count($sampleUrls) < self::MAX_SAMPLE_URLS) {
@@ -492,15 +502,16 @@ class AffiliateAuditService
     {
         $links = [];
 
-        // Match href="..." (double or single quotes, or unquoted up to whitespace/>).
+        // Match href="..." or href='...' (the closing quote must equal the opening one, so an
+        // apostrophe inside a double-quoted URL does not truncate it), or unquoted up to whitespace/>.
         // We capture the raw attribute value; the HTML was already entity-decoded
         // by the caller so &amp; → & and &#038; → & are already resolved.
-        if (! preg_match_all('/href=["\']([^"\']+)["\']|href=(\S+)/i', $html, $matches)) {
+        if (! preg_match_all('/href=(["\'])(.*?)\1|href=([^\s"\'>]+)/is', $html, $matches)) {
             return $links;
         }
 
-        // Merge the two capture groups (double-quoted vs single-quoted/unquoted).
-        $hrefs = array_filter(array_merge($matches[1], $matches[2]));
+        // Merge the quoted group (2) and the unquoted group (3).
+        $hrefs = array_filter(array_merge($matches[2], $matches[3]));
 
         foreach ($hrefs as $rawHref) {
             $rawHref = trim($rawHref, " \t\n\r\0\x0B\"'");

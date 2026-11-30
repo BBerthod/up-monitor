@@ -37,6 +37,8 @@ use Illuminate\Support\Facades\DB;
  */
 class SiteCockpitService
 {
+    public function __construct(private readonly SearchClicksService $searchClicks) {}
+
     // ──────────────────────────────────────────────────────────
     // Cache
     // ──────────────────────────────────────────────────────────
@@ -249,6 +251,7 @@ class SiteCockpitService
             $lastRun = $warmSite->latestCompletedRun;
             $warming = [
                 'hit_ratio' => $lastRun?->hit_ratio,
+                'first_access_hit_ratio' => $lastRun?->first_access_hit_ratio,
                 'last_run_at' => $lastRun?->completed_at?->toIso8601String(),
             ];
         }
@@ -272,8 +275,8 @@ class SiteCockpitService
         // KPI site key — same derivation as KpiCollector::siteNameFromUrl().
         $siteKey = preg_replace('/^www\./i', '', $site->resolvedPrimaryDomain());
 
-        $val = function (KpiSource $source, string $metric) use ($siteKey): ?float {
-            $snapshot = KpiSnapshot::latestFor($siteKey, $source, $metric);
+        $val = function (KpiSource $source, string $metric) use ($siteKey, $site): ?float {
+            $snapshot = KpiSnapshot::latestFor($siteKey, $source, $metric, $site->id);
 
             return $snapshot?->value !== null ? (float) $snapshot->value : null;
         };
@@ -321,6 +324,8 @@ class SiteCockpitService
         return [
             'gsc' => $gsc,
             'bing' => $bing,
+            // Google + Bing together over 28 days, with the change against the 28 days before.
+            'search_clicks' => $this->searchClicks->forSite($site),
             'ga4' => $ga4,
             'position_avg' => $gscPosition,
             'ttfb_p75' => $ttfbP75,

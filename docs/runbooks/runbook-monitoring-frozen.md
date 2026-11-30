@@ -44,8 +44,11 @@
    docker ps --filter name=up- --format '{{.Names}}'
    docker exec <container_name> supervisorctl status
    ```
-   Attendu : `queue-worker RUNNING`, `lighthouse-worker RUNNING`, `scheduler RUNNING`.
+   Attendu : `queue-worker:queue-worker_00` et `_01 RUNNING`, `warming-worker RUNNING`, `lighthouse-worker RUNNING`, `scheduler RUNNING`.
    **Red flag** : si `scheduler` est absent → on est dans le pattern de l'incident 04/2026 (cf. PR #23).
+   `RUNNING` ne suffit pas pour les trois workers : tant que la base ou Redis ne répondent pas,
+   `wait-for-dependencies.sh` les retient et `docker logs` affiche `wait-for-dependencies: not ready`.
+   Ils démarrent seuls dès que les deux répondent, sans relance manuelle.
 
 3. **Vérifier qu'aucun process ne tourne en zombie** :
    ```bash
@@ -84,9 +87,11 @@
 
 ### Option 1 — Restart supervisor scheduler (< 5s downtime sur les checks)
 ```bash
-docker exec <container_name> supervisorctl restart scheduler queue-worker lighthouse-worker
+docker exec <container_name> supervisorctl restart scheduler 'queue-worker:*' warming-worker lighthouse-worker
 ```
 - Quand : workers présents mais frozen.
+- `'queue-worker:*'` : ce programme tourne en 2 process, `restart queue-worker` sans `:*` répond « no such process ».
+- Un worker laisse finir son job en cours avant de s'arrêter (`stopwaitsecs`) : un warming en cours peut faire attendre jusqu'à 10 min.
 - Risque : nul (les jobs en cours seront re-tentés via le retry pattern).
 
 ### Option 2 — Restart container complet (< 30s downtime)
@@ -127,7 +132,7 @@ cat /Users/me/Dev/radiank/up/docker/supervisor/app.conf | grep -A4 program
 ```bash
 # Sur le serveur Dokploy — restart les workers sans toucher l'app web
 CONTAINER=$(docker ps --filter name=up- --format '{{.Names}}' | head -1)
-docker exec "$CONTAINER" supervisorctl restart scheduler queue-worker lighthouse-worker
+docker exec "$CONTAINER" supervisorctl restart scheduler 'queue-worker:*' warming-worker lighthouse-worker
 sleep 30
 curl -s https://up.example.com/api/health | jq '.checks.scheduler'
 ```

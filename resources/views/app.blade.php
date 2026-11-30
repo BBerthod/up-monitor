@@ -1,9 +1,42 @@
 <!DOCTYPE html>
-<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark">
+<html lang="{{ str_replace('_', '-', app()->getLocale()) }}" class="dark" data-theme="dark">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0b0c0e">
+    <meta name="theme-color" content="#07090a">
+    {{-- Apply the stored theme before first paint (no flash). Dark by default.
+         The preference is `clair`, `sombre` or `systeme` (written by the design
+         system's useThemeRadiank); `light` and `dark` are older values, still read.
+         Keep the storage key in sync with resources/js/Composables/useTheme.ts. --}}
+    <script>
+        (function () {
+            var theme = 'dark';
+            var system = false;
+            // A public status page carries its own theme: 'dark', 'light', or 'auto' (the visitor's system).
+            var pageTheme = @json(request()->routeIs('status.show') ? ($page['props']['statusPage']['theme'] ?? null) : null);
+            if (pageTheme === 'light' || pageTheme === 'dark') {
+                theme = pageTheme;
+            } else if (pageTheme === 'auto') {
+                theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+            } else {
+                try {
+                    var stored = localStorage.getItem('up-theme');
+                    if (stored === 'light' || stored === 'clair') theme = 'light';
+                    else if (stored === 'systeme') {
+                        system = true;
+                        theme = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+                    }
+                } catch (e) {}
+            }
+            var root = document.documentElement;
+            // "Follow the system" leaves data-theme off, like the design system hook does.
+            if (system) root.removeAttribute('data-theme');
+            else root.setAttribute('data-theme', theme);
+            root.classList.toggle('dark', theme === 'dark');
+            var meta = document.querySelector('meta[name="theme-color"]');
+            if (meta) meta.setAttribute('content', theme === 'light' ? '#e9ece6' : '#07090a');
+        })();
+    </script>
 
     {{-- The `inertia` attribute lets Inertia's <Head> replace this tag on
          navigation. Without it the page emits two <title> elements and the
@@ -11,7 +44,7 @@
          the page title. --}}
     <title inertia>{{ config('app.name', 'Up by Radiank') }}</title>
     @if(request()->routeIs('welcome'))
-    <link rel="canonical" href="https://up.example.com/">
+    <link rel="canonical" href="{{ rtrim(config('app.url'), '/') }}/">
     @endif
     {{-- A page that ships its own `meta` prop (public status pages) gets it
          rendered here, so link previews and non-JS crawlers see it. Those tags
@@ -39,20 +72,16 @@
     <meta property="og:description" content="{{ $metaDescription }}">
     <meta property="og:url" content="{{ $metaUrl }}">
     @endif
-    <meta property="og:image" content="{{ config('app.url') }}/icons/icon-512.png">
+    <meta property="og:image" content="{{ config('app.url') }}/icons/icon-512.png?v=f6b20b93">
 
     <meta name="twitter:card" content="summary">
     <meta name="twitter:title" content="{{ $metaTitle }}">
     <meta name="twitter:description" content="{{ $metaDescription }}">
 
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg">
-    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png">
-    <link rel="apple-touch-icon" href="/icons/icon-192.png">
+    <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=cd2c7a25">
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=6c429d9e">
     <link rel="manifest" href="/manifest.json">
-
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 
     @routes
     @inertiaHead

@@ -4,15 +4,26 @@ import { Link } from '@inertiajs/vue3'
 import GlassCard from '@/Components/GlassCard.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import UptimeStrip from '@/Components/Overview/UptimeStrip.vue'
+import SeoTrendBadge from '@/Components/SeoTrendBadge.vue'
+import StateDot from '@/Components/StateDot.vue'
+import { type ColonneTableau, Etiquette, Tableau } from '../../theme/src/vue'
+import { timeAgo as formatTimeAgo } from '@/lib/format'
+import { TONE_TEXT, healthScoreTone, monitorState, etiquetteTon, uptimeTone } from '@/lib/state'
 
 interface BreakdownDimension {
     score: number
     weight: number
     available?: boolean
     value?: number
-    position?: number
     performance?: number
     p95_ms?: number
+}
+
+interface SeoTrend {
+    level: string
+    metric?: string | null
+    adjusted_pct?: number | null
+    seasonally_adjusted?: boolean
 }
 
 interface DomainCounts {
@@ -42,9 +53,9 @@ interface SiteHealth {
     grade: string
     trend: 'up' | 'down' | 'flat'
     coverage?: Coverage
+    seo_trend?: SeoTrend | null
     breakdown: {
         uptime: BreakdownDimension
-        seo: BreakdownDimension
         perf: BreakdownDimension
         ttfb: BreakdownDimension
     }
@@ -72,25 +83,22 @@ const props = defineProps<{
 // emerald" state.
 // ------------------------------------------------------------------
 const scoreColorClass = (score: number): string => {
-    if (score >= 80) return 'text-[var(--color-text-primary)] border-[var(--color-border)]'
-    if (score >= 60) return 'text-[var(--color-warning)] border-[var(--color-warning)]/30'
+    const tone = healthScoreTone(score)
+    if (tone === 'ok') return 'text-[var(--color-text-primary)] border-[var(--color-border)]'
+    if (tone === 'warning') return 'text-[var(--color-warning)] border-[var(--color-warning)]/30'
     return 'text-[var(--color-danger)] border-[var(--color-danger)]/30'
 }
 
 const dimensionColorClass = (score: number): string => {
-    if (score >= 80) return 'text-[var(--color-text-secondary)]'
-    if (score >= 60) return 'text-[var(--color-warning)]'
+    const tone = healthScoreTone(score)
+    if (tone === 'ok') return 'text-[var(--color-text-secondary)]'
+    if (tone === 'warning') return 'text-[var(--color-warning)]'
     return 'text-[var(--color-danger)]'
 }
 
 const computedAtLabel = computed(() => {
     if (!props.health.computed_at) return null
-    const ms = Date.now() - new Date(props.health.computed_at).getTime()
-    const m = Math.floor(ms / 60000)
-    if (m < 1) return 'Just now'
-    if (m < 60) return `${m}m ago`
-    if (m < 1440) return `${Math.floor(m / 60)}h ago`
-    return `${Math.floor(m / 1440)}d ago`
+    return formatTimeAgo(props.health.computed_at, { justNow: 'Just now' })
 })
 
 const timeAgo = (iso: string | null | undefined): string => {
@@ -106,9 +114,8 @@ const timeAgo = (iso: string | null | undefined): string => {
 
 // Named dimensions in clear text — never the cryptic U/S/P/T initials. A
 // dimension with no data reads "—", it is never averaged into a fake score.
-const DIMENSIONS: Array<{ key: 'uptime' | 'seo' | 'perf' | 'ttfb'; label: string }> = [
+const DIMENSIONS: Array<{ key: 'uptime' | 'perf' | 'ttfb'; label: string }> = [
     { key: 'uptime', label: 'Uptime' },
-    { key: 'seo', label: 'SEO' },
     { key: 'perf', label: 'Performance' },
     { key: 'ttfb', label: 'TTFB' },
 ]
@@ -135,29 +142,17 @@ const hasDomainCounts = (counts: DomainCounts | null | undefined): counts is Dom
     return counts.availability > 0 || counts.seo_business > 0 || counts.infrastructure > 0
 }
 
-const stateLabel = (site: SiteHealth): string => {
-    switch (site.status) {
-        case 'down': return 'Down'
-        case 'pending': return 'Pending'
-        default: return 'Up'
-    }
-}
+const colonnes: ColonneTableau[] = [
+    { cle: 'state', libelle: 'State' },
+    { cle: 'site', libelle: 'Site', principale: true },
+    { cle: 'timeline', libelle: '30d' },
+    { cle: 'uptime_30d', libelle: 'Uptime', numerique: true, alignement: 'droite' },
+    { cle: 'last_checked_at', libelle: 'Last check' },
+    { cle: 'score', libelle: 'Health', alignement: 'droite' },
+]
 
-const stateDotClass = (site: SiteHealth): string => {
-    switch (site.status) {
-        case 'down': return 'status-dot offline'
-        case 'pending': return 'status-dot'
-        default: return 'status-dot online'
-    }
-}
-
-const stateTextClass = (site: SiteHealth): string => {
-    switch (site.status) {
-        case 'down': return 'text-[var(--color-danger)]'
-        case 'pending': return 'text-[var(--color-text-muted)]'
-        default: return 'text-[var(--color-text-secondary)]'
-    }
-}
+// A site without a status is read as up, as before.
+const siteState = (site: SiteHealth) => monitorState(site.status ?? 'up')
 </script>
 
 <template>
@@ -173,6 +168,7 @@ const stateTextClass = (site: SiteHealth): string => {
             title="No sites yet"
             description="Add monitors to start tracking portfolio health scores."
             icon="globe"
+            flat
         />
 
         <!-- Mobile: stacked rows (state + name + health / full-width strip / uptime · last check · dimensions) — the
@@ -181,19 +177,24 @@ const stateTextClass = (site: SiteHealth): string => {
             <div v-for="site in health.sites" :key="site.monitor_id" class="py-3">
                 <div class="flex items-center justify-between gap-2">
                     <div class="flex items-center gap-2 min-w-0">
-                        <span :class="stateDotClass(site)" class="flex-shrink-0" />
+                        <StateDot :tone="siteState(site).tone" :label="`Status: ${siteState(site).label}`" :pulse="siteState(site).tone === 'danger'" />
                         <Link
                             :href="route('monitors.show', site.monitor_id)"
                             class="text-sm font-medium text-[var(--color-text-primary)] hover:text-[var(--color-primary-400)] transition-colors truncate"
                         >
                             {{ site.name }}
                         </Link>
+                        <Etiquette
+                            v-if="siteState(site).tone !== 'ok'"
+                            :ton="etiquetteTon(siteState(site).tone)"
+                            class="shrink-0"
+                        >{{ siteState(site).label }}</Etiquette>
                     </div>
                     <div class="flex-shrink-0 inline-flex items-center gap-1.5 font-mono">
                         <span class="text-base font-semibold tabular-nums" :class="scoreColorClass(site.score)">{{ site.score }}</span>
                         <span
                             v-if="!soleDimension(site)"
-                            class="text-[10px] font-semibold uppercase px-1 py-0.5 rounded border"
+                            class="text-xs font-semibold uppercase px-1 py-0.5 rounded border"
                             :class="scoreColorClass(site.score)"
                         >{{ site.grade }}</span>
                     </div>
@@ -204,9 +205,13 @@ const stateTextClass = (site: SiteHealth): string => {
                     <span v-else class="text-xs text-[var(--color-text-faint)]">—</span>
                 </div>
 
-                <div class="mt-2 flex items-center gap-2.5 flex-wrap text-[11px] font-mono">
+                <div v-if="site.seo_trend" class="mt-2">
+                    <SeoTrendBadge :trend="site.seo_trend" />
+                </div>
+
+                <div class="mt-2 flex items-center gap-2.5 flex-wrap text-xs font-mono">
                     <span class="text-[var(--color-text-muted)]">
-                        <span :class="stateTextClass(site)">{{ site.uptime_30d != null ? `${site.uptime_30d.toFixed(2)}%` : '—' }}</span> uptime
+                        <span :class="TONE_TEXT[uptimeTone(site.uptime_30d)]">{{ site.uptime_30d != null ? `${site.uptime_30d.toFixed(2)}%` : '—' }}</span> uptime
                     </span>
                     <span class="text-[var(--color-text-faint)]">·</span>
                     <span class="text-[var(--color-text-muted)]">{{ timeAgo(site.last_checked_at) }}</span>
@@ -224,121 +229,106 @@ const stateTextClass = (site: SiteHealth): string => {
         </div>
 
         <!-- Desktop / tablet: full table -->
-        <div v-if="health.sites.length > 0" class="hidden md:block overflow-x-auto -mx-6 px-6">
-            <table class="w-full text-sm border-collapse">
-                <thead>
-                    <tr class="border-b border-[var(--color-border)]">
-                        <th class="section-label text-left font-medium pr-3 py-2.5 whitespace-nowrap">State</th>
-                        <th class="section-label text-left font-medium px-3 py-2.5">Site</th>
-                        <th class="section-label text-left font-medium px-3 py-2.5 whitespace-nowrap">30d</th>
-                        <th class="section-label text-right font-medium px-3 py-2.5 whitespace-nowrap">Uptime</th>
-                        <th class="section-label text-left font-medium px-3 py-2.5 whitespace-nowrap">Last check</th>
-                        <th class="section-label text-right font-medium pl-3 py-2.5 whitespace-nowrap">Health</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    <tr
-                        v-for="site in health.sites"
-                        :key="site.monitor_id"
-                        class="border-b border-[var(--color-border)] last:border-0 hover:bg-[var(--color-surface-1)] transition-colors"
+        <Tableau
+            v-if="health.sites.length > 0"
+            class="tableau-nu hidden md:block"
+            :colonnes="colonnes"
+            :lignes="health.sites"
+            cle-ligne="monitor_id"
+            libelle="Portfolio health by site"
+        >
+            <!-- State -->
+            <template #cellule-state="{ ligne: site }">
+                <span class="whitespace-nowrap"><Etiquette :ton="etiquetteTon(siteState(site).tone)" point>{{ siteState(site).label }}</Etiquette></span>
+            </template>
+
+            <!-- Site name + breakdown -->
+            <template #cellule-site="{ ligne: site }">
+                <Link
+                    :href="route('monitors.show', site.monitor_id)"
+                    class="text-sm font-medium text-[var(--color-text-primary)] hover:text-[var(--color-primary-400)] transition-colors truncate block"
+                >
+                    {{ site.name }}
+                </Link>
+                <p class="text-xs text-[var(--color-text-faint)] font-mono truncate mt-0.5">{{ site.site }}</p>
+
+                <!-- Named dimensions, in clear text, never cryptic initials -->
+                <div class="flex items-center gap-2.5 mt-1.5 flex-wrap text-xs font-mono">
+                    <span
+                        v-for="dim in DIMENSIONS"
+                        :key="dim.key"
+                        :class="site.breakdown[dim.key].available === false ? 'text-[var(--color-text-faint)]' : dimensionColorClass(site.breakdown[dim.key].score)"
+                        :title="dim.label"
                     >
-                        <!-- State -->
-                        <td class="pr-3 py-3 align-top whitespace-nowrap">
-                            <div class="flex items-center gap-2">
-                                <span :class="stateDotClass(site)" />
-                                <span class="text-xs font-medium" :class="stateTextClass(site)">{{ stateLabel(site) }}</span>
-                            </div>
-                        </td>
+                        {{ dim.label }} {{ site.breakdown[dim.key].available === false ? '—' : site.breakdown[dim.key].score }}
+                    </span>
+                </div>
 
-                        <!-- Site name + breakdown -->
-                        <td class="px-3 py-3 align-top min-w-0">
-                            <Link
-                                :href="route('monitors.show', site.monitor_id)"
-                                class="text-sm font-medium text-[var(--color-text-primary)] hover:text-[var(--color-primary-400)] transition-colors truncate block"
-                            >
-                                {{ site.name }}
-                            </Link>
-                            <p class="text-xs text-[var(--color-text-faint)] font-mono truncate mt-0.5">{{ site.site }}</p>
+                <div
+                    v-if="hasDomainCounts(site.domain_counts)"
+                    class="flex items-center gap-1.5 mt-1.5 flex-wrap"
+                >
+                    <span
+                        v-if="site.domain_counts!.availability > 0"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold text-[var(--color-danger)] border border-[var(--color-danger)]/20"
+                        title="Availability insights"
+                    >
+                        {{ site.domain_counts!.availability }} availability
+                    </span>
+                    <span
+                        v-if="site.domain_counts!.seo_business > 0"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold text-[var(--color-info)] border border-[var(--color-info)]/20"
+                        title="SEO & Business insights"
+                    >
+                        {{ site.domain_counts!.seo_business }} SEO
+                    </span>
+                    <span
+                        v-if="site.domain_counts!.infrastructure > 0"
+                        class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-xs font-semibold text-[var(--color-warning)] border border-[var(--color-warning)]/20"
+                        title="Infrastructure insights"
+                    >
+                        {{ site.domain_counts!.infrastructure }} infra
+                    </span>
+                </div>
+            </template>
 
-                            <!-- Named dimensions, in clear text, never cryptic initials -->
-                            <div class="flex items-center gap-2.5 mt-1.5 flex-wrap text-[11px] font-mono">
-                                <span
-                                    v-for="dim in DIMENSIONS"
-                                    :key="dim.key"
-                                    :class="site.breakdown[dim.key].available === false ? 'text-[var(--color-text-faint)]' : dimensionColorClass(site.breakdown[dim.key].score)"
-                                    :title="dim.label"
-                                >
-                                    {{ dim.label }} {{ site.breakdown[dim.key].available === false ? '—' : site.breakdown[dim.key].score }}
-                                </span>
-                            </div>
+            <!-- 30-day uptime strip -->
+            <template #cellule-timeline="{ ligne: site }">
+                <UptimeStrip v-if="site.timeline?.length" :days="site.timeline" />
+                <span v-else class="text-xs text-[var(--color-text-faint)]">—</span>
+            </template>
 
-                            <div
-                                v-if="hasDomainCounts(site.domain_counts)"
-                                class="flex items-center gap-1.5 mt-1.5 flex-wrap"
-                            >
-                                <span
-                                    v-if="site.domain_counts!.availability > 0"
-                                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[var(--color-danger)] border border-[var(--color-danger)]/20"
-                                    title="Availability insights"
-                                >
-                                    {{ site.domain_counts!.availability }} availability
-                                </span>
-                                <span
-                                    v-if="site.domain_counts!.seo_business > 0"
-                                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[var(--color-info)] border border-[var(--color-info)]/20"
-                                    title="SEO & Business insights"
-                                >
-                                    {{ site.domain_counts!.seo_business }} SEO
-                                </span>
-                                <span
-                                    v-if="site.domain_counts!.infrastructure > 0"
-                                    class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-semibold text-[var(--color-warning)] border border-[var(--color-warning)]/20"
-                                    title="Infrastructure insights"
-                                >
-                                    {{ site.domain_counts!.infrastructure }} infra
-                                </span>
-                            </div>
-                        </td>
+            <!-- Uptime % -->
+            <template #cellule-uptime_30d="{ ligne: site }">
+                <span class="text-sm font-mono whitespace-nowrap" :class="TONE_TEXT[uptimeTone(site.uptime_30d)]">
+                    {{ site.uptime_30d != null ? `${site.uptime_30d.toFixed(2)}%` : '—' }}
+                </span>
+            </template>
 
-                        <!-- 30-day uptime strip -->
-                        <td class="px-3 py-3 align-top">
-                            <UptimeStrip v-if="site.timeline?.length" :days="site.timeline" />
-                            <span v-else class="text-xs text-[var(--color-text-faint)]">—</span>
-                        </td>
+            <!-- Last check -->
+            <template #cellule-last_checked_at="{ ligne: site }">
+                <span class="text-xs text-[var(--color-text-muted)] font-mono whitespace-nowrap">{{ timeAgo(site.last_checked_at) }}</span>
+            </template>
 
-                        <!-- Uptime % -->
-                        <td class="px-3 py-3 align-top text-right whitespace-nowrap">
-                            <span class="text-sm font-mono tabular-nums" :class="stateTextClass(site)">
-                                {{ site.uptime_30d != null ? `${site.uptime_30d.toFixed(2)}%` : '—' }}
-                            </span>
-                        </td>
-
-                        <!-- Last check -->
-                        <td class="px-3 py-3 align-top whitespace-nowrap">
-                            <span class="text-xs text-[var(--color-text-muted)] font-mono">{{ timeAgo(site.last_checked_at) }}</span>
-                        </td>
-
-                        <!-- Health score -->
-                        <td class="pl-3 py-3 align-top text-right whitespace-nowrap">
-                            <div class="inline-flex flex-col items-end">
-                                <span class="inline-flex items-center gap-1.5 font-mono">
-                                    <span class="text-base font-semibold tabular-nums" :class="scoreColorClass(site.score)">{{ site.score }}</span>
-                                    <span
-                                        v-if="!soleDimension(site)"
-                                        class="text-[10px] font-semibold uppercase px-1 py-0.5 rounded border"
-                                        :class="scoreColorClass(site.score)"
-                                    >{{ site.grade }}</span>
-                                </span>
-                                <span
-                                    v-if="soleDimension(site)"
-                                    class="text-[10px] text-[var(--color-text-faint)]"
-                                    :title="coverageTitle(site)"
-                                >{{ soleDimension(site) }} only</span>
-                            </div>
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-        </div>
+            <!-- Health score -->
+            <template #cellule-score="{ ligne: site }">
+                <div class="inline-flex flex-col items-end whitespace-nowrap">
+                    <span class="inline-flex items-center gap-1.5 font-mono">
+                        <span class="text-base font-semibold tabular-nums" :class="scoreColorClass(site.score)">{{ site.score }}</span>
+                        <span
+                            v-if="!soleDimension(site)"
+                            class="text-xs font-semibold uppercase px-1 py-0.5 rounded border"
+                            :class="scoreColorClass(site.score)"
+                        >{{ site.grade }}</span>
+                    </span>
+                    <SeoTrendBadge :trend="site.seo_trend" class="mt-1" />
+                    <span
+                        v-if="soleDimension(site)"
+                        class="text-xs text-[var(--color-text-faint)]"
+                        :title="coverageTitle(site)"
+                    >{{ soleDimension(site) }} only</span>
+                </div>
+            </template>
+        </Tableau>
     </GlassCard>
 </template>

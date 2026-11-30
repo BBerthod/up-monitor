@@ -17,6 +17,11 @@ class UpdateUserRequest extends FormRequest
             return false;
         }
 
+        // An admin only manages their own team; only a super admin crosses teams.
+        if (! $actor->isSuperAdmin() && $target->team_id !== $actor->team_id) {
+            return false;
+        }
+
         // Cannot edit a user of equal or higher level (unless it's yourself)
         if ($target->id !== $actor->id && $target->role->level() >= $actor->role->level()) {
             return false;

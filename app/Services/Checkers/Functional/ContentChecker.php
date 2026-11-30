@@ -4,8 +4,8 @@ namespace App\Services\Checkers\Functional;
 
 use App\DTOs\FunctionalResult;
 use App\Models\FunctionalCheck;
+use App\Support\SafeHttp;
 use Illuminate\Http\Client\ConnectionException;
-use Illuminate\Support\Facades\Http;
 
 class ContentChecker
 {
@@ -15,7 +15,7 @@ class ContentChecker
         $url = $check->resolveUrl();
 
         try {
-            $response = Http::timeout(30)
+            $response = SafeHttp::client()->timeout(30)
                 ->connectTimeout(10)
                 ->withHeaders([
                     'User-Agent' => 'Up-Monitor/1.0 (+https://github.com/BBerthod/up-monitor)',

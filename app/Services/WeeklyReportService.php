@@ -18,7 +18,7 @@ class WeeklyReportService
         $totalMonitors = $monitorIds->count();
 
         if ($totalMonitors === 0) {
-            return $this->emptyReport($periodStart, $periodEnd);
+            return $this->emptyReport($periodStart, $periodEnd) + ['weekly_analysis' => $this->weeklyAnalysis($team)];
         }
 
         $overallUptime = (float) (MonitorCheck::whereIn('monitor_id', $monitorIds)
@@ -56,14 +56,16 @@ class WeeklyReportService
             ]);
 
         $incidents = MonitorIncident::whereIn('monitor_id', $monitorIds)
-            ->where('started_at', '>=', $periodStart)
+            ->where('started_at', '<', $periodEnd)
+            ->where(function ($q) use ($periodStart) {
+                $q->whereNull('resolved_at')
+                    ->orWhere('resolved_at', '>', $periodStart);
+            })
             ->with('monitor:id,name')
             ->orderByDesc('started_at')
             ->get()
-            ->map(function ($incident) {
-                $durationMinutes = $incident->resolved_at
-                    ? (int) $incident->started_at->diffInMinutes($incident->resolved_at)
-                    : null;
+            ->map(function ($incident) use ($periodStart, $periodEnd) {
+                $durationMinutes = $this->overlapMinutes($incident, $periodStart, $periodEnd);
 
                 return [
                     'monitor_name' => $incident->monitor->name,
@@ -76,17 +78,13 @@ class WeeklyReportService
 
         $incidentCount = $incidents->count();
 
-        $totalDowntimeMinutes = (int) MonitorIncident::whereIn('monitor_id', $monitorIds)
-            ->where('started_at', '>=', $periodStart)
-            ->whereNotNull('resolved_at')
-            ->selectRaw('COALESCE(SUM(EXTRACT(EPOCH FROM (resolved_at - started_at)) / 60), 0) as total_minutes')
-            ->value('total_minutes');
+        $totalDowntimeMinutes = (int) $incidents->sum('duration_minutes');
 
         $bestMonitor = $monitors->sortByDesc('uptime_pct')->first()['name'] ?? null;
         $worstMonitor = $monitors->sortBy('uptime_pct')->first()['name'] ?? null;
 
         $longestIncident = $incidents
-            ->whereNotNull('duration_minutes')
+            ->where('duration_minutes', '>', 0)
             ->sortByDesc('duration_minutes')
             ->first();
 
@@ -106,7 +104,39 @@ class WeeklyReportService
                 'monitor_name' => $longestIncident['monitor_name'],
                 'duration_minutes' => $longestIncident['duration_minutes'],
             ] : null,
+            'weekly_analysis' => $this->weeklyAnalysis($team),
         ];
+    }
+
+    /**
+     * The week's recommendations for the mail block, or null when no open
+     * recommendation was seen recently (the block is then left out of the mail).
+     */
+    private function weeklyAnalysis(Team $team): ?array
+    {
+        $summary = app(SiteRecommendationService::class)->weekSummary($team);
+
+        $open = $summary['counts']['open_problems'] + $summary['counts']['open_actions'] + $summary['counts']['open_opportunities'];
+
+        return $open > 0 ? $summary : null;
+    }
+
+    private function overlapMinutes(MonitorIncident $incident, Carbon $periodStart, Carbon $periodEnd): int
+    {
+        $start = $incident->started_at->greaterThan($periodStart)
+            ? $incident->started_at->copy()
+            : $periodStart->copy();
+
+        $end = ($incident->resolved_at ?? Carbon::now())->copy();
+        if ($end->greaterThan($periodEnd)) {
+            $end = $periodEnd->copy();
+        }
+
+        if ($end->lessThanOrEqualTo($start)) {
+            return 0;
+        }
+
+        return (int) floor($start->diffInSeconds($end) / 60);
     }
 
     private function emptyReport(Carbon $periodStart, Carbon $periodEnd): array

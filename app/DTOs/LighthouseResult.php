@@ -16,5 +16,6 @@ readonly class LighthouseResult
         public ?float $speedIndex = null,
         public ?float $lcpObserved = null,
         public ?float $benchmarkIndex = null,
+        public ?string $lcpElement = null,
     ) {}
 }

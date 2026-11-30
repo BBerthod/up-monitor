@@ -322,4 +322,33 @@ class DispatchServerAlertsTest extends TestCase
         $this->assertEquals($firstNotifiedAt, $insight->fresh()->notified_at);
         Queue::assertPushed(SendInsightAlert::class, 1);
     }
+
+    public function test_dispatches_container_health_insights(): void
+    {
+        Queue::fake();
+        $team = Team::factory()->create();
+        $server = $this->addActiveServerToTeam($team);
+        $channel = NotificationChannel::factory()->telegram()->for($team)->create();
+        $insight = Insight::factory()->create([
+            'team_id' => $team->id,
+            'server_id' => $server->id,
+            'site' => 'app-example',
+            'type' => InsightType::CONTAINER_HEALTH,
+            'severity' => InsightSeverity::WARNING,
+            'title' => 'Container app-example: High memory',
+            'payload' => [
+                'rule' => 'memory_high', 'server_id' => $server->id, 'server_name' => 'app-example',
+                'container_key' => 'swarm:app-example', 'container_name' => 'app-example',
+                'project' => null, 'value' => 95, 'threshold' => 90,
+            ],
+            'notified_at' => null,
+            'acknowledged_at' => null,
+        ]);
+
+        (new DispatchServerAlerts)->handle(app(SeoAlertService::class));
+
+        $this->assertNotNull($insight->fresh()->notified_at);
+        Queue::assertPushed(SendInsightAlert::class, fn (SendInsightAlert $job): bool => $job->channel->is($channel)
+            && $job->insight->is($insight));
+    }
 }

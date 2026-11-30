@@ -266,6 +266,30 @@ class CheckHeartbeatsCommandTest extends TestCase
         $this->assertSame(0, $this->insights());
     }
 
+    public function test_disabling_a_tripped_heartbeat_acknowledges_its_insight_and_clears_alerted_at(): void
+    {
+        $heartbeat = Heartbeat::factory()->overdue()->create(['name' => 'old cron']);
+        $other = Heartbeat::factory()->overdue()->create(['name' => 'live cron']);
+
+        $this->artisan('heartbeats:check')->assertExitCode(0);
+        $this->assertSame(2, $this->insights());
+
+        $heartbeat->update(['is_active' => false]);
+
+        $this->artisan('heartbeats:check')->assertExitCode(0);
+
+        $closed = Insight::withoutGlobalScopes()
+            ->where('payload->heartbeat_id', $heartbeat->id)->first();
+        $this->assertNotNull($closed->acknowledged_at);
+        $this->assertNull($heartbeat->fresh()->alerted_at);
+
+        // The still-active heartbeat is untouched.
+        $stillOpen = Insight::withoutGlobalScopes()
+            ->where('payload->heartbeat_id', $other->id)->first();
+        $this->assertNull($stillOpen->acknowledged_at);
+        $this->assertNotNull($other->fresh()->alerted_at);
+    }
+
     // ──────────────────────────────────────────────────────────────────────
     // 7. A site-attributed heartbeat carries its site
     // ──────────────────────────────────────────────────────────────────────

@@ -1,9 +1,15 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3'
-import { ref } from 'vue'
+import { Head, Link, router, usePage } from '@inertiajs/vue3'
+import { computed, ref } from 'vue'
+import { Bouton, Etiquette, Icone } from '../../../theme/src/vue'
 import PageHeader from '@/Components/PageHeader.vue'
 import EmptyState from '@/Components/EmptyState.vue'
 import ConfirmDialog from '@/Components/ConfirmDialog.vue'
+import SegmentedControl from '@/Components/SegmentedControl.vue'
+import StateDot from '@/Components/StateDot.vue'
+import SiteScopeBanner from '@/Components/SiteScopeBanner.vue'
+import { activeState, trackingState, etiquetteTon } from '@/lib/state'
+import type { SiteScope } from '@/Types/page'
 
 interface Site {
     id: number
@@ -15,12 +21,58 @@ interface Site {
     has_bing: boolean
     has_ga4: boolean
     is_active: boolean
+    tracking_status: 'tracked' | 'paused' | 'dropped'
+    tracking_reason: string | null
+    tracking_changed_at: string | null
     monitors_count: number
 }
 
 const props = defineProps<{
     sites: Site[]
 }>()
+
+const page = usePage()
+const siteScope = computed((): SiteScope | null => (page.props as any).siteScope ?? null)
+const isFocused = (site: Site) => siteScope.value?.mode === 'site' && siteScope.value.site?.id === site.id
+const unassignedFocused = computed(() => siteScope.value?.mode === 'unassigned')
+
+// The Sites list is not filtered by the scope (SiteController::index), so any site can be picked from here.
+// ResolveSiteScope reads ?site= on any route and keeps it in the session.
+const applyScope = (value: string) => {
+    router.visit(`/sites?site=${value}`, { preserveScroll: true })
+}
+
+// Local filter: every site is already in the props.
+type TrackingFilter = 'tracked' | 'paused' | 'dropped' | 'all'
+
+const trackingFilter = ref<TrackingFilter>('tracked')
+
+const filterChoices: { key: TrackingFilter; label: string }[] = [
+    { key: 'tracked', label: 'Tracked' },
+    { key: 'paused', label: 'Paused' },
+    { key: 'dropped', label: 'Dropped' },
+    { key: 'all', label: 'All' },
+]
+
+const countFor = (key: TrackingFilter) =>
+    key === 'all' ? props.sites.length : props.sites.filter(s => s.tracking_status === key).length
+
+const filterOptions = computed(() => filterChoices.map(c => `${c.label} ${countFor(c.key)}`))
+
+const filterModel = computed({
+    get: () => filterOptions.value[filterChoices.findIndex(c => c.key === trackingFilter.value)],
+    set: (option: string) => {
+        const index = filterOptions.value.indexOf(option)
+        if (index !== -1) trackingFilter.value = filterChoices[index].key
+    },
+})
+
+const visibleSites = computed(() =>
+    trackingFilter.value === 'all' ? props.sites : props.sites.filter(s => s.tracking_status === trackingFilter.value),
+)
+
+const rowState = (site: Site) =>
+    site.tracking_status === 'tracked' ? activeState(site.is_active) : trackingState(site.tracking_status)
 
 const deleteTarget = ref<Site | null>(null)
 const showDeleteDialog = ref(false)
@@ -44,7 +96,7 @@ const typeLabel: Record<string, string> = {
 }
 
 const typeColors: Record<string, string> = {
-    laravel: 'bg-red-500/15 text-red-400 border-red-500/20',
+    laravel: 'bg-red-500/15 text-[var(--danger)] border-red-500/20',
     wordpress: 'bg-blue-500/15 text-blue-400 border-blue-500/20',
     static: 'bg-zinc-500/15 text-zinc-400 border-zinc-500/20',
     compose: 'bg-purple-500/15 text-purple-400 border-purple-500/20',
@@ -60,16 +112,16 @@ const typeColors: Record<string, string> = {
             description="Manage the websites you monitor for SEO &amp; uptime."
         >
             <template #actions>
-                <Link :href="route('sites.create')">
-                    <button class="btn-primary flex items-center gap-2 px-4 py-2">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                        </svg>
-                        Add Site
-                    </button>
-                </Link>
+                <Bouton :href="route('sites.create')" variante="primaire">
+                    <template #icone-avant>
+                        <Icone nom="ajouter" taille="sm" />
+                    </template>
+                    Add Site
+                </Bouton>
             </template>
         </PageHeader>
+
+        <SiteScopeBanner />
 
         <!-- Empty state -->
         <EmptyState
@@ -79,23 +131,39 @@ const typeColors: Record<string, string> = {
             description="Add your first site to start tracking its SEO."
         >
             <template #action>
-                <Link :href="route('sites.create')">
-                    <button class="btn-primary flex items-center gap-2 px-4 py-2">
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="12" y1="5" x2="12" y2="19" /><line x1="5" y1="12" x2="19" y2="12" />
-                        </svg>
-                        Add Site
-                    </button>
-                </Link>
+                <Bouton :href="route('sites.create')" variante="primaire">
+                    <template #icone-avant>
+                        <Icone nom="ajouter" taille="sm" />
+                    </template>
+                    Add Site
+                </Bouton>
             </template>
         </EmptyState>
 
         <!-- Sites list -->
         <div v-else class="flex flex-col gap-2">
+            <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <div class="overflow-x-auto">
+                    <SegmentedControl v-model="filterModel" :options="filterOptions" />
+                </div>
+                <Bouton
+                    variante="discret"
+                    taille="petit"
+                    class="surface-pleine max-sm:min-w-11"
+                    @click="applyScope(unassignedFocused ? 'all' : 'unassigned')"
+                >
+                    {{ unassignedFocused ? 'Clear focus' : 'Unassigned items' }}
+                </Bouton>
+            </div>
+
+            <p v-if="visibleSites.length === 0" class="py-8 text-center text-sm text-[var(--doux)]">
+                No sites in this view.
+            </p>
+
             <div
-                v-for="site in sites"
+                v-for="site in visibleSites"
                 :key="site.id"
-                class="group flex items-center justify-between py-4 px-4 border border-white/5 rounded-xl bg-white/[0.02] hover:bg-white/[0.04] transition-colors gap-4"
+                class="carte glass-hover group flex items-center justify-between gap-4 p-4"
             >
                 <!-- Left: identity (links to sites.show) -->
                 <Link
@@ -104,25 +172,28 @@ const typeColors: Record<string, string> = {
                 >
                     <!-- Active indicator -->
                     <div class="shrink-0">
-                        <span v-if="site.is_active" class="block w-2 h-2 rounded-full bg-emerald-500" />
-                        <span v-else class="block w-2 h-2 rounded-full border-2 border-zinc-600 bg-transparent" />
+                        <StateDot :tone="rowState(site).tone" :label="rowState(site).label" />
                     </div>
 
                     <div class="min-w-0">
                         <div class="flex items-center gap-2 flex-wrap">
                             <span class="text-white font-semibold tracking-tight">{{ site.alias }}</span>
                             <span
-                                :class="['px-2 py-0.5 rounded text-[10px] font-bold uppercase border', typeColors[site.type] ?? typeColors.static]"
+                                :class="['px-2 py-0.5 rounded text-xs font-bold uppercase border', typeColors[site.type] ?? typeColors.static]"
                             >
                                 {{ typeLabel[site.type] ?? site.type }}
                             </span>
-                            <span v-if="!site.is_active" class="px-1.5 py-0.5 rounded text-[10px] font-bold uppercase bg-zinc-800 text-zinc-400">
-                                Inactive
-                            </span>
+                            <Etiquette v-if="isFocused(site)" ton="info" point>Focused</Etiquette>
+                            <Etiquette
+                                v-if="site.tracking_status !== 'tracked'"
+                                :ton="etiquetteTon(trackingState(site.tracking_status).tone)"
+                                :title="site.tracking_reason ?? undefined"
+                            >{{ trackingState(site.tracking_status).label }}</Etiquette>
+                            <Etiquette v-if="!site.is_active" ton="attenue">Inactive</Etiquette>
                         </div>
                         <div class="flex items-center gap-2 mt-0.5">
-                            <span class="text-xs text-zinc-500 font-mono truncate">{{ site.primary_domain }}</span>
-                            <span v-if="site.organization" class="text-[10px] text-zinc-600 hidden sm:inline">{{ site.organization }}</span>
+                            <span class="text-xs text-[var(--doux)] font-mono truncate">{{ site.primary_domain }}</span>
+                            <span v-if="site.organization" class="text-xs text-zinc-600 hidden sm:inline">{{ site.organization }}</span>
                         </div>
                     </div>
                 </Link>
@@ -132,15 +203,15 @@ const typeColors: Record<string, string> = {
                     <!-- SEO integrations -->
                     <div class="flex items-center gap-2">
                         <span
-                            :class="['text-[10px] font-medium px-1.5 py-0.5 rounded border', site.has_gsc ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-zinc-600 bg-white/5 border-white/5']"
+                            :class="['text-xs font-medium px-1.5 py-0.5 rounded border', site.has_gsc ? 'text-[var(--succes)] bg-emerald-500/10 border-emerald-500/20' : 'text-doux bg-white/5 border-white/5']"
                             title="Google Search Console"
                         >GSC</span>
                         <span
-                            :class="['text-[10px] font-medium px-1.5 py-0.5 rounded border', site.has_bing ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-zinc-600 bg-white/5 border-white/5']"
+                            :class="['text-xs font-medium px-1.5 py-0.5 rounded border', site.has_bing ? 'text-[var(--succes)] bg-emerald-500/10 border-emerald-500/20' : 'text-doux bg-white/5 border-white/5']"
                             title="Bing Webmaster"
                         >Bing</span>
                         <span
-                            :class="['text-[10px] font-medium px-1.5 py-0.5 rounded border', site.has_ga4 ? 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' : 'text-zinc-600 bg-white/5 border-white/5']"
+                            :class="['text-xs font-medium px-1.5 py-0.5 rounded border', site.has_ga4 ? 'text-[var(--succes)] bg-emerald-500/10 border-emerald-500/20' : 'text-doux bg-white/5 border-white/5']"
                             title="Google Analytics 4"
                         >GA4</span>
                     </div>
@@ -148,32 +219,40 @@ const typeColors: Record<string, string> = {
                     <!-- Monitors count -->
                     <div class="text-right w-20">
                         <span class="block text-sm font-medium text-zinc-300">{{ site.monitors_count }}</span>
-                        <span class="text-[10px] text-zinc-600 uppercase tracking-wider">Monitors</span>
+                        <span class="text-xs text-zinc-600 uppercase tracking-wider">Monitors</span>
                     </div>
                 </div>
 
                 <!-- Actions -->
-                <div class="flex items-center gap-1 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity">
-                    <Link
+                <div class="flex items-center gap-1 shrink-0">
+                    <Bouton
+                        variante="discret"
+                        class="max-sm:min-w-11"
+                        :aria-label="isFocused(site) ? `Clear focus on ${site.alias}` : `Show only ${site.alias} across Up`"
+                        @click="applyScope(isFocused(site) ? 'all' : String(site.id))"
+                    >
+                        {{ isFocused(site) ? 'Clear focus' : 'Focus' }}
+                    </Bouton>
+                    <Bouton
                         :href="route('sites.edit', site.id)"
-                        class="p-2 rounded-lg text-zinc-500 hover:text-white hover:bg-white/5 transition-colors"
+                        variante="discret"
+                        class="max-sm:min-w-11"
                         :aria-label="`Edit ${site.alias}`"
                     >
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                        </svg>
-                    </Link>
-                    <button
-                        @click="confirmDelete(site)"
-                        class="p-2 rounded-lg text-zinc-500 hover:text-red-400 hover:bg-red-500/10 transition-colors"
+                        <template #icone-avant>
+                            <Icone nom="modifier" taille="sm" />
+                        </template>
+                    </Bouton>
+                    <Bouton
+                        variante="discret"
+                        class="max-sm:min-w-11"
                         :aria-label="`Delete ${site.alias}`"
+                        @click="confirmDelete(site)"
                     >
-                        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="3 6 5 6 21 6" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-                            <path d="M10 11v6" /><path d="M14 11v6" /><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2" />
-                        </svg>
-                    </button>
+                        <template #icone-avant>
+                            <Icone nom="supprimer" taille="sm" />
+                        </template>
+                    </Bouton>
                 </div>
             </div>
         </div>

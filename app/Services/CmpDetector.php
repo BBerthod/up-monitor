@@ -6,8 +6,8 @@ use App\Enums\InsightSeverity;
 use App\Enums\InsightType;
 use App\Models\Insight;
 use App\Models\Site;
+use App\Support\SafeHttp;
 use App\Support\UrlSafetyValidator;
-use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -74,7 +74,32 @@ class CmpDetector
     ];
 
     /**
+     * Script hosts / globals that mean the page actually loads advertising.
+     * A recognised ad script always triggers a CMP audit of that page. They
+     * only cover Google tags, so a domain without probe_paths still falls
+     * back to the homepage — see fetchAdsPage().
+     *
+     * @var list<string>
+     */
+    private const AD_SCRIPT_NEEDLES = [
+        'pagead2.googlesyndication.com',
+        'adsbygoogle',
+        'googletagservices',
+        'securepubads',
+    ];
+
+    /**
      * Audit a site's consent setup and create at most one CMP_MISSING insight.
+     *
+     * A candidate page that loads a recognised ad script is always audited.
+     * The homepage is tried first; if it does not serve ads,
+     * monitoring.cmp.probe_paths for this domain is walked in order.
+     * When no candidate loads ads: domains with probe_paths stay silent
+     * (we know where ads live and they were not on those URLs — brand-example.com
+     * serves AdSense on /outils/, never on the marketing home). Domains
+     * without probe_paths fall back to auditing the homepage when it
+     * responded successfully, so a site declaring a non-Google network is
+     * not skipped.
      *
      * @return int Number of insights created (0 or 1).
      */
@@ -98,34 +123,19 @@ class CmpDetector
             return 0;
         }
 
-        $url = 'https://'.rtrim($domain, '/').'/';
+        $audited = $this->fetchAdsPage($site, $domain);
 
-        if (! UrlSafetyValidator::isSafe($url)) {
-            return 0;
-        }
-
-        try {
-            $response = Http::timeout(20)
-                ->connectTimeout(10)
-                ->withHeaders(['User-Agent' => self::USER_AGENT])
-                ->get($url);
-
-            if (! $response->successful()) {
-                // An unreachable homepage is somebody else's alert (uptime already
-                // covers it) and says nothing about consent, so stay silent.
-                return 0;
-            }
-
-            $found = $this->detectVendors($response->body());
-        } catch (\Throwable $e) {
-            Log::warning('CmpDetector: fetch failed', [
+        if ($audited === null) {
+            Log::info('CmpDetector: no ad-serving page found, skipping CMP audit', [
                 'site_id' => $site->id,
-                'url' => $url,
-                'error' => $e->getMessage(),
+                'domain' => $domain,
             ]);
 
             return 0;
         }
+
+        [$url, $html] = $audited;
+        $found = $this->detectVendors($html);
 
         if (count($found) === 1) {
             Log::info('CmpDetector: consent platform present', [
@@ -138,7 +148,7 @@ class CmpDetector
 
         if ($found === []) {
             // A hand-rolled banner wired to Consent Mode v2 is not nothing, and
-            // calling it nothing was wrong: garden-site-a.fr and garden-site-b.fr
+            // calling it nothing was wrong: garden-example.fr and plants-example.fr
             // both gate adsbygoogle.js behind an explicit choice and push
             // gtag('consent', …) — verified in a browser with cleared storage, no
             // ad script loads until the visitor accepts. Reporting that as "no
@@ -149,7 +159,7 @@ class CmpDetector
             // It is still not a certified CMP, which Google requires to serve ads
             // in the EEA and UK, so this stays a finding — just an accurate one at
             // a severity that matches what is actually at stake.
-            if ($this->hasConsentModeV2($response->body())) {
+            if ($this->hasConsentModeV2($html)) {
                 return $this->raise(
                     $site,
                     InsightSeverity::WARNING,
@@ -213,6 +223,120 @@ class CmpDetector
     private function runsAds(Site $site): bool
     {
         return is_array($site->ad_networks) && $site->ad_networks !== [];
+    }
+
+    /**
+     * Fetch the page to audit for a CMP.
+     *
+     * Homepage first, then monitoring.cmp.probe_paths for this domain. Each
+     * URL is gated by UrlSafetyValidator::isSafe and uses the same timeouts
+     * as the original homepage-only fetch. A page that loads a recognised
+     * ad script wins. Otherwise probe_paths mean "ads are elsewhere and
+     * were not found" (stay silent); without probe_paths the successful
+     * homepage is audited as before.
+     *
+     * @return array{0: string, 1: string}|null [url, html] or null when nothing to audit
+     */
+    private function fetchAdsPage(Site $site, string $domain): ?array
+    {
+        $homepageUrl = 'https://'.rtrim($domain, '/').'/';
+        $homepage = null;
+
+        foreach ($this->candidateUrls($domain) as $url) {
+            if (! UrlSafetyValidator::isSafe($url)) {
+                continue;
+            }
+
+            try {
+                $response = SafeHttp::client()->timeout(20)
+                    ->connectTimeout(10)
+                    ->withHeaders(['User-Agent' => self::USER_AGENT])
+                    ->get($url);
+
+                if (! $response->successful()) {
+                    continue;
+                }
+
+                $html = $response->body();
+
+                if ($url === $homepageUrl) {
+                    $homepage = [$url, $html];
+                }
+
+                if ($this->pageLoadsAds($html)) {
+                    return [$url, $html];
+                }
+            } catch (\Throwable $e) {
+                Log::warning('CmpDetector: fetch failed', [
+                    'site_id' => $site->id,
+                    'url' => $url,
+                    'error' => $e->getMessage(),
+                ]);
+            }
+        }
+
+        if ($this->hasProbePaths($domain)) {
+            return null;
+        }
+
+        return $homepage;
+    }
+
+    /**
+     * Homepage plus any configured probe paths for this domain.
+     *
+     * @return list<string>
+     */
+    private function candidateUrls(string $domain): array
+    {
+        $base = 'https://'.rtrim($domain, '/');
+        $urls = [$base.'/'];
+
+        $probePaths = config('monitoring.cmp.probe_paths', []);
+        $paths = is_array($probePaths[$domain] ?? null) ? $probePaths[$domain] : [];
+
+        foreach ($paths as $path) {
+            if (! is_string($path) || $path === '') {
+                continue;
+            }
+
+            $urls[] = $base.'/'.ltrim($path, '/');
+        }
+
+        return array_values(array_unique($urls));
+    }
+
+    /**
+     * True when this domain has at least one non-empty CMP probe path.
+     */
+    private function hasProbePaths(string $domain): bool
+    {
+        $probePaths = config('monitoring.cmp.probe_paths', []);
+        $paths = is_array($probePaths[$domain] ?? null) ? $probePaths[$domain] : [];
+
+        foreach ($paths as $path) {
+            if (is_string($path) && $path !== '') {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * True when the HTML loads a known advertising script.
+     */
+    private function pageLoadsAds(string $html): bool
+    {
+        $haystack = strtolower($html);
+
+        foreach (self::AD_SCRIPT_NEEDLES as $needle) {
+            if (str_contains($haystack, $needle)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**

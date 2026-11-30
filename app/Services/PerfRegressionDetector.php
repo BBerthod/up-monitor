@@ -78,13 +78,36 @@ use Illuminate\Support\Facades\Log;
  * "critical" LCP while the run's observedLargestContentfulPaint stays fast. The
  * absolute lcp_absolute alert therefore trusts old rows when no observed value
  * exists, but suppresses that CRITICAL when the current observed LCP says the
- * page actually painted below the configured observed threshold.
+ * page actually painted below the configured observed threshold. The LCP
+ * regression (WARNING) uses the same idea with
+ * monitoring.perf_regression.regression_lcp_observed_ms: suppression
+ * requires every recent run to have a non-null observed LCP below that
+ * floor. A single run without an observation keeps the simulated
+ * behaviour (no suppression).
  *
  * The same weakness breaks every DELTA: two runs on workers of very different
  * power (environment.benchmarkIndex 1352 vs 402 on the same unchanged page gave
  * LCP 4.1 s vs 12.2 s and a "score 85 → 56" CRITICAL) compare hardware, not the
  * page. hostsAreComparable() skips the score and LCP delta rules in that case;
  * CLS is layout, not CPU-bound, and keeps its rule.
+ *
+ * CONFIRMATION — NO ALERT ON AN ISOLATED RUN
+ * ──────────────────────────────────────────
+ * Every rule, including the absolute LCP level, needs ALL of the last
+ * consecutive_runs audits (default 2) to be degraded. The absolute level used to
+ * read the latest audit alone, so one slow PSI run raised a CRITICAL that the
+ * next normal audit cleared. A run degraded once then healthy, or a lone run with
+ * nothing after it, raises nothing.
+ *
+ * CONSENT DIALOG AS LCP
+ * ─────────────────────
+ * PSI audits a first visit, so the Funding Choices consent dialog is painted on
+ * every run and Lighthouse can pick it as the LCP element (campsite scored
+ * 97, riddles 99 without it). The drop then comes back on each audit and the
+ * confirmation above cannot filter it. When one of the recent runs has a
+ * consent lcp_element (monitoring.perf_regression.consent_lcp_element_patterns),
+ * the insight is still written but downgraded to INFO, which never alerts, with
+ * an impact of 0 and payload.distorted_by naming the element.
  */
 class PerfRegressionDetector
 {
@@ -209,6 +232,7 @@ class PerfRegressionDetector
                 'cls',
                 'tbt',
                 'benchmark_index',
+                'lcp_element',
                 'speed_index',
                 'field_lcp_ms',
                 'field_lcp_category',
@@ -300,7 +324,8 @@ class PerfRegressionDetector
                 && $baselineLcp !== null
                 && $recent->every(fn ($run): bool => $run->lcp !== null
                     && (float) $run->lcp > self::LCP_POOR_MS
-                    && $this->clearsNoiseFloor($baselineLcp, (float) $run->lcp - $baselineLcp, $minLcpDelta, $minLcpDeltaPct))) {
+                    && $this->clearsNoiseFloor($baselineLcp, (float) $run->lcp - $baselineLcp, $minLcpDelta, $minLcpDeltaPct))
+                && ! $this->observedLcpContradictsRegression($monitor, $recent)) {
                 $regressions[] = [
                     'metric' => 'lcp',
                     'from' => round($prevLcp, 0),
@@ -313,12 +338,22 @@ class PerfRegressionDetector
 
             // Absolute-level alert: a page can be catastrophically slow AND stable, which
             // every delta-based rule above is blind to by construction. Reported even when
-            // the LCP improved slightly, because the level itself is the problem.
-            $criticalLcp = (float) config('monitoring.perf_regression.critical_lcp_ms', 8000);
+            // the LCP improved slightly, because the level itself is the problem. Needs no
+            // baseline, but needs the consecutive runs (see "CONFIRMATION" above).
+            $criticalLcp = (float) app(TeamSettings::class)->get($monitor->team_id, 'perf_critical_lcp_ms');
 
             if ($criticalLcp > 0.0 && $currLcp >= $criticalLcp) {
                 $currObservedLcp = $current->lcp_observed !== null ? (float) $current->lcp_observed : null;
-                $criticalObservedLcp = (float) config('monitoring.perf_regression.critical_lcp_observed_ms', 4000);
+                $criticalObservedLcp = (float) app(TeamSettings::class)->get($monitor->team_id, 'perf_critical_lcp_observed_ms');
+
+                // Confirmation: like the delta rules, the level must be breached by
+                // EVERY one of the last consecutive_runs audits, each one not
+                // contradicted by its own observed LCP. One slow PSI run is not
+                // enough to raise a CRITICAL.
+                $breachIsConfirmed = $recent->count() === $consecutiveRuns
+                    && $recent->every(fn ($run): bool => $run->lcp !== null
+                        && (float) $run->lcp >= $criticalLcp
+                        && ($run->lcp_observed === null || (float) $run->lcp_observed >= $criticalObservedLcp));
 
                 if ($currObservedLcp !== null && $currObservedLcp < $criticalObservedLcp) {
                     Log::info('PerfRegressionDetector: simulated LCP critical suppressed by observed LCP', [
@@ -328,6 +363,12 @@ class PerfRegressionDetector
                         'benchmark_index' => $current->benchmark_index !== null
                             ? (float) $current->benchmark_index
                             : null,
+                    ]);
+                } elseif (! $breachIsConfirmed) {
+                    Log::info('PerfRegressionDetector: LCP critical not confirmed by the previous runs', [
+                        'monitor_id' => $monitor->id,
+                        'lcp' => $recent->map(static fn ($run): ?float => $run->lcp !== null ? (float) $run->lcp : null)->all(),
+                        'threshold_ms' => $criticalLcp,
                     ]);
                 } else {
                     $regressions[] = [
@@ -412,6 +453,11 @@ class PerfRegressionDetector
         // Build a human-readable title from the worst regression.
         $title = $this->buildTitle($regressions, $prevPerf, $currPerf);
 
+        // A run whose LCP element is the consent dialog measured the dialog, not the
+        // page (see "CONSENT DIALOG" above): the insight is kept for the record but
+        // downgraded to INFO, which never alerts, and flagged as distorted.
+        $consentElement = $this->consentLcpElement($recent);
+
         // impact_score = performance score drop (float, higher = worse). The inbox sorts
         // by it and ActionPlanService derives ROI from it, so it must never be 0 on a
         // CRITICAL row: an absolute-level breach can occur with a flat or even improving
@@ -428,6 +474,19 @@ class PerfRegressionDetector
             $impactScore = max($impactScore, round(10 + $overshootSeconds * 10, 2));
         }
 
+        if ($consentElement !== null) {
+            Log::info('PerfRegressionDetector: regression downgraded, LCP element is the consent dialog', [
+                'monitor_id' => $monitor->id,
+                'lcp_element' => $consentElement,
+                'severity_before' => $worstSeverity->value,
+            ]);
+
+            $worstSeverity = InsightSeverity::INFO;
+            $title = 'Consent dialog as LCP: '.$title;
+            // Not a measurement of the page: it must not outrank real findings.
+            $impactScore = 0;
+        }
+
         Insight::create([
             'team_id' => $monitor->team_id,
             'site' => $site,
@@ -441,6 +500,9 @@ class PerfRegressionDetector
                     'performance' => round($currPerf, 1),
                     'lcp' => $current->lcp !== null ? round((float) $current->lcp, 0) : null,
                     'cls' => $current->cls !== null ? round((float) $current->cls, 3) : null,
+                    // Element Lighthouse picked as the LCP: tells a consent dialog
+                    // counted as the LCP from a real slowdown of the page.
+                    'lcp_element' => $current->lcp_element,
                     'scored_at' => $current->scored_at?->toIso8601String(),
                 ],
                 // Median of the audits preceding the consecutive runs (the previous audit
@@ -456,6 +518,12 @@ class PerfRegressionDetector
                     'scored_at' => $previous->scored_at?->toIso8601String(),
                 ],
                 'regressions' => $regressions,
+                ...($consentElement !== null
+                    ? ['distorted_by' => [
+                        'cause' => 'consent_dialog',
+                        'lcp_element' => $consentElement,
+                    ]]
+                    : []),
                 // Real-user data, when CrUX has any for this URL/origin.
                 ...($current->field_lcp_category !== null || $current->field_cls_category !== null || $current->field_inp_category !== null
                     ? ['field' => [
@@ -520,6 +588,70 @@ class PerfRegressionDetector
                     ->where('is_active', false)
                     ->orWhere('type', '!=', MonitorType::HTTP->value))))
             ->delete();
+    }
+
+    /**
+     * True when every recent run recorded an observed LCP faster than
+     * monitoring.perf_regression.regression_lcp_observed_ms (default 2500).
+     *
+     * The simulated lab LCP can read 4–12 s on a weak PSI worker while the
+     * same run's observedLargestContentfulPaint stays under 2.5 s. The
+     * absolute CRITICAL already has this guard; the WARNING regression did
+     * not, so a fast page still produced "LCP worsened" insights.
+     *
+     * A single run without lcp_observed keeps the simulated-LCP behaviour
+     * (no suppression). Every run must have a non-null observation below
+     * the floor before we ignore the lab delta.
+     *
+     * @param  \Illuminate\Support\Collection<int, mixed>  $recent
+     */
+    private function observedLcpContradictsRegression(Monitor $monitor, \Illuminate\Support\Collection $recent): bool
+    {
+        $threshold = (float) config('monitoring.perf_regression.regression_lcp_observed_ms', 2500);
+
+        if ($recent->isEmpty()
+            || ! $recent->every(static fn ($run): bool => $run->lcp_observed !== null
+                && (float) $run->lcp_observed < $threshold)) {
+            return false;
+        }
+
+        Log::info('PerfRegressionDetector: simulated LCP regression suppressed by observed LCP', [
+            'monitor_id' => $monitor->id,
+            'lcp_observed' => $recent->map(static fn ($run): float => (float) $run->lcp_observed)->all(),
+            'threshold_ms' => $threshold,
+        ]);
+
+        return true;
+    }
+
+    /**
+     * LCP element of the first recent run that matches one of the consent dialog
+     * patterns (monitoring.perf_regression.consent_lcp_element_patterns), or null.
+     *
+     * Any of the recent runs counts: the confirmation reads them all, so a single
+     * run that measured the dialog is enough to distrust the verdict.
+     *
+     * @param  \Illuminate\Support\Collection<int, mixed>  $recent
+     */
+    private function consentLcpElement(\Illuminate\Support\Collection $recent): ?string
+    {
+        $patterns = (array) config('monitoring.perf_regression.consent_lcp_element_patterns', []);
+
+        foreach ($recent as $run) {
+            $element = $run->lcp_element;
+
+            if (! is_string($element) || $element === '') {
+                continue;
+            }
+
+            foreach ($patterns as $pattern) {
+                if (is_string($pattern) && preg_match($pattern, $element) === 1) {
+                    return $element;
+                }
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -614,7 +746,7 @@ class PerfRegressionDetector
         $host = parse_url($url, PHP_URL_HOST) ?? $url;
 
         // NB: use str_starts_with + substr, NOT ltrim($host, 'www.') — ltrim strips
-        // a *character set* (w, .) and would corrupt hosts like "webcompare.com" → "ebcompare.com".
+        // a *character set* (w, .) and would corrupt hosts like "wexample.com" → "example.com".
         if (str_starts_with($host, 'www.')) {
             $host = substr($host, 4);
         }

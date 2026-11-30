@@ -1,6 +1,11 @@
 <script setup lang="ts">
+// Monitor status. The public API is kept; the rendering is Etiquette (StateDot alone) and
+// the vocabulary lives in lib/state.ts. Calm when up, loud only on failure: down
+// is the only state that pulses (and only if motion is allowed).
 import { computed } from 'vue'
-import Icon from '@/Components/Icon.vue'
+import { Etiquette } from '../../theme/src/vue'
+import StateDot from '@/Components/StateDot.vue'
+import { monitorState, etiquetteTon } from '@/lib/state'
 
 const props = withDefaults(defineProps<{
     status: 'up' | 'down' | 'paused'
@@ -11,63 +16,16 @@ const props = withDefaults(defineProps<{
     showLabel: true,
 })
 
-// Calm when up (grey + discreet check), loud only on failure: red, and the
-// only state that pulses.
-const config = computed(() => {
-    const configs = {
-        up: {
-            label: 'UP',
-            dotClass: 'bg-zinc-400',
-            textClass: 'text-zinc-400',
-            pillClass: 'border-zinc-800 text-zinc-300',
-            pulse: false,
-        },
-        down: {
-            label: 'DOWN',
-            dotClass: 'bg-red-500',
-            textClass: 'text-red-400',
-            pillClass: 'border-red-500/40 bg-red-500/10 text-red-400',
-            pulse: true,
-        },
-        paused: {
-            label: 'PAUSED',
-            dotClass: 'border border-zinc-500 bg-transparent',
-            textClass: 'text-zinc-500',
-            pillClass: 'border-zinc-800 text-zinc-500',
-            pulse: false,
-        },
-    }
-    return configs[props.status]
-})
-
-const ariaLabel = computed(() => {
-    const labels = { up: 'Status: Online', down: 'Status: Offline', paused: 'Status: Paused' }
-    return labels[props.status]
-})
+const view = computed(() => monitorState(props.status))
+const pulse = computed(() => view.value.tone === 'danger')
 </script>
 
 <template>
-    <!-- Tag style (md) -->
-    <span
-        v-if="size === 'md'"
-        :class="['inline-flex items-center gap-1.5 px-2 py-0.5 rounded border font-mono text-xs font-medium', config.pillClass]"
-        :aria-label="ariaLabel"
-        role="status"
-    >
-        <Icon v-if="status === 'up'" name="check" :size="12" />
-        <span v-else-if="status === 'down'" class="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-        {{ config.label }}
-    </span>
-
-    <!-- Dot style (sm) -->
-    <span v-else class="inline-flex items-center gap-1.5" :aria-label="ariaLabel" role="status">
-        <span class="relative flex items-center justify-center w-2.5 h-2.5">
-            <span v-if="config.pulse" class="absolute inline-flex h-full w-full rounded-full bg-red-400 opacity-75 animate-ping" />
-            <Icon v-if="status === 'up' && showLabel" name="check" :size="12" class="text-zinc-400" />
-            <span v-else :class="['relative w-2 h-2 rounded-full', config.dotClass]" />
-        </span>
-        <span v-if="showLabel" :class="['font-mono text-xs font-medium uppercase', config.textClass]">
-            {{ config.label }}
-        </span>
-    </span>
+    <StateDot v-if="!showLabel" :tone="view.tone" :label="`Status: ${view.label}`" :pulse="pulse" />
+    <Etiquette
+        v-else
+        :ton="etiquetteTon(view.tone)"
+        point
+        class="font-mono"
+    >{{ view.label }}</Etiquette>
 </template>

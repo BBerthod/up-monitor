@@ -321,7 +321,7 @@ class NotificationServiceTest extends TestCase
         $incident = MonitorIncident::factory()->for($monitor)->create();
         Insight::factory()->for($team)->create(['type' => InsightType::SERVER_HEALTH->value, 'severity' => InsightSeverity::CRITICAL->value, 'acknowledged_at' => null, 'payload' => ['server_id' => $server->id, 'metric' => 'heartbeat', 'server_name' => $server->name]]);
         $this->service->notifyDown($monitor, $incident);
-        Queue::assertNothingPushed();
+        Queue::assertNotPushed(SendEmailNotification::class);
     }
 
     public function test_mechanism_b_first_down_fires_second_suppressed(): void

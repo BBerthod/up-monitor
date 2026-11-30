@@ -165,6 +165,29 @@ class ServerMetricsCollectorTest extends TestCase
         Http::assertNothingSent();
     }
 
+    public function test_returns_null_when_base_url_is_empty(): void
+    {
+        Http::fake();
+
+        $server = Server::factory()->create([
+            'metrics_url' => 'https://example.com/metrics',
+            'metrics_token' => 'server-token',
+        ]);
+
+        // No base URL from the constructor nor from config — must bail before any HTTP call.
+        $collector = new ServerMetricsCollector(
+            baseUrl: '',
+            apiToken: self::API_TOKEN,
+        );
+
+        config(['services.dokploy.base_url' => null]);
+
+        $metric = $collector->collect($server);
+
+        $this->assertNull($metric);
+        Http::assertNothingSent();
+    }
+
     // ──────────────────────────────────────────────────────────────────────
     // Skip — API responds with 5xx
     // ──────────────────────────────────────────────────────────────────────

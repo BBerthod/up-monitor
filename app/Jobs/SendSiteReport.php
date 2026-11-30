@@ -6,7 +6,9 @@ use App\Enums\ReportFrequency;
 use App\Mail\SiteReportMail;
 use App\Models\Site;
 use App\Services\SiteReportService;
+use Carbon\Carbon;
 use Illuminate\Bus\Queueable;
+use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
@@ -15,7 +17,7 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Throwable;
 
-class SendSiteReport implements ShouldQueue
+class SendSiteReport implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
@@ -25,11 +27,18 @@ class SendSiteReport implements ShouldQueue
 
     public array $backoff = [30, 60, 120];
 
+    public int $uniqueFor = 86400;
+
     public function __construct(
         public int $siteId,
         public string $frequency,
     ) {
         $this->onQueue('notifications');
+    }
+
+    public function uniqueId(): string
+    {
+        return $this->siteId.':'.$this->frequency;
     }
 
     public function handle(SiteReportService $reportService): void
@@ -39,6 +48,10 @@ class SendSiteReport implements ShouldQueue
         if ($site === null) {
             Log::warning('SendSiteReport: site not found', ['site_id' => $this->siteId]);
 
+            return;
+        }
+
+        if ($this->alreadySentThisPeriod($site)) {
             return;
         }
 
@@ -72,6 +85,20 @@ class SendSiteReport implements ShouldQueue
         }
 
         return config('reports.default_recipients', []);
+    }
+
+    private function alreadySentThisPeriod(Site $site): bool
+    {
+        if ($site->last_report_sent_at === null) {
+            return false;
+        }
+
+        $frequency = ReportFrequency::from($this->frequency);
+        $periodStart = $frequency === ReportFrequency::MONTHLY
+            ? now()->copy()->startOfMonth()
+            : now()->copy()->startOfWeek(Carbon::MONDAY);
+
+        return $site->last_report_sent_at->gte($periodStart);
     }
 
     public function failed(Throwable $e): void

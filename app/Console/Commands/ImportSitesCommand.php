@@ -198,7 +198,7 @@ class ImportSitesCommand extends Command
      * Resolve the canonical primary domain from domain templates and locale.
      *
      * If the first domain template contains "{locale}" and a primary_locale is
-     * given, we substitute to get the actual hostname (e.g. "fr.examplestore.com").
+     * given, we substitute to get the actual hostname (e.g. "fr.shopexample.com").
      */
     private function resolvePrimaryDomain(array $domains, ?string $primaryLocale): string
     {

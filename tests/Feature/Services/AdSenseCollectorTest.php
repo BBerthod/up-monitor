@@ -121,9 +121,11 @@ class AdSenseCollectorTest extends TestCase
         $this->assertSame(5, $written);
 
         $snapshots = KpiSnapshot::where('site', 'example.com')
+            ->where('site_id', $site->id)
             ->where('source', KpiSource::ADSENSE->value)
             ->pluck('value', 'metric');
 
+        $this->assertCount(5, $snapshots);
         $this->assertEquals(42.5, (float) $snapshots['earnings_28d']);
         $this->assertEquals(15000, (float) $snapshots['ad_impressions_28d']);
         $this->assertEquals(2.83, (float) $snapshots['rpm_28d']);

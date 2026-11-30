@@ -1,0 +1,157 @@
+
+/* Jetons des isolignes de `ReliefTopo`, à surcharger sur `:root` ou sur un conteneur pour régler l'intensité sans toucher au code :
+   `--relief-trait-fin` couleur des lignes fines, un gris tiré du texte du thème (environ 3:1 sur le fond, opaque) ;
+   `--relief-fines-opacite` et `--relief-accent-opacite` opacité des lignes fines et des lignes accentuées (`--trait-relief`).
+   `--relief-opacite` (charte) ne règle plus que le relief vivant et son image fixe. */
+@layer radiank {
+:root {
+  --relief-trait-fin: color-mix(in srgb, var(--texte) 48%, var(--fond));
+  --relief-fines-opacite: 0.45;
+  --relief-accent-opacite: 0.6;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --relief-trait-fin: color-mix(in srgb, var(--texte) 40%, var(--fond));
+    --relief-fines-opacite: 0.55;
+    --relief-accent-opacite: 0.6;
+  }
+}
+:root[data-theme='dark'] {
+  --relief-trait-fin: color-mix(in srgb, var(--texte) 40%, var(--fond));
+  --relief-fines-opacite: 0.55;
+  --relief-accent-opacite: 0.6;
+}
+
+.relief-topo {
+  /* Le bloc contenant vient de l'appelant (`fixed inset-0`) : un positionnement ici l'écraserait. */
+  /* Hors écran (relief posé dans un bloc qui défile), le navigateur saute son rendu. */
+  content-visibility: auto;
+}
+/* Fondu des bords du relief vivant. Les isolignes de `ReliefTopo` couvrent tout le cadre, sans vignette. */
+.relief-topo.relief-vivant {
+  -webkit-mask-image: radial-gradient(ellipse, black 60%, transparent 105%);
+  mask-image: radial-gradient(ellipse, black 60%, transparent 105%);
+}
+/* Deux niveaux de ligne, à plat (ni lueur, ni ombre, ni reflet métal) : fines grises, accentuées un demi-pixel plus épaisses dans l'or
+   du relief, d'une seule teinte sur tout le cadre (les deux arrêts du dégradé du SVG portent la même couleur). En clair, l'or du relief
+   est plus dense que l'aplat (moins citron) et reste discret à 0,6 ; en sombre, les grises baissent d'un cran derrière le verre. */
+.relief-fines { stroke-opacity: var(--relief-fines-opacite); }
+.relief-accents { stroke-opacity: var(--relief-accent-opacite); }
+.relief-accent-plein,
+.relief-accent-sombre { stop-color: var(--trait-relief); }
+.relief-particules { opacity: var(--particules-opacite); }
+.relief-ondulation {
+  position: absolute;
+  inset: -60px;
+  width: calc(100% + 120px);
+  height: calc(100% + 120px);
+}
+/* `will-change: transform` sur les trois couches animées (courbes, particules) : sans lui, Chrome laisse par intermittence
+   des cartes à `backdrop-filter` vides quand le relief est animé et que le flou coexiste. Seule la dérive en `transform` reste
+   sur les courbes : l'ancienne animation d'opacité par courbe (`relief-lumiere`) est supprimée. */
+.relief-courbes {
+  animation: relief-ondulation-a 22s ease-in-out -7s infinite alternate;
+  will-change: transform;
+}
+.relief-couche-particules {
+  animation: relief-ondulation-p 24s ease-in-out -9s infinite alternate;
+  will-change: transform;
+}
+.relief-particule {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: relief-particule 20s ease-in-out infinite alternate;
+  will-change: transform;
+}
+@keyframes relief-ondulation-a {
+  from { transform: translate(-20px, 12px) scale(1); }
+  to { transform: translate(25px, -18px) scale(1.04); }
+}
+@keyframes relief-ondulation-p {
+  from { transform: translate(-12px, 10px); }
+  to { transform: translate(18px, -15px); }
+}
+@keyframes relief-particule {
+  from { transform: translate(-10px, 10px) scale(0.92); opacity: 0.28; }
+  to { transform: translate(20px, -30px) scale(1.08); opacity: 0.72; }
+}
+/* Mode `trace` (`.relief-mode-trace`) : les courbes se dessinent une fois à l'arrivée puis restent immobiles, jamais de dérive ni de `will-change`
+   (une couche animée sous des cartes en `backdrop-filter` les fait scintiller). Le SVG des particules n'est pas rendu dans ce mode. */
+.relief-mode-trace .relief-courbes { animation: none; will-change: auto; }
+/* `.relief-pause` : posée par les composants quand l'onglet est masqué.
+   `.rk-en-pause` : posée par l'application sur le relief ou un ancêtre (relief hors écran, vue en arrière-plan). */
+.relief-pause .relief-ondulation,
+.relief-pause .relief-particule,
+.rk-en-pause .relief-ondulation,
+.rk-en-pause .relief-particule { animation-play-state: paused; }
+@media (prefers-reduced-motion: reduce) {
+  .relief-courbes, .relief-couche-particules, .relief-particule { animation: none; }
+  .relief-particules { display: none; }
+}
+/* Couleurs forcées : les traits et les particules prendraient la couleur du texte et couvriraient la page ; le relief, décor pur, est masqué
+   avec ses pseudo-éléments (`visibility` plutôt que `display` : le relief vivant garde sa taille et son pilote n'a rien à gérer). */
+@media (forced-colors: active) {
+  .relief-topo { visibility: hidden; }
+}
+/* Sous 768 px, le relief devient une image fixe, sans animation ni particules, peinte à travers un masque ; le SVG en ligne n'est plus rendu.
+   Relief vivant : `relief-fixe.svg`, peint de `--trait-relief`. `ReliefTopo` : le même dessin que ses isolignes, en deux masques
+   (`relief-isolignes-fines.svg` sous `::before`, `relief-isolignes-accents.svg` sous `::after`), à l'échelle 1 (une unité du repère
+   pour un pixel, la densité de lignes d'un écran d'ordinateur) et centrés : l'écran étroit en montre une portion. Plus haut que 1000 px,
+   l'image grandit juste assez pour couvrir. Les trois images sont générées par `scripts/generer-relief.ts`. */
+@media (max-width: 767px) {
+  .relief-topo > svg { display: none; }
+  .relief-topo::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-color: var(--trait-relief);
+    opacity: var(--relief-opacite);
+    -webkit-mask-image: url("relief-fixe.svg");
+    mask-image: url("relief-fixe.svg");
+    -webkit-mask-size: 100% 100%;
+    mask-size: 100% 100%;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+  .relief-topo:not(.relief-vivant)::before,
+  .relief-topo:not(.relief-vivant)::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    -webkit-mask-size: auto max(1000px, 100%);
+    mask-size: auto max(1000px, 100%);
+    -webkit-mask-position: center;
+    mask-position: center;
+    -webkit-mask-repeat: no-repeat;
+    mask-repeat: no-repeat;
+  }
+  .relief-topo:not(.relief-vivant)::before {
+    background-color: var(--relief-trait-fin);
+    opacity: var(--relief-fines-opacite);
+    -webkit-mask-image: url("relief-isolignes-fines.svg");
+    mask-image: url("relief-isolignes-fines.svg");
+  }
+  .relief-topo:not(.relief-vivant)::after {
+    background-color: var(--trait-relief);
+    opacity: var(--relief-accent-opacite);
+    -webkit-mask-image: url("relief-isolignes-accents.svg");
+    mask-image: url("relief-isolignes-accents.svg");
+  }
+}
+
+.relief-topo { pointer-events: none; overflow: hidden; }
+
+/* Relief vivant (`ReliefVivant`, pages hors application) : la racine reprend `.relief-topo` (fondu des bords, image fixe sous 768 px)
+   et le canvas posé par le pilote la remplit. `.relief-vivant-fixe` (pas de canvas 2D, ou dessin en échec) montre la même image fixe
+   à toute largeur, la règle ci-dessus étant bornée aux écrans étroits. */
+.relief-vivant-toile { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
+.relief-topo.relief-vivant-fixe::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-color: var(--trait-relief);
+  opacity: var(--relief-opacite);
+  -webkit-mask: url("relief-fixe.svg") 0 0 / 100% 100% no-repeat;
+  mask: url("relief-fixe.svg") 0 0 / 100% 100% no-repeat;
+}
+}

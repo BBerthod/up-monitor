@@ -37,6 +37,7 @@ class RunLighthouseAuditTest extends TestCase
         // leaves a real key-quota flag behind unless cleared here.
         Cache::forget('psi:quota:0:'.now()->format('Y-m-d'));
         Cache::forget('psi:disabled:0');
+        Cache::forget('psi:cooldown:0');
 
         parent::tearDown();
     }
@@ -79,11 +80,38 @@ class RunLighthouseAuditTest extends TestCase
         $team = Team::factory()->create();
         $monitor = Monitor::factory()->for($team)->create(['url' => 'https://example.com']);
 
-        Http::fake(['googleapis.com*' => Http::response(['error' => 'quota'], 429)]);
+        Http::fake(['googleapis.com*' => Http::response('error', 500)]);
 
         $this->expectException(RuntimeException::class);
 
         (new RunLighthouseAudit($monitor))->handle(app(LighthouseService::class));
+    }
+
+    public function test_job_is_released_not_failed_when_all_keys_unavailable(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create(['url' => 'https://example.com']);
+
+        Cache::put('psi:cooldown:0', true, now()->addMinutes(10));
+        Http::fake(['googleapis.com*' => Http::response($this->fixtureData, 200)]);
+
+        $job = (new RunLighthouseAudit($monitor))->withFakeQueueInteractions();
+        $job->handle(app(LighthouseService::class));
+
+        $job->assertReleased(1800);
+        $job->assertNotFailed();
+        Http::assertNothingSent();
+    }
+
+    public function test_job_is_released_on_429_from_google(): void
+    {
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create(['url' => 'https://example.com']);
+
+        Http::fake(['googleapis.com*' => Http::response(['error' => 'quota'], 429)]);
+
+        $job = (new RunLighthouseAudit($monitor))->withFakeQueueInteractions();
+        $job->handle(app(LighthouseService::class));
+
+        $job->assertReleased(1800);
     }
 
     public function test_handle_does_not_create_score_record_on_api_failure(): void
@@ -108,7 +136,7 @@ class RunLighthouseAuditTest extends TestCase
 
         $team = Team::factory()->create();
         $monitor = Monitor::factory()->for($team)->create([
-            'url' => 'https://fr.examplestore.com/api/health/quick',
+            'url' => 'https://fr.shopexample.com/api/health/quick',
             'lighthouse_enabled' => true,
         ]);
 

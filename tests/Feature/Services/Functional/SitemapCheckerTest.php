@@ -16,7 +16,7 @@ use Tests\TestCase;
  * <sitemap><loc> entries pointing at the real per-section sitemaps. Reading
  * it with a <url>/<loc> xpath (the only thing this checker used to try)
  * always found zero URLs, so `min_urls` failed permanently on any site using
- * an index. fr.examplestore.com and us.examplestore.com sat on two incidents open
+ * an index. fr.shopexample.com and us.shopexample.com sat on two incidents open
  * since 2026-03-22 for exactly this, on a perfectly healthy, daily-refreshed
  * sitemap index.
  */
@@ -204,7 +204,7 @@ class SitemapCheckerTest extends TestCase
 
     public function test_nested_indexes_are_followed_to_the_urls(): void
     {
-        // The shape every examplestore locale actually serves: the root lists a
+        // The shape every shopexample locale actually serves: the root lists a
         // per-locale index, which lists the numbered parts, and only those hold
         // any <url>. Stopping one level down reads zero and fails a sitemap
         // that is refreshed daily — the same false negative, one level deeper.

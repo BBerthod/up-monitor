@@ -13,18 +13,18 @@ return new class extends Migration
             // Team ownership — cascadeOnDelete so sites are removed with their team.
             $table->foreignId('team_id')->constrained()->cascadeOnDelete()->index();
 
-            // Human-readable identifier unique within a team, e.g. "examplestore".
+            // Human-readable identifier unique within a team, e.g. "shopexample".
             $table->string('alias');
 
             // Optional grouping, e.g. "Radiank" for the Radiank portfolio.
             $table->string('organization')->nullable();
 
-            // The canonical domain used as primary health target, e.g. "fr.examplestore.com".
+            // The canonical domain used as primary health target, e.g. "fr.shopexample.com".
             // Resolved at import time from the domains/primary_locale combination.
             $table->string('primary_domain');
 
             // Full list of domain patterns, may contain "{locale}" placeholders,
-            // e.g. ["{locale}.examplestore.com"].
+            // e.g. ["{locale}.shopexample.com"].
             $table->json('domains');
 
             // Supported locale codes for multi-locale sites, e.g. ["fr","us","uk"].
@@ -39,13 +39,13 @@ return new class extends Migration
             // Optional path checked by the Up platform to verify the app is live.
             $table->string('health_endpoint')->nullable();
 
-            // Google Search Console property, e.g. "sc-domain:examplestore.com".
+            // Google Search Console property, e.g. "sc-domain:shopexample.com".
             $table->string('gsc_property')->nullable();
 
             // Bing Webmaster Tools URL for this site, or null if not configured.
             $table->string('bing_url')->nullable();
 
-            // Google Analytics 4 measurement/property ID, e.g. "p528945610".
+            // Google Analytics 4 measurement/property ID, e.g. "p123456789".
             $table->string('ga4_property')->nullable();
 
             // Sitemap path used for index-coverage audits, e.g. "/sitemap.xml".

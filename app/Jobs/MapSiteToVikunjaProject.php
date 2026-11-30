@@ -43,14 +43,14 @@ class MapSiteToVikunjaProject implements ShouldQueue
 
     public function handle(SiteProjectMapper $mapper, VikunjaClient $client): void
     {
-        if (! $client->isConfigured()) {
-            return;
-        }
-
         $site = Site::withoutGlobalScopes()->find($this->siteId);
 
         if ($site === null) {
             // Deleted between dispatch and processing — nothing to map.
+            return;
+        }
+
+        if (! $client->isConfigured($site->team_id)) {
             return;
         }
 

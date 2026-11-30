@@ -9,6 +9,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
+use Illuminate\Validation\Rule;
 
 class IngestSourceApiController extends Controller
 {
@@ -35,7 +36,11 @@ class IngestSourceApiController extends Controller
             'name' => ['required', 'string', 'max:255'],
             'is_active' => ['boolean'],
             'notification_channel_ids' => ['nullable', 'array'],
-            'notification_channel_ids.*' => ['integer', 'exists:notification_channels,id'],
+            'notification_channel_ids.*' => [
+                'integer',
+                Rule::exists('notification_channels', 'id')
+                    ->where('team_id', $request->user()->team_id),
+            ],
         ]);
 
         $token = IngestSource::generateToken();
@@ -68,7 +73,11 @@ class IngestSourceApiController extends Controller
             'name' => ['sometimes', 'string', 'max:255'],
             'is_active' => ['boolean'],
             'notification_channel_ids' => ['nullable', 'array'],
-            'notification_channel_ids.*' => ['integer', 'exists:notification_channels,id'],
+            'notification_channel_ids.*' => [
+                'integer',
+                Rule::exists('notification_channels', 'id')
+                    ->where('team_id', $request->user()->team_id),
+            ],
         ]);
 
         if (isset($validated['name'])) {

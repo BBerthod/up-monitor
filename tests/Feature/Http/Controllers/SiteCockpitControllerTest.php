@@ -11,6 +11,7 @@ use App\Models\Monitor;
 use App\Models\MonitorCheck;
 use App\Models\MonitorIncident;
 use App\Models\MonitorLighthouseScore;
+use App\Models\SeoDaily;
 use App\Models\Server;
 use App\Models\ServerMetric;
 use App\Models\Site;
@@ -324,5 +325,46 @@ class SiteCockpitControllerTest extends TestCase
             ->has('cockpit.availability.monitors', 1)
             ->where('cockpit.availability.monitors.0.uptime_30d', 80)
         );
+    }
+
+    public function test_cockpit_seo_exposes_the_google_plus_bing_total(): void
+    {
+        $user = $this->createAuthUser();
+        $site = Site::factory()->for($user->team)->create(['primary_domain' => 'example.com']);
+        $this->travelTo('2026-11-14 12:00:00');
+
+        foreach (['google' => 10, 'bing' => 2] as $engine => $clicks) {
+            for ($i = 2; $i <= 60; $i++) {
+                SeoDaily::factory()->create([
+                    'site_id' => $site->id,
+                    'engine' => $engine,
+                    'day' => now()->subDays($i)->toDateString(),
+                    'clicks' => $clicks,
+                ]);
+            }
+        }
+
+        $this->get(route('sites.show', $site))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('cockpit.seo.search_clicks.total', 336)
+                ->where('cockpit.seo.search_clicks.previous', 336)
+                ->where('cockpit.seo.search_clicks.change_pct', 0)
+                ->where('cockpit.seo.search_clicks.google.clicks', 280)
+                ->where('cockpit.seo.search_clicks.bing.clicks', 56)
+                ->where('cockpit.seo.search_clicks.bing.to', '2026-11-12'));
+    }
+
+    public function test_cockpit_seo_search_clicks_is_null_without_data(): void
+    {
+        $user = $this->createAuthUser();
+        $site = Site::factory()->for($user->team)->create();
+
+        $this->get(route('sites.show', $site))
+            ->assertOk()
+            ->assertInertia(fn ($page) => $page
+                ->where('cockpit.seo.search_clicks.total', null)
+                ->where('cockpit.seo.search_clicks.google', null)
+                ->where('cockpit.seo.search_clicks.bing', null));
     }
 }

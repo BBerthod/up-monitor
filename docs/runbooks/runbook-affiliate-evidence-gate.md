@@ -13,8 +13,8 @@ Global Amazon account totals are never acceptable evidence for an individual sit
 Run the normal KPI collector for GSC and GA4. Export/read the Amazon report with exactly one tracking ID selected, then record its values:
 
 ```bash
-php artisan affiliate:kpi-record reviewsite \
-  --tracking-id=reviewsite-20 \
+php artisan affiliate:kpi-record toolsexample \
+  --tracking-id=toolsexample-20 \
   --clicks=2006 \
   --orders=110 \
   --earnings=75.83 \
@@ -33,7 +33,7 @@ The command rejects blank tracking IDs, IDs that differ from `sites.amazon_tag`,
 ## Decision gate
 
 ```bash
-php artisan affiliate:decision-check reviewsite --max-age-hours=48
+php artisan affiliate:decision-check toolsexample --max-age-hours=48
 ```
 
 A non-zero exit means the diagnosis must stop. Refresh the missing/stale source instead of filling the gap with an assumption. A zero exit means only that the evidence is complete and correctly scoped; interpretation still requires checking date ranges, countries, consent/ad-blocking and known bot traffic.

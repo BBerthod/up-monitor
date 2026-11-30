@@ -1,6 +1,6 @@
 import { ref, computed, onMounted } from 'vue'
 
-function urlBase64ToUint8Array(base64: string): Uint8Array {
+function urlBase64ToUint8Array(base64: string): Uint8Array<ArrayBuffer> {
     const padding = '='.repeat((4 - (base64.length % 4)) % 4)
     const raw = atob((base64 + padding).replace(/-/g, '+').replace(/_/g, '/'))
     return Uint8Array.from(raw, c => c.charCodeAt(0))
@@ -57,7 +57,7 @@ export function usePushNotifications() {
                 applicationServerKey: urlBase64ToUint8Array(vapidKey),
             })
 
-            const res = await fetch('/api/push-subscriptions', {
+            const res = await fetch('/push-subscriptions', {
                 method: 'POST',
                 headers: headers(),
                 body: JSON.stringify({
@@ -85,7 +85,7 @@ export function usePushNotifications() {
             if (sub) {
                 const endpoint = sub.endpoint
                 await sub.unsubscribe()
-                await fetch('/api/push-subscriptions', { method: 'DELETE', headers: headers(), body: JSON.stringify({ endpoint }) })
+                await fetch('/push-subscriptions', { method: 'DELETE', headers: headers(), body: JSON.stringify({ endpoint }) })
             }
             isSubscribed.value = false
             return true

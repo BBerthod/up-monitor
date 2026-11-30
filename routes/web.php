@@ -2,35 +2,53 @@
 
 use App\Http\Controllers\ActionPlanController;
 use App\Http\Controllers\Admin\UserController as AdminUserController;
+use App\Http\Controllers\Api\SearchApiController;
 use App\Http\Controllers\Auth\LoginController;
 use App\Http\Controllers\Auth\PasswordResetController;
 use App\Http\Controllers\BadgeController;
+use App\Http\Controllers\ContainerController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\DeploymentController;
 use App\Http\Controllers\DigestController;
 use App\Http\Controllers\EventController;
 use App\Http\Controllers\FixPromptController;
 use App\Http\Controllers\FunctionalCheckController;
+use App\Http\Controllers\HeartbeatWebController;
 use App\Http\Controllers\InboxController;
 use App\Http\Controllers\IncidentController;
 use App\Http\Controllers\IngestSourceController;
 use App\Http\Controllers\InsightController;
 use App\Http\Controllers\KpiTrendsController;
 use App\Http\Controllers\MonitorController;
+use App\Http\Controllers\MonitorReportPageController;
 use App\Http\Controllers\NotificationChannelController;
 use App\Http\Controllers\NotificationLogController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\PublicStatusPageController;
+use App\Http\Controllers\PushSubscriptionController;
 use App\Http\Controllers\ServerController;
 use App\Http\Controllers\SiteController;
+use App\Http\Controllers\SiteKeywordController;
+use App\Http\Controllers\SiteMilestoneController;
+use App\Http\Controllers\SiteRecommendationController;
+use App\Http\Controllers\SiteSeoBriefController;
 use App\Http\Controllers\StatusPageController;
 use App\Http\Controllers\StrikingDistanceController;
 use App\Http\Controllers\TeamSettingsController;
 use App\Http\Controllers\WarmSiteController;
+use App\Http\Controllers\WeekController;
 use App\Http\Controllers\WelcomeController;
 use Illuminate\Support\Facades\Route;
+use Inertia\Inertia;
 
 Route::get('/', WelcomeController::class)->name('welcome');
+
+// Deployed asset version, the same value Inertia stamps on every page. An open tab
+// that never navigates polls it (resources/js/lib/app-update.ts) to learn about a deploy.
+// Not under /app: nginx sends every /app* path to the Reverb websocket proxy.
+Route::get('/asset-version', fn () => response()
+    ->json(['version' => Inertia::getVersion()])
+    ->header('Cache-Control', 'no-store'))->name('asset-version');
 
 Route::middleware('guest')->group(function () {
     Route::get('/login', [LoginController::class, 'show'])->name('login');
@@ -49,9 +67,20 @@ Route::middleware('auth')->group(function () {
     Route::get('/dashboard', DashboardController::class)->name('dashboard');
     Route::get('/inbox', [InboxController::class, 'index'])->name('inbox.index');
     Route::get('/action-plan', [ActionPlanController::class, 'index'])->name('action-plan.index');
+    Route::get('/week', [WeekController::class, 'index'])->name('week.index');
     Route::get('/kpi-trends', [KpiTrendsController::class, 'index'])->name('kpi-trends.index');
+    Route::get('/monitor-reports', [MonitorReportPageController::class, 'index'])->name('monitor-reports.index');
+    Route::get('/monitor-reports/{monitorReport}', [MonitorReportPageController::class, 'show'])->name('monitor-reports.show');
     Route::get('/striking-distance', [StrikingDistanceController::class, 'index'])->name('striking-distance.index');
     Route::get('/digest', [DigestController::class, 'index'])->name('digest.index');
+
+    // JSON endpoints called by fetch() from the SPA. They mirror routes in
+    // api.php, which sit behind auth:sanctum and therefore accept a Bearer
+    // token only: Sanctum has no stateful middleware here, so a browser
+    // session gets a 401 there.
+    Route::get('/search', SearchApiController::class)->name('search');
+    Route::post('/push-subscriptions', [PushSubscriptionController::class, 'store'])->name('push-subscriptions.store');
+    Route::delete('/push-subscriptions', [PushSubscriptionController::class, 'destroy'])->name('push-subscriptions.destroy');
 
     // Profile
     Route::get('/profile', [ProfileController::class, 'edit'])->name('profile.edit');
@@ -59,6 +88,8 @@ Route::middleware('auth')->group(function () {
     Route::put('/profile/password', [ProfileController::class, 'updatePassword'])->name('profile.password');
 
     Route::get('/settings', [TeamSettingsController::class, 'index'])->name('settings.index');
+    Route::get('/settings/alerts', [TeamSettingsController::class, 'edit'])->name('settings.alerts.edit');
+    Route::put('/settings/alerts', [TeamSettingsController::class, 'update'])->name('settings.alerts.update');
     Route::put('/settings/team', [TeamSettingsController::class, 'updateTeam'])->name('settings.team.update');
     Route::post('/settings/tokens', [TeamSettingsController::class, 'createToken'])->name('settings.tokens.store');
     Route::delete('/settings/tokens/{tokenId}', [TeamSettingsController::class, 'deleteToken'])->name('settings.tokens.destroy');
@@ -68,6 +99,7 @@ Route::middleware('auth')->group(function () {
     Route::post('/insights/{insight}/acknowledge', [InsightController::class, 'acknowledge'])->name('insights.acknowledge');
     Route::post('/insights/{insight}/snooze', [InsightController::class, 'snooze'])->name('insights.snooze');
     Route::post('/insights/{insight}/vikunja', [InsightController::class, 'toVikunja'])->name('insights.vikunja');
+    Route::post('/insights/{insight}/agent', [InsightController::class, 'toAgent'])->name('insights.agent');
 
     Route::get('/incidents/{incident}/fix', [FixPromptController::class, 'incident'])->name('incidents.fix');
     Route::get('/insights/{insight}/fix', [FixPromptController::class, 'insight'])->name('insights.fix');
@@ -76,9 +108,22 @@ Route::middleware('auth')->group(function () {
     Route::get('/incidents/export', [IncidentController::class, 'export'])->name('incidents.export');
     Route::put('/incidents/{incident}', [IncidentController::class, 'update'])->name('incidents.update');
 
+    Route::get('/containers', [ContainerController::class, 'index'])->name('containers.index');
+    Route::get('/servers/{server}/containers', [ContainerController::class, 'server'])->name('servers.containers');
+    Route::get('/servers/{server}/containers/{container}', [ContainerController::class, 'show'])->scopeBindings()->name('servers.containers.show');
+    Route::patch('/servers/{server}/containers/{container}/site', [ContainerController::class, 'linkSite'])->scopeBindings()->name('servers.containers.site');
     Route::resource('servers', ServerController::class);
     Route::post('/servers/{server}/rotate-token', [ServerController::class, 'rotateToken'])->name('servers.rotate-token');
     Route::resource('sites', SiteController::class);
+    Route::get('/sites/{site}/keywords', [SiteKeywordController::class, 'index'])->name('sites.keywords');
+    Route::patch('/sites/{site}/keywords/{trackedKeyword}', [SiteKeywordController::class, 'update'])->name('sites.keywords.update');
+    Route::put('/sites/{site}/seo-brief', [SiteSeoBriefController::class, 'update'])->name('sites.seo-brief.update');
+    Route::post('/sites/{site}/milestones', [SiteMilestoneController::class, 'store'])->name('sites.milestones.store');
+    Route::patch('/milestones/{milestone}', [SiteMilestoneController::class, 'update'])->name('milestones.update');
+    Route::delete('/milestones/{milestone}', [SiteMilestoneController::class, 'destroy'])->name('milestones.destroy');
+    Route::patch('/recommendations/{recommendation}', [SiteRecommendationController::class, 'update'])->name('recommendations.update');
+    Route::post('/recommendations/{recommendation}/kanban', [SiteRecommendationController::class, 'kanban'])->name('recommendations.kanban');
+    Route::post('/recommendations/{recommendation}/agent', [SiteRecommendationController::class, 'toAgent'])->name('recommendations.agent');
 
     Route::post('/monitors/bulk-action', [MonitorController::class, 'bulkAction'])->name('monitors.bulk-action');
     Route::resource('monitors', MonitorController::class);
@@ -96,7 +141,7 @@ Route::middleware('auth')->group(function () {
     });
 
     Route::resource('channels', NotificationChannelController::class)->except(['show']);
-    Route::post('/channels/{channel}/test', [NotificationChannelController::class, 'test'])->name('channels.test');
+    Route::post('/channels/{channel}/test', [NotificationChannelController::class, 'test'])->middleware('throttle:3,10')->name('channels.test');
 
     Route::resource('status-pages', StatusPageController::class)->except(['show']);
 
@@ -107,11 +152,19 @@ Route::middleware('auth')->group(function () {
     Route::delete('/sources/{source}', [IngestSourceController::class, 'destroy'])->name('sources.destroy');
     Route::post('/sources/{source}/rotate-token', [IngestSourceController::class, 'rotateToken'])->name('sources.rotate-token');
 
+    // Heartbeats (dead-man switches for crons and backups)
+    Route::get('/heartbeats', [HeartbeatWebController::class, 'index'])->name('heartbeats.index');
+    Route::post('/heartbeats', [HeartbeatWebController::class, 'store'])->name('heartbeats.store');
+    Route::put('/heartbeats/{heartbeat}', [HeartbeatWebController::class, 'update'])->name('heartbeats.update');
+    Route::delete('/heartbeats/{heartbeat}', [HeartbeatWebController::class, 'destroy'])->name('heartbeats.destroy');
+    Route::post('/heartbeats/{heartbeat}/rotate-token', [HeartbeatWebController::class, 'rotateToken'])->name('heartbeats.rotate-token');
+
     // Notification History
     Route::get('/notification-logs', [NotificationLogController::class, 'index'])->name('notification-logs.index');
 
     // Events
     Route::get('/events', [EventController::class, 'index'])->name('events.index');
+    Route::patch('/events/issues/{issue}', [EventController::class, 'updateIssue'])->name('events.issues.update');
 
     // Deploy gates
     Route::get('/deployments', [DeploymentController::class, 'index'])->name('deployments.index');
@@ -125,7 +178,7 @@ Route::middleware('auth')->group(function () {
 
     // Admin routes
     Route::middleware('admin')->prefix('admin')->name('admin.')->group(function () {
-        Route::resource('users', AdminUserController::class);
+        Route::resource('users', AdminUserController::class)->except(['show']);
     });
 });
 

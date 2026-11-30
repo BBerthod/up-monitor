@@ -7,6 +7,7 @@ use App\Models\MonitorCheck;
 use App\Models\MonitorIncident;
 use App\Models\NotificationChannel;
 use App\Models\NotificationLog;
+use App\Services\MonitorFlapDampener;
 use App\Support\CircuitBreaker;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,12 +27,16 @@ abstract class BaseNotificationJob implements ShouldQueue
 
     public array $backoff = [30, 60, 120];
 
+    /**
+     * @param  array<string, mixed>  $meta
+     */
     public function __construct(
         public NotificationChannel $channel,
         public string $event,
         public Monitor $monitor,
         public MonitorIncident $incident,
-        public ?MonitorCheck $check = null
+        public ?MonitorCheck $check = null,
+        public array $meta = [],
     ) {
         $this->onQueue('notifications');
     }
@@ -78,7 +83,7 @@ abstract class BaseNotificationJob implements ShouldQueue
 
     protected function buildPayload(): array
     {
-        return [
+        $payload = [
             'monitor' => [
                 'id' => $this->monitor->id,
                 'name' => $this->monitor->name,
@@ -95,6 +100,32 @@ abstract class BaseNotificationJob implements ShouldQueue
                 'response_time_ms' => $this->check->response_time_ms,
             ] : null,
         ];
+
+        if ($this->isFlapEvent()) {
+            $payload['message'] = $this->flapCopy();
+            $payload['meta'] = $this->meta;
+        }
+
+        return $payload;
+    }
+
+    protected function isFlapEvent(): bool
+    {
+        return $this->event === 'flapping' || $this->event === 'stable';
+    }
+
+    protected function flapCopy(): string
+    {
+        $name = $this->monitor->name;
+        $count = (int) ($this->meta['incident_count'] ?? 0);
+        $window = MonitorFlapDampener::formatMinutes((int) ($this->meta['window_minutes'] ?? config('monitoring.flapping.window_minutes', 120)));
+        $stable = MonitorFlapDampener::formatMinutes((int) ($this->meta['stable_minutes'] ?? config('monitoring.flapping.stable_minutes', 30)));
+
+        return match ($this->event) {
+            'flapping' => "Monitor {$name} is flapping: {$count} incidents in the last {$window} — down/up alerts muted until it stays stable for {$stable}",
+            'stable' => "Monitor {$name} is stable again ({$count} incidents while flapping)",
+            default => $name,
+        };
     }
 
     protected function logSuccess(): void

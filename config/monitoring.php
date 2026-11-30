@@ -1,16 +1,129 @@
 <?php
 
 return [
+    'url_inspection' => [
+        'daily_budget_per_site' => 200,
+        'min_interval_days' => 7,
+    ],
+    'search_updates' => [
+        'google_feed_url' => 'https://status.search.google.com/incidents.json',
+    ],
+    'ai_referrals' => [
+        // AI referral domains evolve; maintain the list here.
+        'sources' => [
+            'chatgpt.com', 'chat.openai.com', 'perplexity.ai', 'www.perplexity.ai',
+            'gemini.google.com', 'copilot.microsoft.com', 'claude.ai', 'you.com',
+            'phind.com', 'chat.mistral.ai', 'deepseek.com', 'chat.deepseek.com',
+            'meta.ai', 'grok.com',
+        ],
+    ],
+    'keyword_serp' => [
+        // Ignore stale captures when producing actionable SERP insights.
+        'insight_max_snapshot_age_days' => 35,
+        // Surface Google blocks only where our organic result is competitive.
+        'feature_outrank_max_position' => 5,
+        // Bound monthly provider spending of each team before dispatching paid checks.
+        'budget_monthly_usd' => (float) env('KEYWORD_SERP_BUDGET_USD', 4),
+        // Slow lower-priority tiers before suspending daily checks.
+        'stretch_steps' => ['monthly' => [30, 45, 60], 'weekly' => [7, 10, 14]],
+        // Estimate new tiers conservatively until provider costs are available.
+        'cost_per_serp_page_usd' => 0.0006,
+        // Brand queries rank first without effort: keep at most this many weekly checks per site, pause the rest.
+        'brand_weekly_max' => 2,
+        // Reserve frequent checks for each site's highest-priority eligible keywords.
+        'daily_slots_per_site' => 10,
+        // Daily checks go to keywords whose last known position is in this window: nothing to gain at 1 or 2, or beyond 30.
+        'daily_position_window' => [3, 30],
+        // Keep recently visible keywords eligible even when impressions disappear.
+        'eligibility_weeks' => 8,
+        // Recalculate due dates consistently when a keyword changes tier.
+        'intervals_days' => ['daily' => 1, 'weekly' => 7, 'monthly' => 30],
+        'providers' => [
+            'daily' => 'dataforseo',
+            'weekly' => 'dataforseo',
+            'monthly' => 'dataforseo',
+        ],
+        'depth_short_max_position' => 7,
+        'depth_default' => 20,
+        'retention_days' => [
+            // Bound detailed result growth while keeping six months of competitor history.
+            'serp_results' => (int) env('SERP_RESULTS_RETENTION_DAYS', 180),
+            // Keep over a year of positions and features for seasonal comparisons.
+            'serp_snapshots' => 400,
+            // Preserve the spending ledger beyond a year for budget reconciliation.
+            'serp_tasks' => 400,
+            // Keep daily Search Console positions for year-on-year comparisons.
+            'tracked_keyword_daily' => 400,
+        ],
+        // Ignore low-volume queries when building the initial tracking list.
+        'seed_min_impressions' => (int) env('KEYWORD_SEED_MIN_IMPRESSIONS', 10),
+        // Seed queries ranking up to this position: 21 to 50 are the ones worth pushing up.
+        'seed_max_position' => 50,
+        // Third-party brand terms (whole words) never worth tracking when seeding.
+        'seed_blocked_terms' => [],
+        // Bound automatic seeding so each site keeps a manageable active list.
+        'weekly_cap_per_site' => 100,
+        // Treat keywords as one intent only when Google ranks enough of the same pages for both.
+        'cluster_min_shared_urls' => 5,
+        // Bound Search Console pagination and the duration of a daily run.
+        'gsc_daily_max_rows' => 100000,
+        // Re-read recent days because Search Console revises its figures.
+        'gsc_daily_refresh_days' => 10,
+        // Keep path routing and provider country/language identifiers in one place.
+        'markets' => [
+            'en' => ['location_code' => 2840, 'language_code' => 'en', 'gsc_country' => 'usa', 'path_prefix' => '', 'path_aliases' => ['en']],
+            'de' => ['location_code' => 2276, 'language_code' => 'de', 'gsc_country' => 'deu', 'path_prefix' => 'de'],
+            'fr' => ['location_code' => 2250, 'language_code' => 'fr', 'gsc_country' => 'fra', 'path_prefix' => 'fr'],
+            'es' => ['location_code' => 2724, 'language_code' => 'es', 'gsc_country' => 'esp', 'path_prefix' => 'es'],
+            'it' => ['location_code' => 2380, 'language_code' => 'it', 'gsc_country' => 'ita', 'path_prefix' => 'it'],
+            'nl' => ['location_code' => 2528, 'language_code' => 'nl', 'gsc_country' => 'nld', 'path_prefix' => 'nl'],
+            'pt' => ['location_code' => 2076, 'language_code' => 'pt', 'gsc_country' => 'bra', 'path_prefix' => 'pt'],
+            'en-CA' => ['location_code' => 2124, 'language_code' => 'en', 'gsc_country' => 'can', 'path_prefix' => 'ca'],
+            'en-GB' => ['location_code' => 2826, 'language_code' => 'en', 'gsc_country' => 'gbr', 'path_prefix' => 'uk'],
+        ],
+    ],
+
+    // Dedicated Cervyn dead-man route; both explicit IDs are required. No CLI profile or topic lives here.
+    'cervyn_oncall' => [
+        'heartbeat_id' => env('CERVYN_HEARTBEAT_ID'),
+        'channel_id' => env('CERVYN_HEARTBEAT_NTFY_CHANNEL_ID'),
+    ],
+
     // How long monitors are silenced after a Dokploy deploy event (in minutes).
     'deploy_silence_minutes' => (int) env('DEPLOY_SILENCE_MINUTES', 10),
 
     // LOT4.2 server correlation — window (seconds) during which monitor-down alerts for
-    // the same server are collapsed: the first alert fires immediately, subsequent alerts
-    // within the window are suppressed to avoid N-site spam when an entire server goes down.
+    // the same server are collapsed: the first deliverable alert fires immediately,
+    // subsequent alerts extend the window and are deferred for open, unnotified incidents.
     'server_correlation_window_seconds' => (int) env('SERVER_ALERT_CORRELATION_WINDOW', 120),
+
+    // Count open availability incidents on active monitors of a server, excluding TIMEOUT
+    // (latency), including incidents awaiting an alert rather than only those notified.
+    // At or above this threshold, discard deferred alerts only if a site down alert was
+    // dispatched within max(correlation window, heartbeat max age), or an unacknowledged
+    // server heartbeat insight has notified_at set. Otherwise retry to avoid a silent outage.
+    'server_correlation_storm_threshold' => (int) env('SERVER_ALERT_STORM_THRESHOLD', 3),
+
+    // Only a recent, unacknowledged lost heartbeat can suppress site alerts.
+    'server_heartbeat_correlation_max_age_seconds' => (int) env('SERVER_HEARTBEAT_CORRELATION_MAX_AGE_SECONDS', 900),
 
     // How long server metric rows are kept before PruneServerMetrics deletes them.
     'server_metrics_retention_days' => (int) env('SERVER_METRICS_RETENTION_DAYS', 30),
+
+    // Ingest issues (events grouped by fingerprint): minimum delay between two notifications for the
+    // same issue, and days without occurrence before an open issue is resolved automatically.
+    'ingest_issue_renotify_minutes' => (int) env('INGEST_ISSUE_RENOTIFY_MINUTES', 60),
+    'ingest_issue_auto_resolve_days' => (int) env('INGEST_ISSUE_AUTO_RESOLVE_DAYS', 7),
+
+    // How long container metrics, events, and removed services are kept before PruneContainerData deletes them.
+    'container_metrics_retention_days' => (int) env('CONTAINER_METRICS_RETENTION_DAYS', 30),
+    'container_events_retention_days' => (int) env('CONTAINER_EVENTS_RETENTION_DAYS', 90),
+    'container_removed_retention_days' => (int) env('CONTAINER_REMOVED_RETENTION_DAYS', 7),
+
+    // How long /monitor run reports (monitor_reports) are kept before PruneMonitorReports deletes them.
+    'monitor_reports' => [
+        'retention_days' => (int) env('MONITOR_REPORTS_RETENTION_DAYS', 400),
+    ],
 
     // KPI snapshot retention. Deliberately the widest window in this file:
     // the table holds the daily health_score that trends are narrated from,
@@ -22,6 +135,30 @@ return [
         'retention_days' => (int) env('KPI_SNAPSHOTS_RETENTION_DAYS', 400),
     ],
 
+    // Search-visibility trend (SeoTrendService). Compares two 28-day GSC
+    // snapshots; clicks are preferred, impressions are the fallback, below both
+    // minimums the site has too little volume to read a trend from.
+    'seo_trend' => [
+        'min_clicks' => (int) env('SEO_TREND_MIN_CLICKS', 30),
+        'min_impressions' => (int) env('SEO_TREND_MIN_IMPRESSIONS', 100),
+        'previous_days' => (int) env('SEO_TREND_PREVIOUS_DAYS', 28),
+        'previous_tolerance_days' => (int) env('SEO_TREND_PREVIOUS_TOLERANCE_DAYS', 3),
+        // Oldest "current" snapshot still usable; beyond it the metric is skipped.
+        'current_max_age_days' => (int) env('SEO_TREND_CURRENT_MAX_AGE_DAYS', 7),
+        'yoy_days' => (int) env('SEO_TREND_YOY_DAYS', 364),
+        'level_small_pct' => (float) env('SEO_TREND_LEVEL_SMALL_PCT', 10),
+        'level_strong_pct' => (float) env('SEO_TREND_LEVEL_STRONG_PCT', 25),
+    ],
+
+    // Domain expiry (RDAP) job: pause in milliseconds between two sites, so the daily run
+    // does not trip the RDAP servers' rate limits (rdap.org answered 429 to a 3-second burst).
+    'domain_expiry' => [
+        'delay_ms' => (int) env('DOMAIN_EXPIRY_DELAY_MS', 1000),
+    ],
+
+    // Timeout (seconds) of the TLS handshake HttpChecker opens to read the certificate expiry.
+    'ssl_probe_timeout_seconds' => (int) env('SSL_PROBE_TIMEOUT_SECONDS', 10),
+
     'notification_cooldown_minutes' => env('NOTIFICATION_COOLDOWN_MINUTES', 5),
 
     // Anti-flapping: when a new failure occurs within this many minutes after an
@@ -30,28 +167,76 @@ return [
     // and prevents notification spam. Set to 0 to disable (every failure = new incident).
     'flap_window_minutes' => (int) env('FLAP_WINDOW_MINUTES', 10),
 
+    // Notification flap dampening. Distinct from flap_window_minutes above, which
+    // collapses incident *rows*. This only mutes down/up *alerts* when a monitor
+    // opens many incidents in a longer window (e.g. timeout → recover → timeout
+    // every 10–30 min all night). Incidents, checks, SLA and the inbox are unchanged.
+    // min_incidents 0 disables the feature.
+    'flapping' => [
+        'min_incidents' => (int) env('MONITOR_FLAP_MIN_INCIDENTS', 4),
+        'window_minutes' => (int) env('MONITOR_FLAP_WINDOW_MINUTES', 120),
+        'stable_minutes' => (int) env('MONITOR_FLAP_STABLE_MINUTES', 30),
+    ],
+
+    // Minimum reference-period volume for SEO variation alerts (WhatChangedService
+    // traffic/position/CTR insights and KpiRegressionDetector incidents). Below it a
+    // percentage swing is noise (wexample.fr going 1 -> 10 impressions/day raised
+    // "position 8.6 -> 26.4" and "-35 % users"): no variation alert is raised.
+    // Impressions: GSC impressions_28d of the reference (previous) period; GA4 users:
+    // users_28d of the reference period. 0 disables the gate.
+    'seo_alert_min_impressions' => (float) env('SEO_ALERT_MIN_IMPRESSIONS', 100),
+    'seo_alert_min_users' => (float) env('SEO_ALERT_MIN_USERS', 200),
+
     // Business KPI regression thresholds (percentage, negative = decrease).
     // Minor: -10% over 7 days; Major: -25% over 7 days OR -40% over 30 days.
     'kpi_regression_minor_7d' => (float) env('KPI_REGRESSION_MINOR_7D', -10),
     'kpi_regression_major_7d' => (float) env('KPI_REGRESSION_MAJOR_7D', -25),
     'kpi_regression_major_30d' => (float) env('KPI_REGRESSION_MAJOR_30D', -40),
 
-    // Composite health-score dimension weights (must sum to 1.0).
+    // Position dilution: a worse average position is not a ranking loss when
+    // Google simply started showing the site on many new distant queries.
+    // A position_28d incident is suppressed when clicks_28d has not dropped by
+    // more than this percentage versus its comparison baseline AND impressions_28d
+    // has increased. An already-open incident still resolves when the metric
+    // itself recovers.
+    'kpi' => [
+        'position_dilution_max_clicks_drop_pct' => (float) env('KPI_POSITION_DILUTION_MAX_CLICKS_DROP_PCT', 10),
+
+        // TTFB regressions. The nightly median TTFB swings by more than 30 % with
+        // no outage behind it on sites answering in 30-200 ms, so the percentage
+        // thresholds above are not enough on their own. A ttfb_p50_ms rise is a
+        // regression only when it ALSO clears, over its baseline:
+        //  - this many milliseconds, per severity (a +150 % rise of +90 ms is no
+        //    regression at all; a +130 ms rise is minor at most);
+        //  - and holds over this many consecutive collections (1 = alert on the
+        //    first one, like the other KPIs).
+        'ttfb_min_increase_ms' => [
+            'minor' => (float) env('KPI_TTFB_MINOR_MIN_INCREASE_MS', 100),
+            'major' => (float) env('KPI_TTFB_MAJOR_MIN_INCREASE_MS', 150),
+        ],
+        'ttfb_confirmations' => (int) env('KPI_TTFB_CONFIRMATIONS', 2),
+
+        // A webhook channel usually wakes an agent on the other side, one run per
+        // alert. Minor KPI regressions reach the other channels only.
+        'minor_alerts_to_webhooks' => (bool) env('KPI_MINOR_ALERTS_TO_WEBHOOKS', false),
+    ],
+
+    // Composite health-score dimension weights. Search position is not a
+    // dimension any more (see SeoTrendService); the three below are relative
+    // and are renormalised over the dimensions that have data.
     // Override via env to tune per-environment without touching code.
     'health_score' => [
         'weights' => [
             'uptime' => (float) env('HEALTH_WEIGHT_UPTIME', 0.40),
-            'seo' => (float) env('HEALTH_WEIGHT_SEO', 0.30),
             'perf' => (float) env('HEALTH_WEIGHT_PERF', 0.20),
             'ttfb' => (float) env('HEALTH_WEIGHT_TTFB', 0.10),
 
             // Monetization — only applied to sites that declare an ad network or
             // a merchant. On every other site this weight is REDISTRIBUTED across
-            // the four dimensions above rather than counted as neutral, so the
-            // four weights still sum to 1.0 on their own and a brochure site is
-            // not marked down for earning nothing.
+            // the three dimensions above rather than counted as neutral, so a
+            // brochure site is not marked down for earning nothing.
             //
-            // 0.15 is deliberately below SEO: revenue is the outcome that matters
+            // 0.15 is deliberately below uptime: revenue is the outcome that matters
             // most, but it is also the noisiest signal and the one most often
             // missing, so it informs the grade without dominating it.
             'monetization' => (float) env('HEALTH_WEIGHT_MONETIZATION', 0.15),
@@ -68,13 +253,27 @@ return [
         ],
     ],
 
+    // Rolling windows used by HealthScoreService so a single noisy night
+    // (slow TTFB at 03:00, one weak PSI worker) cannot collapse the grade.
+    'health' => [
+        'ttfb_window_days' => (int) env('HEALTH_TTFB_WINDOW_DAYS', 7),
+        'perf_window_days' => (int) env('HEALTH_PERF_WINDOW_DAYS', 7),
+        // Newest Lighthouse run older than this (days) is ignored when the window is empty:
+        // the perf dimension is then dropped instead of scoring a stale measurement.
+        'perf_max_age_days' => (int) env('HEALTH_PERF_MAX_AGE_DAYS', 30),
+        // Age of the scheduler heartbeat (cache key scheduler:last_tick_at, written every
+        // minute) above which /api/health reports the scheduler as stopped.
+        'scheduler_tick_threshold_seconds' => (int) env('HEALTH_SCHEDULER_TICK_THRESHOLD', 300),
+    ],
+
     // Striking-distance SEO opportunity detection thresholds.
     // Queries in position min_position..max_position with at least min_impressions
     // impressions over 28 days are scored; the top_n are surfaced as Insights.
+    // min_impressions is an absolute threshold per query+page: 100 was only reached by the biggest site.
     'striking_distance' => [
         'min_position' => (int) env('STRIKING_MIN_POSITION', 11),
         'max_position' => (int) env('STRIKING_MAX_POSITION', 20),
-        'min_impressions' => (int) env('STRIKING_MIN_IMPRESSIONS', 100),
+        'min_impressions' => (int) env('STRIKING_MIN_IMPRESSIONS', 20),
         'top_n' => (int) env('STRIKING_TOP_N', 20),
     ],
 
@@ -91,6 +290,12 @@ return [
         // drop (%). GSC impressions declines never fire (Google's count drifts freely).
         'traffic_change' => [
             'min_decline_pct' => (float) env('WHAT_CHANGED_TRAFFIC_MIN_DECLINE_PCT', 30),
+
+            // A GA4 users decline that exceeds the decline of engaged sessions (sessions x
+            // engagement rate) by at least this many points is diluted by robots leaving
+            // the reference window: flagged likely non-human, WARNING only if the engaged
+            // sessions themselves fell by min_decline_pct.
+            'non_human_gap_pts' => (float) env('WHAT_CHANGED_TRAFFIC_NON_HUMAN_GAP_PTS', 20),
         ],
 
         // Absolute volume floor per metric — a delta is ignored unless max(current, previous)
@@ -104,17 +309,31 @@ return [
             'clicks_28d' => (float) env('WHAT_CHANGED_MIN_CLICKS', 10),
             'impressions_28d' => (float) env('WHAT_CHANGED_MIN_IMPRESSIONS', 100),
             'users_28d' => (float) env('WHAT_CHANGED_MIN_USERS', 50),
-            'position_28d' => (float) env('WHAT_CHANGED_MIN_POSITION_IMPRESSIONS', 30),
+            // 30 impressions over 28 days was far too low for an average position: a
+            // site at ~146 impressions / 28 days (0 clicks) fired "Avg position declined
+            // 8.6 -> 26.4" because 2 to 7 impressions a day make the mean swing with every
+            // single ranked query. Same reasoning and value as ctr_28d below: 1000
+            // impressions over the window (≈ 36/day) before a position move means anything.
+            'position_28d' => (float) env('WHAT_CHANGED_MIN_POSITION_IMPRESSIONS', 1000),
 
             // 100 impressions over 28 days (≈ 3/day) proved an order of magnitude too
-            // low: garden-site-b.fr fired "CTR -90.9% (0.5% -> 0.0%)" off a SINGLE
+            // low: plants-example.fr fired "CTR -90.9% (0.5% -> 0.0%)" off a SINGLE
             // lost click (255 impressions / 28 days ≈ 9/day, 0 clicks all month), and
-            // reviewsite.com fired "CTR -43.2% (0.0% -> 0.0%)" — a percentage change
+            // toolsexample.com fired "CTR -43.2% (0.0% -> 0.0%)" — a percentage change
             // between two values that both display as zero. 1000 impressions over the
             // window (≈ 36/day) is the point where one click stops moving CTR by tens
             // of percent. See also min_clicks below, which is the real gate.
             'ctr_28d' => (float) env('WHAT_CHANGED_MIN_CTR_IMPRESSIONS', 1000),
         ],
+
+        // Additional gate for position_28d only: the site position is averaged over a pool
+        // of queries, and min_volume.position_28d looks at the site's TOTAL impressions
+        // while the pool can be a handful of them (seen: 4.5 -> 38.5 on 1 to 5 impressions
+        // behind the number). No POSITION_CHANGE when, in either week, the mean of the
+        // impressions the position was computed over (kpi snapshot meta
+        // impressions_considered) is below this value, over 28 days. Snapshots captured
+        // before that field existed are not gated by it.
+        'position_min_considered_impressions' => (float) env('WHAT_CHANGED_MIN_POSITION_CONSIDERED_IMPRESSIONS', 100),
 
         // Additional gate for ctr_28d only: a click-through RATE is uninterpretable
         // without clicks to rate. Impressions alone let a 1 -> 0 click move register as
@@ -128,7 +347,7 @@ return [
         // come from search — the usual explanation is bot traffic, and filing that as a
         // cheerful INFO actively misleads the operator.
         //
-        // Measured in production on webcompare.com: users +359% (1669 -> 7662) while GSC
+        // Measured in production on wexample.com: users +359% (1669 -> 7662) while GSC
         // clicks went -14% (5 -> 4.3) and impressions barely moved (+3.6%). The detector
         // reported "Users +416%" as INFO.
         //
@@ -139,6 +358,14 @@ return [
             'surge_pct' => (float) env('WHAT_CHANGED_SURGE_PCT', 100),
             'corroboration_pct' => (float) env('WHAT_CHANGED_SURGE_CORROBORATION_PCT', 10),
         ],
+
+        // LOW ENGAGEMENT = PROBABLY NOT HUMAN
+        // GA4 engagement rate (ga4.engagement_rate_28d) is a PERCENTAGE from 0 to 100.
+        // Below this value, a rise in GA4 users is not growth: the insight is kept but
+        // flagged likely_non_human, and no longer counts as a gain. Same rule as the
+        // Users card in the UI (LOW_ENGAGEMENT_RATE in resources/js/Types/kpiHistory.ts):
+        // the rate rounded to one decimal, strictly below this value. Set to 0 to disable.
+        'low_engagement_rate' => (float) env('WHAT_CHANGED_LOW_ENGAGEMENT_RATE', 10),
     ],
 
     // SEO alerts — push WARNING/CRITICAL insights to notification channels.
@@ -158,6 +385,7 @@ return [
             \App\Enums\InsightType::SERVER_HEALTH->value,
             \App\Enums\InsightType::UPTIME_INCIDENT->value,
             \App\Enums\InsightType::HEARTBEAT_MISSED->value,
+            \App\Enums\InsightType::HEARTBEAT_FAILED->value,
         ],
     ],
 
@@ -220,7 +448,8 @@ return [
         // audits that precede them (at least min_baseline_runs, otherwise the delta rules
         // stay silent), and the score / LCP / CLS must be degraded past the thresholds
         // below in ALL of the last consecutive_runs audits. A single noisy PSI run is
-        // neither a baseline nor a verdict. The absolute LCP level alert is unaffected.
+        // neither a baseline nor a verdict. The absolute LCP level alert needs no
+        // baseline but must also be breached in all of the last consecutive_runs audits.
         'baseline_runs' => (int) env('PERF_BASELINE_RUNS', 5),
         'min_baseline_runs' => (int) env('PERF_MIN_BASELINE_RUNS', 3),
         'consecutive_runs' => (int) env('PERF_CONSECUTIVE_RUNS', 2),
@@ -247,7 +476,7 @@ return [
         // ABSOLUTE LEVEL ALERT (independent of any delta).
         //
         // A delta-only detector is blind to a page that is catastrophically slow but
-        // stable: garden-site-a.fr sits at ~16 s LCP and jokes.example at ~12 s, and
+        // stable: garden-example.fr sits at ~16 s LCP and jokes-example.com at ~12 s, and
         // neither ever alerted — while 2 ms "regressions" filled the inbox. Level and
         // trend are different questions and both deserve an answer.
         //
@@ -261,12 +490,37 @@ return [
         // value keep the old behaviour).
         'critical_lcp_observed_ms' => (float) env('PERF_CRITICAL_LCP_OBSERVED_MS', 4000),
 
+        // Same idea for the LCP *regression* (WARNING): suppress it when every
+        // recent run that recorded an observed LCP painted faster than this.
+        // Runs without lcp_observed keep the simulated-LCP behaviour. 2500 ms is
+        // Google's "good" LCP threshold.
+        'regression_lcp_observed_ms' => (float) env('PERF_REGRESSION_LCP_OBSERVED_MS', 2500),
+
+        // CONSENT DIALOG AS LCP. PSI audits a first visit, so the Funding Choices
+        // consent dialog is painted on every run and Lighthouse can pick it as the
+        // LCP element: the score then measures the dialog, not the page, and the
+        // two-run confirmation cannot filter it out since it comes back each time.
+        // When a recent run's lcp_element matches one of these regexes, the
+        // perf_regression insight is downgraded to INFO and flagged as distorted.
+        'consent_lcp_element_patterns' => [
+            '/fc-dialog/i',
+            '/fc-consent-root/i',
+            '/\.fc-[\w-]+/i',
+        ],
+
         // HOST COMPARABILITY. PSI runs land on workers of very different CPU power
         // (lighthouseResult.environment.benchmarkIndex): the same unchanged page scored
         // LCP 4.1 s on a 1352 worker and 12.2 s on a 402 one. Delta rules (score, LCP)
         // are skipped when the current worker is slower than this share of the previous
         // one — the two runs measure the hardware, not the page. 0 disables the guard.
         'min_benchmark_ratio' => (float) env('PERF_MIN_BENCHMARK_RATIO', 0.7),
+    ],
+
+    // Lighthouse block of the operations API (/api/lighthouse, /api/overview).
+    // Audits run every 6 h, so a score older than this belongs to a monitor that is
+    // no longer audited and must not keep counting as "performance below threshold".
+    'lighthouse_report' => [
+        'max_age_days' => (int) env('LIGHTHOUSE_REPORT_MAX_AGE_DAYS', 7),
     ],
 
     // Health-grade drop detection (HealthDropDetector).
@@ -277,6 +531,18 @@ return [
         // information. This hysteresis suppresses boundary jitter while leaving real
         // degradations untouched.
         'min_score_delta' => (float) env('HEALTH_DROP_MIN_SCORE_DELTA', 3),
+    ],
+
+    // SEASONALITY
+    // Shared by the detectors that compare a decline with the same period last year
+    // (KEYWORD_DROP and TRAFFIC_CHANGE). A decline that repeats last year's pattern is
+    // downgraded to INFO. Inert while no data that old exists (retention is 400 days).
+    'seasonality' => [
+        // Shift back to the same period last year. 364 days = 52 weeks, same weekday.
+        'offset_days' => (int) env('SEASONALITY_OFFSET_DAYS', 364),
+        // A decline is seasonal when it does not exceed last year's decline by more
+        // than this many percentage points.
+        'tolerance_pts' => (float) env('SEASONALITY_TOLERANCE_PTS', 15),
     ],
 
     // Per-keyword rank tracking, built on keyword_metrics.
@@ -298,10 +564,17 @@ return [
         'comparison_period_days' => (int) env('KEYWORD_COMPARISON_PERIOD_DAYS', 28),
 
         // Minimum average baseline impressions per capture before a drop is
-        // worth reporting. Gated on the BASELINE, not the current value: the
-        // question is whether the keyword used to matter, and gating on current
-        // impressions would silence exactly the keywords that collapsed.
+        // worth reporting: the question is whether the keyword used to matter.
+        // Unit: average impressions per capture (one capture covers 28 GSC days,
+        // so 100 is about 3.6 per day).
         'drop_min_impressions' => (float) env('KEYWORD_DROP_MIN_IMPRESSIONS', 100),
+
+        // Minimum average impressions per capture in the CURRENT period, same unit.
+        // Below it the current position is averaged over a handful of impressions
+        // and is noise (seen: a seasonal campsite keyword read 3.0 -> 10.0 on 4
+        // impressions while its baseline held about 1,500). A keyword that really
+        // vanished is caught at site level by TRAFFIC_CHANGE.
+        'drop_min_current_impressions' => (float) env('KEYWORD_DROP_MIN_CURRENT_IMPRESSIONS', 100),
 
         // Minimum positions lost before reporting. Below ~5 the move is mostly
         // GSC averaging noise across a 28-day window.
@@ -310,6 +583,11 @@ return [
         // A page-one exit is CRITICAL only when average clicks also fell by
         // this percentage; rank volatility without traffic loss stays WARNING.
         'drop_critical_click_decline_pct' => (float) env('KEYWORD_DROP_CRITICAL_CLICK_DECLINE_PCT', 30),
+
+        // CRITICAL also needs an absolute loss: at least this many average clicks
+        // lost per 28-day capture. A percentage alone is meaningless on tiny
+        // volumes (-80 % of 12 clicks); below this the drop stays WARNING.
+        'drop_critical_min_clicks_lost' => (float) env('KEYWORD_DROP_CRITICAL_MIN_CLICKS_LOST', 50),
 
         // A drop is only reported when the keyword stood at or above this position
         // BEFORE the fall, and the loss is significant: at least drop_min_clicks_lost
@@ -329,6 +607,34 @@ return [
         // Queries whose best position is at or above this rank are ignored: the
         // site already holds the top of the results (brand queries, language variants).
         'cannibal_ignore_best_position' => (float) env('KEYWORD_CANNIBAL_IGNORE_BEST_POSITION', 3),
+
+        // A query is not cannibalised when one page clearly wins it: the best page ranks
+        // at or above cannibal_dominant_max_position AND either carries at least
+        // cannibal_dominant_share of the query's impressions, or every other page ranks
+        // beyond cannibal_others_min_position. Seen in production: a brand query with the
+        // home page at ~95 % of impressions (position 3.7) and 7 old redirected URLs in
+        // positions 11-97, and a local query with the right page at 3.9 and six unrelated
+        // pages in positions 27-66. Two comparable pages both stuck around 39-48 stay flagged.
+        'cannibal_dominant_max_position' => (float) env('KEYWORD_CANNIBAL_DOMINANT_MAX_POSITION', 10),
+        'cannibal_dominant_share' => (float) env('KEYWORD_CANNIBAL_DOMINANT_SHARE', 0.8),
+        'cannibal_others_min_position' => (float) env('KEYWORD_CANNIBAL_OTHERS_MIN_POSITION', 20),
+
+        // A query is not cannibalised when the best page leads the second best by at
+        // least this many positions, wherever it ranks: Google has already chosen a
+        // page and the other one is only a leftover. Seen in production: 28.3 vs 49.0
+        // with almost equal impressions. Two close pages (39 vs 48) stay flagged.
+        'cannibal_leader_min_position_gap' => (float) env('KEYWORD_CANNIBAL_LEADER_MIN_POSITION_GAP', 15),
+
+        // A page handover is not cannibalisation. Each capture aggregates the trailing 28
+        // days, so when Google replaces one page by another (an intent page created on
+        // purpose) the window holds both for ~4 weeks although one page is served per day.
+        // A query is skipped when its current leading page gained at least
+        // cannibal_handover_min_share_gain of the query's impressions share compared with
+        // the latest capture taken cannibal_handover_lookback_days ago or earlier (no such
+        // capture: nothing skipped). Seen in production: old page ~98 % of impressions two
+        // weeks ago, new page ~49 % today (position 5.4 vs 9.1). A stable split stays flagged.
+        'cannibal_handover_lookback_days' => (int) env('KEYWORD_CANNIBAL_HANDOVER_LOOKBACK_DAYS', 14),
+        'cannibal_handover_min_share_gain' => (float) env('KEYWORD_CANNIBAL_HANDOVER_MIN_SHARE_GAIN', 0.25),
 
         // Retention. Wider than the 28-day comparison window so year-on-year
         // look-backs stay possible without the table growing without bound.
@@ -361,7 +667,7 @@ return [
         // the sample is there to start looking.
         'sample_size' => (int) env('ZOMBIE_SAMPLE_SIZE', 10),
 
-        // Shared traversal ceiling. Webcompare.de already exposes 227 child
+        // Shared traversal ceiling. Wexample.de already exposes 227 child
         // sitemaps, so 1,000 covers the current portfolio in full while still
         // preventing an accidental or malicious unbounded crawl.
         'max_child_sitemaps' => (int) env('ZOMBIE_MAX_CHILD_SITEMAPS', 1000),
@@ -446,7 +752,7 @@ return [
         'max_broken_ratio' => (float) env('SITEMAP_MAX_BROKEN_RATIO', 0.05),
 
         // Total child sitemaps visited across the whole index tree. This covers
-        // the current large portfolio indexes (Webcompare.de: 227 children) while
+        // the current large portfolio indexes (Wexample.de: 227 children) while
         // retaining a hard network budget. Above the cap, files are selected
         // evenly across the index instead of taking a permanently biased prefix.
         'max_child_sitemaps' => (int) env('SITEMAP_MAX_CHILDREN', 1000),
@@ -476,6 +782,33 @@ return [
         'high_traffic_clicks' => (int) env('AFFILIATE_HIGH_TRAFFIC_CLICKS', 50),
     ],
 
+    'server_alerts' => [
+        // Repeat open CRITICAL server/heartbeat alerts. 0 disables reminders.
+        'reminder_hours' => (int) env('SERVER_ALERT_REMINDER_HOURS', 6),
+    ],
+
+    // Container health thresholds, shared by snapshot ingestion and detection.
+    'container_health' => [
+        'down_minutes' => (int) env('CONTAINER_DOWN_MINUTES', 2),
+        'partial_minutes' => (int) env('CONTAINER_PARTIAL_MINUTES', 5),
+        'deploy_grace_minutes' => (int) env('CONTAINER_DEPLOY_GRACE_MINUTES', 2),
+        'crash_loop_count' => (int) env('CONTAINER_CRASH_LOOP_COUNT', 3),
+        'crash_loop_minutes' => (int) env('CONTAINER_CRASH_LOOP_MINUTES', 15),
+        'oom_window_hours' => (int) env('CONTAINER_OOM_WINDOW_HOURS', 24),
+        'oom_repeat_hour_count' => (int) env('CONTAINER_OOM_REPEAT_HOUR_COUNT', 2),
+        'oom_repeat_week_count' => (int) env('CONTAINER_OOM_REPEAT_WEEK_COUNT', 3),
+        'unhealthy_streak' => (int) env('CONTAINER_UNHEALTHY_STREAK', 2),
+        'memory_high_percent' => (int) env('CONTAINER_MEMORY_HIGH_PERCENT', 90),
+        'memory_high_minutes' => (int) env('CONTAINER_MEMORY_HIGH_MINUTES', 10),
+        'memory_unbounded_host_percent' => (int) env('CONTAINER_MEMORY_UNBOUNDED_HOST_PERCENT', 10),
+        'memory_unbounded_resolve_percent' => (int) env('CONTAINER_MEMORY_UNBOUNDED_RESOLVE_PERCENT', 8),
+        'cpu_sustained_host_percent' => (int) env('CONTAINER_CPU_SUSTAINED_HOST_PERCENT', 50),
+        'cpu_sustained_resolve_percent' => (int) env('CONTAINER_CPU_SUSTAINED_RESOLVE_PERCENT', 40),
+        'cpu_sustained_minutes' => (int) env('CONTAINER_CPU_SUSTAINED_MINUTES', 15),
+        'memory_badge_percent' => (int) env('CONTAINER_MEMORY_BADGE_PERCENT', 80),
+        'stale_minutes' => (int) env('CONTAINER_STALE_MINUTES', 3),
+    ],
+
     // Server resource thresholds — used by ServerHealthDetector to create SERVER_HEALTH
     // Insights when a server metric crosses a warning or critical boundary.
     // These Insights are then picked up automatically by SeoAlertService.
@@ -498,5 +831,29 @@ return [
         'load_warning' => (float) env('SERVER_LOAD_WARNING', 0.85),
         'load_critical' => (float) env('SERVER_LOAD_CRITICAL', 1.0),
         'load_cores_default' => (int) env('SERVER_LOAD_CORES_DEFAULT', 0),
+    ],
+
+    // Heartbeats: pings reported by scheduled tasks and backups.
+    'heartbeats' => [
+        // A backup smaller than this fraction of the median of its last five
+        // successful runs is flagged: the run "succeeded" but produced almost
+        // nothing, which is how an empty dump slips through unnoticed.
+        'backup_size_drop_ratio' => (float) env('HEARTBEAT_BACKUP_SIZE_DROP_RATIO', 0.5),
+
+        // Ping history is kept this many days (heartbeats:prune-pings).
+        'ping_retention_days' => (int) env('HEARTBEAT_PING_RETENTION_DAYS', 90),
+    ],
+
+    // CMP detector — extra paths to try when the homepage does not load any
+    // ad script. A site that serves ads only on some pages (never on its
+    // marketing home) makes a "no CMP" verdict on `/` unfounded. Set
+    // CMP_PROBE_PATHS to a JSON map of domain => paths, e.g.
+    // {"brand-example.com":["/tools/"]}. Empty or invalid JSON means no extra paths.
+    'cmp' => [
+        'probe_paths' => (function (): array {
+            $decoded = json_decode((string) env('CMP_PROBE_PATHS', ''), true);
+
+            return is_array($decoded) ? $decoded : [];
+        })(),
     ],
 ];

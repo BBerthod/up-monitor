@@ -6,6 +6,7 @@ use App\Enums\FunctionalCheckType;
 use App\Jobs\RunFunctionalCheck;
 use App\Models\FunctionalCheck;
 use App\Models\Monitor;
+use App\Services\FunctionalCheckService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\Rule;
@@ -31,7 +32,7 @@ class FunctionalCheckController extends Controller
         return back()->with('success', 'Functional check created.');
     }
 
-    public function update(Request $request, Monitor $monitor, FunctionalCheck $functionalCheck): RedirectResponse
+    public function update(Request $request, Monitor $monitor, FunctionalCheck $functionalCheck, FunctionalCheckService $service): RedirectResponse
     {
         $this->authorize('update', $monitor);
         abort_if($functionalCheck->monitor_id !== $monitor->id, 403);
@@ -49,13 +50,20 @@ class FunctionalCheckController extends Controller
 
         $functionalCheck->update($validated);
 
+        if (! $functionalCheck->is_enabled) {
+            $service->closeOpenIncidents($functionalCheck);
+        }
+
         return back()->with('success', 'Functional check updated.');
     }
 
-    public function destroy(Monitor $monitor, FunctionalCheck $functionalCheck): RedirectResponse
+    public function destroy(Monitor $monitor, FunctionalCheck $functionalCheck, FunctionalCheckService $service): RedirectResponse
     {
         $this->authorize('update', $monitor);
         abort_if($functionalCheck->monitor_id !== $monitor->id, 403);
+
+        // Before delete(): the incidents FK is nullOnDelete and would lose the link.
+        $service->closeOpenIncidents($functionalCheck);
 
         $functionalCheck->delete();
 

@@ -142,4 +142,33 @@ class SendNtfyNotificationTest extends TestCase
 
         Http::assertNotSent(fn (Request $request): bool => str_contains($request->url(), '169.254.169.254'));
     }
+
+    public function test_dns_answer_changing_after_validation_is_not_followed(): void
+    {
+        // First lookup (A + AAAA) is public, every later one points at an internal address.
+        $calls = 0;
+        UrlSafetyValidator::setResolver(static function (string $host, int $type) use (&$calls): array {
+            if ($type === DNS_A) {
+                $calls++;
+            }
+
+            return $type === DNS_A ? [['ip' => $calls === 1 ? '93.184.216.34' : '10.0.0.5']] : [];
+        });
+
+        $reached = false;
+        Http::fake(function () use (&$reached) {
+            $reached = true;
+
+            return Http::response('ok');
+        });
+        $channel = NotificationChannel::factory()->ntfy(oncall: false)->create();
+
+        try {
+            $this->runJob($channel, 'down');
+        } catch (\Throwable) {
+            // A refused connection may surface as an exception.
+        }
+
+        $this->assertFalse($reached);
+    }
 }

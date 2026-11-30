@@ -5,6 +5,7 @@ namespace App\Jobs\Notifications;
 use App\Models\Insight;
 use App\Models\NotificationChannel;
 use App\Support\CircuitBreaker;
+use App\Support\SafeHttp;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -31,6 +32,9 @@ class SendInsightAlert implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    // A declared default also covers jobs serialized before event kinds existed.
+    public string $kind = 'alert';
+
     public int $tries = 3;
 
     public int $timeout = 30;
@@ -38,6 +42,7 @@ class SendInsightAlert implements ShouldQueue
     public array $backoff = [30, 60, 120];
 
     /**
+     * @param  'alert'|'reminder'|'recovery'  $kind
      * @param  string|null  $titleOverride  Title to display instead of the insight's own
      *                                      title (e.g. a "[Priority]" prefixed variant). Passed as a scalar because
      *                                      SerializesModels reloads $insight from the DB at execution time, which would
@@ -47,7 +52,9 @@ class SendInsightAlert implements ShouldQueue
         public readonly NotificationChannel $channel,
         public readonly Insight $insight,
         public readonly ?string $titleOverride = null,
+        string $kind = 'alert',
     ) {
+        $this->kind = $kind;
         $this->onQueue('notifications');
     }
 
@@ -69,6 +76,16 @@ class SendInsightAlert implements ShouldQueue
     private function title(): string
     {
         return $this->titleOverride ?? $this->insight->title;
+    }
+
+    private function color(): string
+    {
+        return $this->kind === 'recovery' ? '#16a34a' : $this->insight->severity->color();
+    }
+
+    private function severityLabel(): string
+    {
+        return $this->kind === 'recovery' ? 'Résolu' : $this->insight->severity->label();
     }
 
     public function handle(): void
@@ -133,13 +150,13 @@ class SendInsightAlert implements ShouldQueue
             return;
         }
 
-        $color = $this->insight->severity->color();
+        $color = $this->color();
         $fields = $this->buildSlackFields();
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'attachments' => [[
                 'color' => $color,
-                'blocks' => [
+                'blocks' => array_merge([
                     [
                         'type' => 'header',
                         'text' => ['type' => 'plain_text', 'text' => $this->title(), 'emoji' => true],
@@ -148,6 +165,7 @@ class SendInsightAlert implements ShouldQueue
                         'type' => 'section',
                         'fields' => $fields,
                     ],
+                ], $this->kind === 'recovery' ? [] : [
                     [
                         'type' => 'section',
                         'text' => [
@@ -155,7 +173,7 @@ class SendInsightAlert implements ShouldQueue
                             'text' => '<'.$this->fixUrl().'|Fix with Claude →>',
                         ],
                     ],
-                ],
+                ]),
             ]],
         ])->throw();
     }
@@ -171,17 +189,18 @@ class SendInsightAlert implements ShouldQueue
         }
 
         // Discord requires color as a decimal integer (not hex string).
-        $colorHex = ltrim($this->insight->severity->color(), '#');
+        $colorHex = ltrim($this->color(), '#');
         $colorInt = (int) hexdec($colorHex);
 
-        Http::timeout(10)->post($webhookUrl, [
+        SafeHttp::client()->timeout(10)->post($webhookUrl, [
             'content' => $this->title(),
-            'embeds' => [[
+            'embeds' => [array_merge($this->kind === 'recovery' ? [] : [
                 'title' => 'Fix with Claude →',
                 'url' => $this->fixUrl(),
+            ], [
                 'color' => $colorInt,
                 'fields' => $this->buildDiscordFields(),
-            ]],
+            ])],
         ])->throw();
     }
 
@@ -195,18 +214,20 @@ class SendInsightAlert implements ShouldQueue
             return;
         }
 
-        Http::timeout(10)->post($url, [
-            'event' => 'insight.alert',
+        SafeHttp::client()->timeout(10)->post($url, [
+            'event' => 'insight.'.$this->kind,
             'message' => $this->title(),
             'insight' => [
                 'id' => $this->insight->id,
                 'site' => $this->insight->site,
                 'type' => $this->insight->type->value,
-                'severity' => $this->insight->severity->value,
+                'severity' => $this->kind === 'recovery' ? 'resolved' : $this->insight->severity->value,
                 'title' => $this->title(),
                 'payload' => $this->insight->payload,
                 'detected_at' => $this->insight->detected_at?->toIso8601String(),
-                'fix_url' => $this->fixUrl(),
+                ...($this->kind === 'recovery' ? [
+                    'acknowledged_at' => $this->insight->acknowledged_at?->toIso8601String(),
+                ] : ['fix_url' => $this->fixUrl()]),
             ],
         ])->throw();
     }
@@ -229,7 +250,7 @@ class SendInsightAlert implements ShouldQueue
             return;
         }
 
-        $severityLabel = htmlspecialchars($this->insight->severity->label(), ENT_QUOTES, 'UTF-8');
+        $severityLabel = htmlspecialchars($this->severityLabel(), ENT_QUOTES, 'UTF-8');
         $typeLabel = htmlspecialchars($this->insight->type->label(), ENT_QUOTES, 'UTF-8');
         $site = htmlspecialchars($this->insight->site, ENT_QUOTES, 'UTF-8');
         $title = htmlspecialchars($this->title(), ENT_QUOTES, 'UTF-8');
@@ -243,8 +264,13 @@ class SendInsightAlert implements ShouldQueue
             ."<b>Site:</b> {$site}\n"
             ."<b>Type:</b> {$typeLabel}\n"
             ."<b>Severity:</b> {$severityLabel}\n"
-            .$extraLine
-            ."\n<a href=\"{$fixUrl}\">Fix with Claude &rarr;</a>";
+            .$extraLine;
+
+        if ($this->kind === 'recovery') {
+            $text = '✅ '.$text;
+        } else {
+            $text .= "\n<a href=\"{$fixUrl}\">Fix with Claude &rarr;</a>";
+        }
 
         $response = Http::timeout(10)->post(
             "https://api.telegram.org/bot{$botToken}/sendMessage",
@@ -283,7 +309,7 @@ class SendInsightAlert implements ShouldQueue
         }
 
         \Illuminate\Support\Facades\Mail::to($recipients)
-            ->send(new \App\Mail\InsightAlertMail($this->insight, $this->title()));
+            ->send(new \App\Mail\InsightAlertMail($this->insight, $this->title(), $this->kind));
     }
 
     /**
@@ -298,7 +324,7 @@ class SendInsightAlert implements ShouldQueue
         $fields = [
             ['type' => 'mrkdwn', 'text' => "*Site:*\n{$this->insight->site}"],
             ['type' => 'mrkdwn', 'text' => "*Type:*\n{$this->insight->type->label()}"],
-            ['type' => 'mrkdwn', 'text' => "*Severity:*\n{$this->insight->severity->label()}"],
+            ['type' => 'mrkdwn', 'text' => "*Severity:*\n{$this->severityLabel()}"],
         ];
 
         if ($impacted = $this->impactedSitesField()) {
@@ -325,7 +351,7 @@ class SendInsightAlert implements ShouldQueue
         $fields = [
             ['name' => 'Site',     'value' => $this->insight->site,                    'inline' => true],
             ['name' => 'Type',     'value' => $this->insight->type->label(),            'inline' => true],
-            ['name' => 'Severity', 'value' => $this->insight->severity->label(),        'inline' => true],
+            ['name' => 'Severity', 'value' => $this->severityLabel(),                        'inline' => true],
         ];
 
         if ($impacted = $this->impactedSitesField()) {
