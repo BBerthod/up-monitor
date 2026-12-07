@@ -627,6 +627,40 @@ Errors: 401 without authentication, 403 without the capability or for another te
 site, 404 for a missing site, 422 for invalid input (including unknown markets or
 URLs outside the site's domains).
 
+A site holds at most `monitoring.keyword_serp.weekly_cap_per_site` (100) active
+keywords; keywords in the `paused` tier hold no slot. An import that needs more
+slots than are left returns 422.
+
+---
+
+## Update a Tracked Keyword
+
+```
+PATCH /sites/{site}/tracked-keywords/{trackedKeyword}
+```
+
+Requires a Bearer token with `keywords:write` and a site belonging to the user's team.
+
+| Field | Type | Required | Description |
+|-------|------|----------|-------------|
+| `tier` | string | yes | `daily`, `weekly`, `monthly`, `paused` |
+
+**Request:**
+```json
+{"tier":"paused"}
+```
+
+**Response (200):** `{data: {...}}`, the keyword with the same fields as the list.
+
+Pausing a keyword frees its active slot for the next import. Moving a paused
+keyword back to `daily`, `weekly` or `monthly` takes a slot again and returns 422
+when the site has none left, with the import's message. The tier is locked, as
+when it is changed in the interface, so the tier planner leaves it alone.
+
+Errors: 401 without authentication, 403 without the capability or for another team's
+site, 404 for a missing site or a keyword of another site, 422 for an unknown tier
+or a full quota.
+
 ---
 
 ## Read-only Keyword SEO

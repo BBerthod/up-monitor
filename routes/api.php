@@ -27,6 +27,7 @@ use App\Http\Controllers\Api\SiteSeoBriefApiController;
 use App\Http\Controllers\Api\SiteSeoDailyApiController;
 use App\Http\Controllers\Api\StatusPageApiController;
 use App\Http\Controllers\Api\TrackedKeywordImportController;
+use App\Http\Controllers\Api\TrackedKeywordUpdateController;
 use App\Http\Controllers\Api\TrackedPageMetricsApiController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\PushSubscriptionController;
@@ -118,6 +119,7 @@ Route::middleware(['auth:sanctum', RequireDeclaredTokenAbility::class])->group(f
     Route::get('/sites/{site}/kpis', [SiteApiController::class, 'kpis'])->name('api.sites.kpis');
 
     Route::post('/sites/{site}/tracked-keywords/import', TrackedKeywordImportController::class)->name('api.sites.tracked-keywords.import')->middleware('ability:keywords:write');
+    Route::patch('/sites/{site}/tracked-keywords/{trackedKeyword}', TrackedKeywordUpdateController::class)->whereNumber('trackedKeyword')->name('api.sites.tracked-keywords.update')->middleware('ability:keywords:write');
     Route::get('/sites/{site}/index-states', [TrackedPageMetricsApiController::class, 'indexStates'])->name('api.sites.index-states.index')->middleware('ability:seo:read');
     Route::get('/sites/{site}/url-crux', [TrackedPageMetricsApiController::class, 'crux'])->name('api.sites.url-crux.index')->middleware('ability:seo:read');
     Route::get('/sites/{site}/backlinks', [TrackedPageMetricsApiController::class, 'backlinks'])->name('api.sites.backlinks.index')->middleware('ability:seo:read');

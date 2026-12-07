@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Contracts\MonitorChecker;
+use App\DTOs\CheckResult;
 use App\Enums\CheckStatus;
 use App\Enums\IncidentCause;
 use App\Enums\IncidentSeverity;
@@ -20,6 +21,9 @@ use Illuminate\Support\Facades\Cache;
 
 class CheckService
 {
+    /** Network error detail type of a timeout incident opened by slow responses, not by curl. */
+    private const SLOW_RESPONSE_DETAIL = 'slow_response';
+
     private array $checkers = [];
 
     public function __construct(
@@ -28,9 +32,37 @@ class CheckService
 
     public function check(Monitor $monitor): MonitorCheck
     {
-        $checker = $this->resolveChecker($monitor->type ?? MonitorType::HTTP);
-        $result = $checker->check($monitor);
+        return $this->record($monitor, $this->probe($monitor));
+    }
 
+    /**
+     * Run the monitor's checker without recording anything.
+     */
+    public function probe(Monitor $monitor): CheckResult
+    {
+        return $this->resolveChecker($monitor->type ?? MonitorType::HTTP)->check($monitor);
+    }
+
+    /**
+     * Whether a failed result must be re-checked before it is recorded.
+     *
+     * Only HTTP monitors with no open availability incident are confirmed: a
+     * monitor already down keeps its current behaviour. $attempt is the number
+     * of re-checks already run for this failure.
+     */
+    public function shouldConfirmFailure(Monitor $monitor, CheckResult $result, int $attempt): bool
+    {
+        return $result->status !== CheckStatus::UP
+            && ($monitor->type ?? MonitorType::HTTP) === MonitorType::HTTP
+            && $attempt < (int) config('monitoring.availability_confirmation.retries', 2)
+            && ! $monitor->incidents()->availability()->whereNull('resolved_at')->exists();
+    }
+
+    /**
+     * Persist a check result, then open, notify or resolve incidents.
+     */
+    public function record(Monitor $monitor, CheckResult $result): MonitorCheck
+    {
         $check = MonitorCheck::create([
             'monitor_id' => $monitor->id,
             'status' => $result->status,
@@ -89,7 +121,17 @@ class CheckService
                             // cause is more stable and avoids noise from transient error types.
                             // We do NOT reset down_notified_at (if it already alerted, no re-alert;
                             // if it never alerted, the threshold logic on subsequent checks handles it).
-                            $recentlyResolved->update(['resolved_at' => null]);
+                            // Same for the body excerpt and the network error detail: kept, only
+                            // filled if the first failure had none. A slow-response detail is no
+                            // network error, so a real one from this failure replaces it.
+                            $keptDetail = $recentlyResolved->network_error_detail;
+                            $recentlyResolved->update([
+                                'resolved_at' => null,
+                                'response_body_excerpt' => $recentlyResolved->response_body_excerpt ?? $result->responseBodyExcerpt,
+                                'network_error_detail' => ($keptDetail['type'] ?? null) === self::SLOW_RESPONSE_DETAIL
+                                    ? ($result->networkErrorDetail ?? $keptDetail)
+                                    : ($keptDetail ?? $result->networkErrorDetail),
+                            ]);
                             $incident = $recentlyResolved;
 
                             // We DO fire IncidentCreated on reopen (unlike notifications, which
@@ -116,6 +158,8 @@ class CheckService
                             'started_at' => now(),
                             'cause' => $result->cause,
                             'severity' => $this->resolveSeverity($result->cause),
+                            'response_body_excerpt' => $result->responseBodyExcerpt,
+                            'network_error_detail' => $result->networkErrorDetail,
                         ]);
 
                         event(new IncidentCreated($incident));
@@ -303,11 +347,22 @@ class CheckService
                 ->exists();
 
             if (! $hasActiveIncident) {
+                // The monitor answers, so there is no curl error to keep: the detail
+                // says what opened this timeout incident instead.
                 $incident = MonitorIncident::create([
                     'monitor_id' => $monitor->id,
                     'started_at' => now(),
                     'cause' => IncidentCause::TIMEOUT,
                     'severity' => IncidentSeverity::CRITICAL,
+                    'network_error_detail' => [
+                        'type' => self::SLOW_RESPONSE_DETAIL,
+                        'errno' => null,
+                        'message' => sprintf(
+                            'Last 3 checks took %s ms, over the critical threshold of %d ms',
+                            $recentChecks->implode(', '),
+                            $monitor->critical_threshold_ms,
+                        ),
+                    ],
                 ]);
                 event(new IncidentCreated($incident));
                 MetricsService::invalidateCache($monitor->team_id);

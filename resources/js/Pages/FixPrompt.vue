@@ -17,12 +17,22 @@ interface RepoContext {
     app_name: string | null
 }
 
+// What failed when no HTTP response came back (timeout, DNS, refused, TLS…).
+interface NetworkErrorDetail {
+    type: string
+    errno: number | null
+    message: string
+    timings_ms?: Partial<Record<'namelookup' | 'connect' | 'appconnect' | 'total', number>>
+}
+
 const props = defineProps<{
     kind: 'incident' | 'insight'
     title: string
     prompt: string
     site: string
     repo: RepoContext | null
+    responseBodyExcerpt?: string | null
+    networkErrorDetail?: NetworkErrorDetail | null
     [key: string]: unknown
 }>()
 
@@ -38,6 +48,19 @@ const copyPrompt = async () => {
     } catch {
         // Fallback: silently ignore
     }
+}
+
+// Plain-text rendering of the network error detail for the <pre> block.
+const networkErrorText = (detail: NetworkErrorDetail): string => {
+    const lines = [detail.errno !== null ? `${detail.type} (curl ${detail.errno})` : detail.type, detail.message]
+    const labels = { namelookup: 'DNS', connect: 'connect', appconnect: 'TLS', total: 'total' } as const
+    const timings = detail.timings_ms
+        ? (Object.keys(labels) as (keyof typeof labels)[])
+            .filter((phase) => detail.timings_ms?.[phase] !== undefined)
+            .map((phase) => `${labels[phase]} ${detail.timings_ms?.[phase]} ms`)
+        : []
+    if (timings.length) lines.push(timings.join(' · '))
+    return lines.join('\n')
 }
 
 const backHref = props.kind === 'incident'
@@ -145,6 +168,18 @@ const copyCommand = async () => {
                 <Bouton taille="petit" class="shrink-0" @click="copyCommand">
                     {{ copiedCommand ? 'Copied!' : 'Copy command' }}
                 </Bouton>
+            </div>
+
+            <!-- 5xx response body excerpt: what the failing server said (first 2 KB, plain text) -->
+            <div v-if="responseBodyExcerpt" class="mb-5">
+                <p class="text-xs font-semibold uppercase tracking-wider text-texte mb-1">Response body (5xx, first 2 KB)</p>
+                <pre class="font-mono text-xs text-texte bg-zinc-900 rounded-lg p-4 whitespace-pre-wrap break-words border border-white/5 max-h-64 overflow-y-auto">{{ responseBodyExcerpt }}</pre>
+            </div>
+
+            <!-- Network error detail: why no HTTP response came back (type, curl message, timings) -->
+            <div v-if="networkErrorDetail" class="mb-5">
+                <p class="text-xs font-semibold uppercase tracking-wider text-texte mb-1">Network error (no HTTP response)</p>
+                <pre class="font-mono text-xs text-texte bg-zinc-900 rounded-lg p-4 whitespace-pre-wrap break-words border border-white/5 max-h-64 overflow-y-auto">{{ networkErrorText(networkErrorDetail) }}</pre>
             </div>
 
             <!-- Prompt block -->

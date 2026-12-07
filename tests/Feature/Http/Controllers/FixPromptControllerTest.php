@@ -84,6 +84,43 @@ class FixPromptControllerTest extends TestCase
         );
     }
 
+    public function test_incident_fix_page_shows_response_body_excerpt(): void
+    {
+        $user = $this->createUserWithTeam();
+        $monitor = Monitor::factory()->create(['team_id' => $user->team_id, 'url' => 'https://example.com']);
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $monitor->id,
+            'cause' => IncidentCause::STATUS_CODE,
+            'response_body_excerpt' => '{"status":"error","failed":["redis"]}',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('incidents.fix', $incident))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('FixPrompt')
+                ->where('responseBodyExcerpt', '{"status":"error","failed":["redis"]}'));
+    }
+
+    public function test_incident_fix_page_shows_network_error_detail(): void
+    {
+        $user = $this->createUserWithTeam();
+        $monitor = Monitor::factory()->create(['team_id' => $user->team_id, 'url' => 'https://example.com']);
+        $detail = ['type' => 'dns', 'errno' => 6, 'message' => 'cURL error 6: Could not resolve host: example.com'];
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $monitor->id,
+            'cause' => IncidentCause::ERROR,
+            'network_error_detail' => $detail,
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('incidents.fix', $incident))
+            ->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('FixPrompt')
+                ->where('networkErrorDetail', $detail));
+    }
+
     public function test_incident_fix_requires_auth(): void
     {
         $team = Team::factory()->create();

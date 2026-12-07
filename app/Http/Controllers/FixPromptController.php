@@ -50,6 +50,8 @@ class FixPromptController extends Controller
             'severityLabel' => $incident->severity?->label(),
             'startedAt' => $incident->started_at?->toIso8601String(),
             'resolvedAt' => $incident->resolved_at?->toIso8601String(),
+            'responseBodyExcerpt' => $incident->response_body_excerpt,
+            'networkErrorDetail' => $incident->network_error_detail,
         ]);
     }
 

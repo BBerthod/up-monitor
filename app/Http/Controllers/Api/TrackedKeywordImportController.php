@@ -29,16 +29,16 @@ class TrackedKeywordImportController extends Controller
                 $known[$existing->market.'|'.TrackedKeyword::matchKey($existing->keyword)] ??= $existing;
             }
 
-            // Same active-keyword cap as GSC seeding, checked under the site lock; new and reactivated keywords take a slot.
+            // Active-keyword cap, checked under the site lock; paused keywords hold no slot, new and reactivated keywords take one.
             $activating = [];
             foreach ($data['keywords'] as $entry) {
                 $key = $entry['market'].'|'.TrackedKeyword::matchKey($entry['keyword']);
-                if (! ($known[$key]->active ?? false)) {
+                if (! isset($known[$key]) || (! $known[$key]->active && $known[$key]->tier !== 'paused')) {
                     $activating[$key] = true;
                 }
             }
             $cap = (int) config('monitoring.keyword_serp.weekly_cap_per_site', 100);
-            $left = max(0, $cap - $site->trackedKeywords()->where('active', true)->count());
+            $left = max(0, $cap - $site->trackedKeywords()->where('active', true)->where('tier', '!=', 'paused')->count());
             if (count($activating) > $left) {
                 throw ValidationException::withMessages(['keywords' => sprintf(
                     'A site can have at most %d active keywords: this import needs %d more, %d left.', $cap, count($activating), $left,

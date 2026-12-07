@@ -43,6 +43,7 @@ class RestrictedTokenAccessTest extends TestCase
         'GET api/sites/{site}/serp/competitors' => ['seo:read'],
         'GET api/sites/{site}/tracked-keywords' => ['seo:read'],
         'POST api/sites/{site}/tracked-keywords/import' => ['keywords:write'],
+        'PATCH api/sites/{site}/tracked-keywords/{trackedKeyword}' => ['keywords:write'],
         'GET api/sites/{site}/url-crux' => ['seo:read'],
         'GET api/tracked-keywords/{trackedKeyword}/history' => ['seo:read'],
         'GET api/tracked-keywords/{trackedKeyword}/serp/latest' => ['seo:read'],

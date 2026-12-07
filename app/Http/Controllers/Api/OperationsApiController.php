@@ -260,6 +260,8 @@ class OperationsApiController extends Controller
                 'is_open' => $i->resolved_at === null,
                 'duration_minutes' => $i->started_at ? (int) $i->started_at->diffInMinutes($end, true) : null,
                 'notes' => $i->notes,
+                'response_body_excerpt' => $i->response_body_excerpt,
+                'network_error_detail' => $i->network_error_detail,
             ];
         })->values();
 

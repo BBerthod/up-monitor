@@ -167,6 +167,18 @@ return [
     // and prevents notification spam. Set to 0 to disable (every failure = new incident).
     'flap_window_minutes' => (int) env('FLAP_WINDOW_MINUTES', 10),
 
+    // Availability failure confirmation (HTTP monitors only). When a check fails
+    // while the monitor has no open availability incident, RunCheck re-checks it
+    // `retries` times, `delay_seconds` apart, before recording the failure: one
+    // successful re-check records the monitor UP (no incident, no alert). Each
+    // re-check is a delayed RunCheck job, so no worker sleeps in between.
+    // alert_after_failures still applies after the incident is opened. 0 retries
+    // disables the confirmation.
+    'availability_confirmation' => [
+        'retries' => (int) env('MONITOR_CONFIRMATION_RETRIES', 2),
+        'delay_seconds' => (int) env('MONITOR_CONFIRMATION_DELAY_SECONDS', 10),
+    ],
+
     // Notification flap dampening. Distinct from flap_window_minutes above, which
     // collapses incident *rows*. This only mutes down/up *alerts* when a monitor
     // opens many incidents in a longer window (e.g. timeout → recover → timeout

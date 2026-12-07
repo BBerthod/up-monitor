@@ -27,6 +27,8 @@ class MonitorIncident extends Model
         'cause',
         'severity',
         'notes',
+        'response_body_excerpt',
+        'network_error_detail',
     ];
 
     protected $casts = [
@@ -35,6 +37,7 @@ class MonitorIncident extends Model
         'started_at' => 'datetime',
         'resolved_at' => 'datetime',
         'down_notified_at' => 'datetime',
+        'network_error_detail' => 'array',
     ];
 
     public function monitor(): BelongsTo

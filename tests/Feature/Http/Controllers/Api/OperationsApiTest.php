@@ -144,6 +144,32 @@ class OperationsApiTest extends TestCase
         $this->getJson('/api/incidents?hours=24')->assertOk()->assertJsonCount(2, 'data');
     }
 
+    public function test_incidents_endpoint_exposes_response_body_excerpt(): void
+    {
+        $monitor = $this->aliveMonitor();
+        $body = '{"status":"error","failed":["scheduler"]}';
+        MonitorIncident::factory()->create(['monitor_id' => $monitor->id, 'response_body_excerpt' => $body]);
+        MonitorIncident::factory()->create(['monitor_id' => $monitor->id, 'started_at' => now()->subHours(3)]);
+
+        $this->getJson('/api/incidents')
+            ->assertOk()
+            ->assertJsonPath('data.0.response_body_excerpt', $body)
+            ->assertJsonPath('data.1.response_body_excerpt', null);
+    }
+
+    public function test_incidents_endpoint_exposes_network_error_detail(): void
+    {
+        $monitor = $this->aliveMonitor();
+        $detail = ['type' => 'timeout', 'errno' => 28, 'message' => 'cURL error 28: Operation timed out', 'timings_ms' => ['namelookup' => 12, 'connect' => 46, 'appconnect' => 0, 'total' => 10001]];
+        MonitorIncident::factory()->create(['monitor_id' => $monitor->id, 'network_error_detail' => $detail]);
+        MonitorIncident::factory()->create(['monitor_id' => $monitor->id, 'started_at' => now()->subHours(3)]);
+
+        $this->getJson('/api/incidents')
+            ->assertOk()
+            ->assertJsonPath('data.0.network_error_detail', $detail)
+            ->assertJsonPath('data.1.network_error_detail', null);
+    }
+
     public function test_incidents_of_other_teams_are_not_visible(): void
     {
         $other = Monitor::factory()->create();

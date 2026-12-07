@@ -7,9 +7,14 @@ use App\Enums\IncidentCause;
 use App\Models\Monitor;
 use App\Models\Team;
 use App\Services\Checkers\HttpChecker;
+use App\Support\UrlSafetyValidator;
+use GuzzleHttp\Exception\ConnectException as GuzzleConnectException;
+use GuzzleHttp\Exception\RequestException as GuzzleRequestException;
+use GuzzleHttp\Psr7\Request as PsrRequest;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 class HttpCheckerTest extends TestCase
@@ -222,6 +227,40 @@ class HttpCheckerTest extends TestCase
         $this->assertEquals(IncidentCause::TIMEOUT, $result->cause);
     }
 
+    /**
+     * @return array<string, array{0: string, 1: ?int, 2: IncidentCause}>
+     */
+    public static function connectionFailureCauses(): array
+    {
+        return [
+            'curl errno 28, "timed out"' => ['cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received', 28, IncidentCause::TIMEOUT],
+            'no errno, "timeout" in message' => ['Connection timeout', null, IncidentCause::TIMEOUT],
+            'curl errno 6, DNS' => ['cURL error 6: Could not resolve host: example.com', 6, IncidentCause::ERROR],
+        ];
+    }
+
+    #[DataProvider('connectionFailureCauses')]
+    public function test_connection_failure_cause_follows_network_error_type(string $message, ?int $errno, IncidentCause $cause): void
+    {
+        Http::fake(function () use ($message, $errno) {
+            $previous = $errno === null
+                ? null
+                : new GuzzleConnectException($message, new PsrRequest('GET', 'https://example.com/'), null, ['errno' => $errno]);
+
+            throw new ConnectionException($message, 0, $previous);
+        });
+
+        $monitor = Monitor::factory()->for(Team::factory()->create())->create([
+            'url' => 'https://example.com/',
+            'expected_status_code' => 200,
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertEquals(CheckStatus::DOWN, $result->status);
+        $this->assertSame($cause, $result->cause);
+    }
+
     // ──────────────────────────────────────────────────
     // SSRF guard
     // ──────────────────────────────────────────────────
@@ -240,6 +279,30 @@ class HttpCheckerTest extends TestCase
         $this->assertEquals(0, $result->responseTimeMs);
         $this->assertEquals(IncidentCause::ERROR, $result->cause);
         $this->assertStringContainsString('private', strtolower($result->errorMessage));
+        $this->assertSame([
+            'type' => 'unsafe_url',
+            'errno' => null,
+            'message' => 'URL is not safe: http://192.168.1.1/ (IP 192.168.1.1 is in a blocked range (192.168.0.0/255.255.0.0))',
+        ], $result->networkErrorDetail);
+    }
+
+    public function test_unresolved_host_keeps_a_dns_network_error_detail(): void
+    {
+        UrlSafetyValidator::setResolver(static fn (string $host, int $type): array => []);
+        $team = Team::factory()->create();
+        $monitor = Monitor::factory()->for($team)->create([
+            'url' => 'https://example.com/health?token=secret',
+            'expected_status_code' => 200,
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertSame(IncidentCause::ERROR, $result->cause);
+        $this->assertSame([
+            'type' => 'dns',
+            'errno' => null,
+            'message' => "URL is not safe: https://example.com/health (hostname 'example.com' did not resolve to any address)",
+        ], $result->networkErrorDetail);
     }
 
     // ──────────────────────────────────────────────────
@@ -434,5 +497,178 @@ class HttpCheckerTest extends TestCase
 
         $this->assertEquals(CheckStatus::DOWN, $result->status);
         $this->assertNull($result->statusCode);
+    }
+
+    // ──────────────────────────────────────────────────
+    // 5xx response body excerpt
+    // ──────────────────────────────────────────────────
+
+    public function test_5xx_response_keeps_body_excerpt(): void
+    {
+        $body = '{"status":"error","checks":{"database":"ok","redis":"failed"}}';
+        Http::fake(['https://example.com/*' => Http::response($body, 503, ['Content-Type' => 'application/json'])]);
+
+        $monitor = Monitor::factory()->for(Team::factory())->create([
+            'url' => 'https://example.com/api/health',
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertEquals(CheckStatus::DOWN, $result->status);
+        $this->assertSame($body, $result->responseBodyExcerpt);
+    }
+
+    public static function nonServerErrorCodes(): array
+    {
+        return ['200' => [200], '302' => [302], '404' => [404]];
+    }
+
+    #[DataProvider('nonServerErrorCodes')]
+    public function test_2xx_3xx_and_4xx_responses_keep_no_body_excerpt(int $code): void
+    {
+        Http::fake(['https://example.com/*' => Http::response('{"status":"error"}', $code)]);
+
+        $monitor = Monitor::factory()->for(Team::factory())->create([
+            'url' => 'https://example.com/',
+            'expected_status_code' => 200,
+            'keyword' => null,
+            'follow_redirects' => false,
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertSame($code, $result->statusCode);
+        $this->assertNull($result->responseBodyExcerpt);
+    }
+
+    public function test_body_excerpt_is_truncated_to_2kb_of_valid_utf8(): void
+    {
+        // 'é' is two bytes: an odd prefix pushes the 2048-byte cut into the
+        // middle of a character, which must be dropped rather than split.
+        $body = 'x'.str_repeat('é', 3000);
+
+        $excerpt = HttpChecker::excerpt($body);
+
+        $this->assertLessThanOrEqual(HttpChecker::EXCERPT_BYTES, strlen($excerpt));
+        $this->assertSame(HttpChecker::EXCERPT_BYTES - 1, strlen($excerpt));
+        $this->assertTrue(mb_check_encoding($excerpt, 'UTF-8'));
+        $this->assertStringStartsWith('xéé', $excerpt);
+    }
+
+    public function test_body_excerpt_drops_invalid_bytes_and_empty_bodies(): void
+    {
+        $excerpt = HttpChecker::excerpt("Fatal\0 error \xC3\x28 here");
+
+        $this->assertTrue(mb_check_encoding($excerpt, 'UTF-8'));
+        $this->assertStringNotContainsString("\0", $excerpt);
+        $this->assertStringStartsWith('Fatal error', $excerpt);
+        $this->assertNull(HttpChecker::excerpt("  \n "));
+    }
+
+    // ──────────────────────────────────────────────────
+    // Network error detail (no HTTP response)
+    // ──────────────────────────────────────────────────
+
+    public function test_curl_timeout_keeps_type_errno_message_and_timings(): void
+    {
+        // Same shape as Laravel wrapping a Guzzle curl rejection: the Guzzle
+        // exception, with its handler context, is the previous exception.
+        $message = 'cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received (see https://curl.se/libcurl/c/libcurl-errors.html) for https://example.com/health?token=abc123';
+        Http::fake(function () use ($message) {
+            throw new ConnectionException($message, 0, new GuzzleConnectException(
+                $message,
+                new PsrRequest('GET', 'https://example.com/health?token=abc123'),
+                null,
+                ['errno' => 28, 'error' => 'Operation timed out', 'namelookup_time' => 0.0123, 'connect_time' => 0.0456, 'appconnect_time' => 0.0, 'total_time' => 10.0011],
+            ));
+        });
+
+        $monitor = Monitor::factory()->for(Team::factory())->create([
+            'url' => 'https://example.com/health',
+            'expected_status_code' => 200,
+        ]);
+
+        $detail = $this->checker->check($monitor)->networkErrorDetail;
+
+        $this->assertSame('timeout', $detail['type']);
+        $this->assertSame(28, $detail['errno']);
+        $this->assertSame(['namelookup' => 12, 'connect' => 46, 'appconnect' => 0, 'total' => 10001], $detail['timings_ms']);
+        $this->assertStringStartsWith('cURL error 28: Operation timed out', $detail['message']);
+        $this->assertStringEndsWith('for https://example.com/health', $detail['message']);
+        $this->assertStringNotContainsString('abc123', $detail['message']);
+    }
+
+    public function test_plain_connection_exception_keeps_detail_without_timings(): void
+    {
+        Http::fake(function () {
+            throw new ConnectionException('cURL error 6: Could not resolve host: example.com');
+        });
+
+        $monitor = Monitor::factory()->for(Team::factory())->create([
+            'url' => 'https://example.com/',
+            'expected_status_code' => 200,
+        ]);
+
+        $this->assertSame([
+            'type' => 'dns',
+            'errno' => 6,
+            'message' => 'cURL error 6: Could not resolve host: example.com',
+        ], $this->checker->check($monitor)->networkErrorDetail);
+    }
+
+    public static function networkErrors(): array
+    {
+        return [
+            'curl 7' => [7, 'cURL error 7: Failed to connect to example.com port 443', 'connection_refused'],
+            'curl 35' => [35, 'cURL error 35: OpenSSL SSL_connect: SSL_ERROR_SYSCALL', 'tls'],
+            'curl 60' => [60, 'cURL error 60: SSL certificate problem: certificate has expired', 'tls'],
+            'curl 52' => [52, 'cURL error 52: Empty reply from server', 'other'],
+            'message: refused' => [null, 'Connection refused', 'connection_refused'],
+            'message: timed out' => [null, 'Connection timed out', 'timeout'],
+            'message: unknown' => [null, 'Something odd happened', 'other'],
+        ];
+    }
+
+    #[DataProvider('networkErrors')]
+    public function test_network_error_type_comes_from_errno_then_message(?int $errno, string $message, string $type): void
+    {
+        $previous = $errno === null ? null : new GuzzleRequestException($message, new PsrRequest('GET', 'https://example.com/'), null, null, ['errno' => $errno]);
+
+        $detail = HttpChecker::networkErrorDetail(new ConnectionException($message, 0, $previous));
+
+        $this->assertSame($type, $detail['type']);
+    }
+
+    public function test_long_network_error_message_is_truncated(): void
+    {
+        $detail = HttpChecker::networkErrorDetail(new ConnectionException('cURL error 7: '.str_repeat('é', 1000)));
+
+        $this->assertSame(HttpChecker::NETWORK_ERROR_MESSAGE_CHARS, mb_strlen($detail['message']));
+        $this->assertTrue(mb_check_encoding($detail['message'], 'UTF-8'));
+        $this->assertSame('connection_refused', $detail['type']);
+    }
+
+    public static function httpResponseCodes(): array
+    {
+        return ['200' => [200], '503' => [503]];
+    }
+
+    #[DataProvider('httpResponseCodes')]
+    public function test_http_response_keeps_no_network_error_detail(int $code): void
+    {
+        Http::fake(['https://example.com/*' => Http::response('body', $code)]);
+
+        $monitor = Monitor::factory()->for(Team::factory())->create([
+            'url' => 'https://example.com/',
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        $result = $this->checker->check($monitor);
+
+        $this->assertSame($code, $result->statusCode);
+        $this->assertNull($result->networkErrorDetail);
     }
 }

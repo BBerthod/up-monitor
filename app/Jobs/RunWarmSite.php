@@ -13,6 +13,7 @@ use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Queue\MaxAttemptsExceededException;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
@@ -24,6 +25,13 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    /**
+     * Attempts are bounded by $tries, never by a retryUntil() deadline: a deadline set at
+     * dispatch counts the wait in the warming queue (one worker, runs of several minutes)
+     * and the retry_after delay of an interrupted attempt, so a job that waited too long
+     * failed with MaxAttemptsExceeded without ever running. Each attempt is bounded by
+     * $timeout, and the run itself stops at the time budget below.
+     */
     public int $tries = 2;
 
     public int $timeout = 600; // 10 min — covers sitemap index fetch + URL warming
@@ -52,14 +60,6 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         return (string) $this->warmSite->id;
     }
 
-    public function retryUntil(): \DateTime
-    {
-        $maxUrls = max(1, (int) $this->warmSite->max_urls);
-        $seconds = max(120, min(7200, $maxUrls * 15));
-
-        return now()->addSeconds($seconds);
-    }
-
     /**
      * Wall clock in float seconds, read through Carbon so a frozen test clock (and
      * Sleep::fake(syncWithCarbon: true)) drives the time budget.
@@ -81,16 +81,7 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         $startedAt = $this->clock();
 
         try {
-            $warmRun = WarmRun::create([
-                'warm_site_id' => $this->warmSite->id,
-                'status' => WarmRunStatus::RUNNING,
-                'urls_total' => 0,
-                'urls_hit' => 0,
-                'urls_miss' => 0,
-                'urls_error' => 0,
-                'avg_response_ms' => 0,
-                'started_at' => now(),
-            ]);
+            $warmRun = $this->startRun();
 
             $urls = $warmingService->resolveUrls($this->warmSite);
             $customHeaders = $this->warmSite->custom_headers ?? [];
@@ -258,6 +249,49 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
     }
 
     /**
+     * Open the run for this attempt. A run still RUNNING for the site was left by an
+     * attempt that was interrupted (worker killed, container restarted): holding the
+     * warming lock proves no attempt is alive, so the run is restarted from scratch
+     * instead of being left "running" next to a new one.
+     */
+    private function startRun(): WarmRun
+    {
+        $fresh = [
+            'status' => WarmRunStatus::RUNNING,
+            'urls_total' => 0,
+            'urls_hit' => 0,
+            'urls_miss' => 0,
+            'urls_error' => 0,
+            'avg_response_ms' => 0,
+            'verify_total' => null,
+            'verify_hit' => null,
+            'error_message' => null,
+            'started_at' => now(),
+            'completed_at' => null,
+        ];
+
+        $orphan = WarmRun::where('warm_site_id', $this->warmSite->id)
+            ->where('status', WarmRunStatus::RUNNING)
+            ->latest('id')
+            ->first();
+
+        if ($orphan === null) {
+            return WarmRun::create(['warm_site_id' => $this->warmSite->id] + $fresh);
+        }
+
+        Log::info('RunWarmSite: resuming a run left by an interrupted attempt', [
+            'warm_site_id' => $this->warmSite->id,
+            'warm_run_id' => $orphan->id,
+        ]);
+
+        // An attempt killed during the verification pass has already stored its URLs.
+        $orphan->urls()->delete();
+        $orphan->update($fresh);
+
+        return $orphan;
+    }
+
+    /**
      * Verification pass: re-request a random sample (min(10, warmed URLs)) of the URLs
      * warmed without error in this run and classify each response with the same
      * detectCacheStatus(). The first access of a URL is EXPIRED/MISS by construction,
@@ -307,22 +341,56 @@ class RunWarmSite implements ShouldBeUnique, ShouldQueue
         return $total > 0 ? [$total, $hit] : [null, null];
     }
 
+    /**
+     * Called once, when the last attempt is spent. A run is closed exactly once and
+     * nothing is duplicated:
+     *  - every attempt interrupted before finishing (MaxAttemptsExceeded: worker killed,
+     *    container restarted) is an infrastructure stop, not a site failure: the orphan
+     *    run is closed as failed, without a warming-failure notification;
+     *  - otherwise (exception from handle(), attempt timed out) the run of the last
+     *    attempt is the failed run and is the one notified; a new run is only created
+     *    when the attempt failed before opening one.
+     */
     public function failed(Throwable $e): void
     {
-        Log::error('RunWarmSite job failed', [
+        $interrupted = $e instanceof MaxAttemptsExceededException;
+
+        Log::log($interrupted ? 'warning' : 'error', 'RunWarmSite job failed', [
             'warm_site_id' => $this->warmSite->id,
             'warm_site_name' => $this->warmSite->name,
             'error' => $e->getMessage(),
         ]);
 
         try {
-            $run = WarmRun::create([
-                'warm_site_id' => $this->warmSite->id,
-                'status' => WarmRunStatus::FAILED,
-                'error_message' => $e->getMessage(),
-                'started_at' => now(),
-                'completed_at' => now(),
-            ]);
+            $run = WarmRun::where('warm_site_id', $this->warmSite->id)->latest('id')->first();
+
+            if ($interrupted) {
+                if ($run?->status === WarmRunStatus::RUNNING) {
+                    $run->update([
+                        'status' => WarmRunStatus::FAILED,
+                        'error_message' => 'Interrupted: every attempt was stopped before finishing (worker restarted).',
+                        'completed_at' => now(),
+                    ]);
+                }
+
+                return;
+            }
+
+            if ($run === null || $run->status === WarmRunStatus::COMPLETED) {
+                $run = WarmRun::create([
+                    'warm_site_id' => $this->warmSite->id,
+                    'status' => WarmRunStatus::FAILED,
+                    'error_message' => $e->getMessage(),
+                    'started_at' => now(),
+                    'completed_at' => now(),
+                ]);
+            } elseif ($run->status === WarmRunStatus::RUNNING) {
+                $run->update([
+                    'status' => WarmRunStatus::FAILED,
+                    'error_message' => $e->getMessage(),
+                    'completed_at' => now(),
+                ]);
+            }
 
             app(\App\Services\NotificationService::class)->notifyWarmingFailed($this->warmSite, $run);
         } catch (\Throwable $notifyError) {

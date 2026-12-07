@@ -14,5 +14,7 @@ readonly class CheckResult
         public ?\DateTime $sslExpiresAt = null,
         public ?string $errorMessage = null,
         public ?IncidentCause $cause = null,
+        public ?string $responseBodyExcerpt = null,
+        public ?array $networkErrorDetail = null,
     ) {}
 }

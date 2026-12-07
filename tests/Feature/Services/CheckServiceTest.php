@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Services;
 
+use App\DTOs\CheckResult;
 use App\Enums\CheckStatus;
 use App\Enums\IncidentCause;
 use App\Enums\MonitorMethod;
@@ -493,5 +494,210 @@ class CheckServiceTest extends TestCase
         $incident = $monitor->incidents()->latest('started_at')->first();
         $this->assertNotNull($incident, 'An incident should have been created on the first failure');
         $this->assertNotNull($incident->resolved_at, 'The incident should be resolved after recovery');
+    }
+
+    public function test_5xx_incident_stores_response_body_excerpt(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com/api/health',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+        $body = '{"status":"degraded","checks":{"scheduler":"stale"}}';
+
+        Http::fake(['example.com/*' => Http::response($body, 503)]);
+
+        $this->service->check($monitor);
+
+        $incident = MonitorIncident::where('monitor_id', $monitor->id)->sole();
+        $this->assertSame($body, $incident->response_body_excerpt);
+    }
+
+    public function test_long_5xx_body_is_stored_truncated(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        Http::fake(['example.com' => Http::response(str_repeat('€', 1000), 500)]);
+
+        $this->service->check($monitor);
+
+        $excerpt = MonitorIncident::where('monitor_id', $monitor->id)->sole()->response_body_excerpt;
+        $this->assertSame(2046, strlen($excerpt)); // 682 three-byte characters, cut on a boundary
+        $this->assertTrue(mb_check_encoding($excerpt, 'UTF-8'));
+    }
+
+    public function test_non_5xx_failure_stores_no_response_body(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        Http::fake(['example.com' => Http::response('Not here', 404)]);
+
+        $this->service->check($monitor);
+
+        $this->assertNull(MonitorIncident::where('monitor_id', $monitor->id)->sole()->response_body_excerpt);
+    }
+
+    public function test_200_response_stores_no_incident_nor_body(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        Http::fake(['example.com' => Http::response('{"status":"ok"}', 200)]);
+
+        $this->service->check($monitor);
+
+        $this->assertDatabaseMissing('monitor_incidents', ['monitor_id' => $monitor->id]);
+    }
+
+    public function test_connection_timeout_incident_stores_network_error_detail(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+        ]);
+
+        Http::fake(['example.com' => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received');
+        }]);
+
+        $this->service->check($monitor);
+
+        $detail = MonitorIncident::where('monitor_id', $monitor->id)->sole()->network_error_detail;
+        $this->assertSame('timeout', $detail['type']);
+        $this->assertSame(28, $detail['errno']);
+        $this->assertSame('cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received', $detail['message']);
+    }
+
+    public function test_slow_response_timeout_incident_stores_a_detail(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'critical_threshold_ms' => 500,
+        ]);
+        foreach ([600, 700] as $i => $ms) {
+            MonitorCheck::create([
+                'monitor_id' => $monitor->id,
+                'status' => CheckStatus::UP,
+                'response_time_ms' => $ms,
+                'status_code' => 200,
+                'checked_at' => now()->subMinutes(3 - $i),
+            ]);
+        }
+
+        // The monitor answers: no curl error, the timeout cause comes from the threshold.
+        $this->service->record($monitor, new CheckResult(status: CheckStatus::UP, responseTimeMs: 950, statusCode: 200));
+
+        $incident = MonitorIncident::where('monitor_id', $monitor->id)->sole();
+        $this->assertSame(IncidentCause::TIMEOUT, $incident->cause);
+        $this->assertSame([
+            'type' => 'slow_response',
+            'errno' => null,
+            'message' => 'Last 3 checks took 950, 700, 600 ms, over the critical threshold of 500 ms',
+        ], $incident->network_error_detail);
+    }
+
+    public function test_5xx_incident_stores_no_network_error_detail(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+            'keyword' => null,
+        ]);
+
+        Http::fake(['example.com' => Http::response('Service Unavailable', 503)]);
+
+        $this->service->check($monitor);
+
+        $this->assertNull(MonitorIncident::where('monitor_id', $monitor->id)->sole()->network_error_detail);
+    }
+
+    public function test_flap_reopen_keeps_the_first_network_error_detail(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+        ]);
+        MonitorCheck::factory()->create([
+            'monitor_id' => $monitor->id,
+            'status' => CheckStatus::UP,
+            'checked_at' => now()->subMinute(),
+        ]);
+        $first = ['type' => 'dns', 'errno' => 6, 'message' => 'cURL error 6: Could not resolve host: example.com'];
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $monitor->id,
+            'cause' => IncidentCause::ERROR,
+            'started_at' => now()->subMinutes(5),
+            'resolved_at' => now()->subMinutes(2),
+            'network_error_detail' => $first,
+        ]);
+
+        Http::fake(['example.com' => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received');
+        }]);
+
+        $this->service->check($monitor);
+
+        $incident->refresh();
+        $this->assertNull($incident->resolved_at, 'The flapping incident should be reopened');
+        $this->assertSame($first, $incident->network_error_detail);
+        $this->assertSame(1, MonitorIncident::where('monitor_id', $monitor->id)->count());
+    }
+
+    public function test_flap_reopen_of_a_slow_response_incident_keeps_the_network_error_detail(): void
+    {
+        $monitor = Monitor::factory()->create([
+            'url' => 'https://example.com',
+            'method' => MonitorMethod::GET,
+            'expected_status_code' => 200,
+        ]);
+        MonitorCheck::factory()->create([
+            'monitor_id' => $monitor->id,
+            'status' => CheckStatus::UP,
+            'checked_at' => now()->subMinute(),
+        ]);
+        $incident = MonitorIncident::factory()->create([
+            'monitor_id' => $monitor->id,
+            'cause' => IncidentCause::TIMEOUT,
+            'started_at' => now()->subMinutes(5),
+            'resolved_at' => now()->subMinutes(2),
+            'network_error_detail' => [
+                'type' => 'slow_response',
+                'errno' => null,
+                'message' => 'Last 3 checks took 950, 700, 600 ms, over the critical threshold of 500 ms',
+            ],
+        ]);
+
+        Http::fake(['example.com' => function () {
+            throw new ConnectionException('cURL error 28: Operation timed out after 10001 milliseconds with 0 bytes received');
+        }]);
+
+        $this->service->check($monitor);
+
+        // The slow responses were no network error: the real one now goes on the incident.
+        $incident->refresh();
+        $this->assertNull($incident->resolved_at, 'The flapping incident should be reopened');
+        $this->assertSame('timeout', $incident->network_error_detail['type']);
+        $this->assertSame(28, $incident->network_error_detail['errno']);
+        $this->assertSame(1, MonitorIncident::where('monitor_id', $monitor->id)->count());
     }
 }
