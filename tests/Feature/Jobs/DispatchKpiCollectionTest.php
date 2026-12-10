@@ -200,6 +200,9 @@ class DispatchKpiCollectionTest extends TestCase
 
     public function test_iterates_active_sites_for_primary_path(): void
     {
+        // The daily series job has its own test; run inline it would hit the collector mock.
+        Bus::fake([CollectSeoDaily::class]);
+
         // Two active Sites — the job must call collectForSite for each.
         $team = Team::factory()->create();
         $siteA = Site::factory()->for($team)->withSeo()->create([

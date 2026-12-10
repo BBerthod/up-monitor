@@ -183,13 +183,13 @@ class KeywordTierPlannerTest extends TestCase
         $make = fn (string $keyword, array $attributes = []) => TrackedKeyword::factory()->for($site)->create($attributes + [
             'keyword' => $keyword, 'tier' => 'monthly', 'gsc_impressions_28d' => 1,
         ]);
-        $top = $make('acme riddles avis', ['gsc_impressions_28d' => 90]);
+        $top = $make('acme énigmes avis', ['gsc_impressions_28d' => 90]);
         $second = $make('acme-énigmes', ['gsc_impressions_28d' => 50]);
-        $third = $make('prix acme riddles', ['gsc_impressions_28d' => 50]);
+        $third = $make('prix acme énigmes', ['gsc_impressions_28d' => 50]);
         $tiny = $make('ab test', ['gsc_impressions_28d' => 70]);
-        $partial = $make('acme riddlesx', ['gsc_impressions_28d' => 70]);
-        $target = $make('acme riddles boutique', ['is_target' => true, 'gsc_impressions_28d' => 5]);
-        $locked = $make('acme riddles forum', ['tier' => 'daily', 'tier_locked' => true]);
+        $partial = $make('acme énigmesx', ['gsc_impressions_28d' => 70]);
+        $target = $make('acme énigmes boutique', ['is_target' => true, 'gsc_impressions_28d' => 5]);
+        $locked = $make('acme énigmes forum', ['tier' => 'daily', 'tier_locked' => true]);
         $other = $make('escape game');
 
         $counts = app(KeywordTierPlanner::class)->plan($site);

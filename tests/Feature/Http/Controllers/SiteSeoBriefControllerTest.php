@@ -6,7 +6,7 @@ use App\Http\Requests\UpdateSiteSeoBriefRequest;
 use App\Models\Site;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Validator;
@@ -20,7 +20,7 @@ class SiteSeoBriefControllerTest extends TestCase
     {
         parent::setUp();
         $this->freezeSecond();
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
     }
 
     /** @return array{User, Site} */

@@ -10,7 +10,7 @@ use App\Models\User;
 use App\Models\WarmRun;
 use App\Models\WarmRunUrl;
 use App\Models\WarmSite;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Queue;
 use Tests\TestCase;
@@ -22,7 +22,7 @@ class WarmSiteControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
     }
 
     private function createAuthenticatedUser(): User

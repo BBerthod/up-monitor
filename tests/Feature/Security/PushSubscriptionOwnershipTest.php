@@ -5,7 +5,7 @@ namespace Tests\Feature\Security;
 use App\Models\PushSubscription;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,7 +30,7 @@ class PushSubscriptionOwnershipTest extends TestCase
     {
         parent::setUp();
 
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         $this->owner = User::factory()->create(['team_id' => Team::factory()->create()->id]);
         $this->other = User::factory()->create(['team_id' => Team::factory()->create()->id]);
