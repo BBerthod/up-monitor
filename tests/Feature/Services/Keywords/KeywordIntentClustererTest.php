@@ -72,7 +72,7 @@ class KeywordIntentClustererTest extends TestCase
     {
         $site = Site::factory()->create();
         $en = TrackedKeyword::factory()->for($site)->create(['keyword' => 'enigme logique', 'market' => 'en']);
-        $enMate = TrackedKeyword::factory()->for($site)->create(['keyword' => 'riddles logiques', 'market' => 'en']);
+        $enMate = TrackedKeyword::factory()->for($site)->create(['keyword' => 'enigmes logiques', 'market' => 'en']);
         TrackedKeyword::factory()->for($site)->create(['keyword' => 'énigme logique', 'market' => 'fr']);
 
         $this->assertSame('en', app(KeywordIntentClusterer::class)->clusters($site)[0]['market']);
