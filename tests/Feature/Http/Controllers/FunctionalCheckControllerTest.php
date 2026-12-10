@@ -8,7 +8,7 @@ use App\Models\Monitor;
 use App\Models\MonitorIncident;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Event;
 use Tests\TestCase;
@@ -33,7 +33,7 @@ class FunctionalCheckControllerTest extends TestCase
 
     public function test_store_creates_functional_check(): void
     {
-        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->post(
                 route('monitors.functional-checks.store', $this->monitor),
@@ -55,7 +55,7 @@ class FunctionalCheckControllerTest extends TestCase
 
     public function test_store_requires_authentication(): void
     {
-        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(PreventRequestForgery::class)
             ->post(route('monitors.functional-checks.store', $this->monitor), [
                 'name' => 'Test',
                 'url' => '/',
@@ -72,7 +72,7 @@ class FunctionalCheckControllerTest extends TestCase
         $otherUser = User::factory()->create(['team_id' => $otherTeam->id]);
         $otherMonitor = Monitor::factory()->for($otherTeam)->create();
 
-        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->post(
                 route('monitors.functional-checks.store', $otherMonitor),
@@ -91,7 +91,7 @@ class FunctionalCheckControllerTest extends TestCase
     {
         $check = FunctionalCheck::factory()->create(['monitor_id' => $this->monitor->id]);
 
-        $response = $this->withoutMiddleware(ValidateCsrfToken::class)
+        $response = $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->delete(route('monitors.functional-checks.destroy', [$this->monitor, $check]));
 
@@ -109,7 +109,7 @@ class FunctionalCheckControllerTest extends TestCase
             'resolved_at' => null,
         ]);
 
-        $this->withoutMiddleware(ValidateCsrfToken::class)
+        $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->delete(route('monitors.functional-checks.destroy', [$this->monitor, $check]))
             ->assertRedirect();
@@ -128,7 +128,7 @@ class FunctionalCheckControllerTest extends TestCase
             'resolved_at' => null,
         ]);
 
-        $this->withoutMiddleware(ValidateCsrfToken::class)
+        $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->put(route('monitors.functional-checks.update', [$this->monitor, $check]), [
                 'name' => $check->name,
@@ -153,7 +153,7 @@ class FunctionalCheckControllerTest extends TestCase
             'resolved_at' => null,
         ]);
 
-        $this->withoutMiddleware(ValidateCsrfToken::class)
+        $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->put(route('monitors.functional-checks.update', [$this->monitor, $check]), [
                 'name' => 'Renamed',
@@ -172,7 +172,7 @@ class FunctionalCheckControllerTest extends TestCase
         \Illuminate\Support\Facades\Queue::fake();
         $check = FunctionalCheck::factory()->create(['monitor_id' => $this->monitor->id]);
 
-        $this->withoutMiddleware(ValidateCsrfToken::class)
+        $this->withoutMiddleware(PreventRequestForgery::class)
             ->actingAs($this->user)
             ->post(route('monitors.functional-checks.run-now', [$this->monitor, $check]));
 

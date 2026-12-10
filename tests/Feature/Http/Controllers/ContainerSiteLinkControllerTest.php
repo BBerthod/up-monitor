@@ -9,7 +9,7 @@ use App\Models\ServerContainer;
 use App\Models\Site;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -30,7 +30,7 @@ class ContainerSiteLinkControllerTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
         $this->team = Team::factory()->create();
         $this->user = User::factory()->create(['team_id' => $this->team->id]);
         $this->server = Server::factory()->withoutMonitoring()->create(['team_id' => $this->team->id]);

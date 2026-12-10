@@ -16,7 +16,7 @@ use App\Services\HealthScoreService;
 use App\Services\SiteReportService;
 use App\Services\WhatChangedService;
 use Carbon\Carbon;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
 use Laravel\Sanctum\Sanctum;
@@ -55,7 +55,7 @@ class KpiSnapshotSiteIsolationTest extends TestCase
 
         Carbon::setTestNow(Carbon::parse(self::REFERENCE));
         Cache::flush();
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         $teamA = Team::factory()->create();
         $teamB = Team::factory()->create();

@@ -12,7 +12,7 @@ use App\Models\SiteRecommendation;
 use App\Models\Team;
 use App\Models\User;
 use App\Models\VikunjaTaskLink;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Cache;
@@ -50,7 +50,7 @@ class SendToAgentTest extends TestCase
     {
         parent::setUp();
 
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
 
         config()->set('tascinx.enabled', true);
         config()->set('tascinx.base_url', 'https://tascinx.example.com');

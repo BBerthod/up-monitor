@@ -7,7 +7,7 @@ use App\Models\ServerMetric;
 use App\Models\Site;
 use App\Models\Team;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -30,7 +30,7 @@ class ServerCrudTest extends TestCase
     {
         parent::setUp();
         // Bypass CSRF so POST/PUT/DELETE forms work without a session token.
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
     }
 
     // ──────────────────────────────────────────────────────────────────────

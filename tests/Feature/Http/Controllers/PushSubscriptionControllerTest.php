@@ -6,7 +6,7 @@ use App\Models\PushSubscription;
 use App\Models\Team;
 use App\Models\User;
 use Illuminate\Cookie\CookieValuePrefix;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Concerns\AuthenticatesWithSessionCookie;
 use Tests\TestCase;
@@ -48,7 +48,7 @@ class PushSubscriptionControllerTest extends TestCase
      */
     private function enforceCsrf(): void
     {
-        $this->app->instance(ValidateCsrfToken::class, new class($this->app, $this->app['encrypter']) extends ValidateCsrfToken
+        $this->app->instance(PreventRequestForgery::class, new class($this->app, $this->app['encrypter']) extends PreventRequestForgery
         {
             protected function runningUnitTests()
             {

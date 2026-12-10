@@ -12,7 +12,7 @@ use App\Models\UrlBacklinkSnapshot;
 use App\Models\UrlCruxSnapshot;
 use App\Models\UrlIndexState;
 use App\Models\User;
-use Illuminate\Foundation\Http\Middleware\ValidateCsrfToken;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Log;
@@ -28,7 +28,7 @@ class SiteKeywordControllerTest extends TestCase
     {
         parent::setUp();
         $this->freezeSecond();
-        $this->withoutMiddleware(ValidateCsrfToken::class);
+        $this->withoutMiddleware(PreventRequestForgery::class);
     }
 
     /** @return array{User, Site} */
