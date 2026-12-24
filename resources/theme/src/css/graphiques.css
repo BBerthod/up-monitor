@@ -1,0 +1,192 @@
+@layer radiank {
+  .rk-graph {
+    position: relative;
+    min-width: 0;
+    margin: 0;
+    color: var(--texte);
+    font-size: var(--taille-xs);
+    overflow-x: clip;
+  }
+  .rk-graph-dessin {
+    position: relative;
+    margin: 8px 18px 30px var(--rk-graph-marge-y, 52px);
+    min-width: 0;
+  }
+  .rk-graph svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  .rk-graph svg path,
+  .rk-graph svg line,
+  .rk-graph svg circle {
+    vector-effect: non-scaling-stroke;
+  }
+  .rk-graph-etiquette {
+    position: absolute;
+    transform: translate(-50%, -50%);
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    font-size: var(--taille-xs);
+  }
+  .rk-graph-etiquette-droite {
+    transform: translate(-100%, -50%);
+  }
+  .rk-graph-axe-y {
+    max-width: calc(var(--rk-graph-marge-y, 52px) - 12px);
+    overflow: clip;
+    text-overflow: ellipsis;
+  }
+  .rk-graph-etiquette-gauche {
+    transform: translate(0, -50%);
+  }
+  /* Centré sur son ancre par sa vraie largeur ; serré contre le bord de sa cellule seulement s’il déborde. */
+  .rk-graph-etiquette-ancre {
+    transform: translate(max(var(--rk-ancre-gauche), min(-50%, calc(var(--rk-ancre-droite) - 100%))), -50%);
+    max-width: calc(var(--rk-ancre-droite) - var(--rk-ancre-gauche));
+  }
+  .rk-graph-legende {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 16px;
+    padding: 0;
+    margin: 12px 0;
+    list-style: none;
+  }
+  .rk-graph-legende li {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+  .rk-graph-repere {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--serie);
+  }
+  .rk-graph-total {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-content: center;
+    font-size: var(--taille-3xl);
+    pointer-events: none;
+  }
+  .rk-graph-centre {
+    position: absolute;
+    inset: auto 0 8px 0;
+    display: grid;
+    place-content: center;
+    font-size: var(--taille-2xl);
+    font-weight: var(--graisse-moyenne);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .rk-graph-point:focus-visible {
+    /* L’anneau commun de police.css reste la source du contour. */
+    outline-offset: var(--focus-decalage);
+  }
+  .rk-graph-point:hover { opacity: .8; }
+  .rk-graph-point:active { opacity: .6; }
+  .rk-graph-tip {
+    position: absolute;
+    left: 0;
+    top: 0;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(100%, 280px);
+    padding: 6px;
+    background: var(--surface);
+    color: var(--texte);
+    border: 1px solid var(--bord);
+    pointer-events: none;
+    z-index: 1;
+    transform: translate(
+      max(var(--rk-tip-gauche, 0px), min(-50%, calc(var(--rk-tip-droite, 100%) - 100%))),
+      calc(-100% - 8px)
+    );
+  }
+  .rk-graph-tip[data-position='dessous'] {
+    transform: translate(
+      max(var(--rk-tip-gauche, 0px), min(-50%, calc(var(--rk-tip-droite, 100%) - 100%))),
+      8px
+    );
+  }
+  .rk-graph-beignet .rk-graph-dessin,
+  .rk-graph-jauge .rk-graph-dessin,
+  .rk-graph-sparkline .rk-graph-dessin { margin: 0; }
+  .rk-graph-aire .rk-graph-dessin { margin-right: 0; }
+  .rk-graph-beignet {
+    display: grid;
+    grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+  }
+  .rk-graph-beignet .rk-graph-dessin { width: 100%; }
+  .rk-graph-beignet svg { height: auto; aspect-ratio: 1; }
+  .rk-graph-beignet .rk-graph-legende { display: grid; }
+  .rk-graph-beignet .rk-graph-legende li span:last-child { margin-left: auto; }
+  .rk-graph-aire circle.rk-graph-point,
+  .rk-graph-sparkline circle.rk-graph-point { opacity: 0; }
+  .rk-graph-aire circle.rk-graph-point:hover,
+  .rk-graph-sparkline circle.rk-graph-point:hover,
+  .rk-graph-aire circle.rk-graph-point:focus-visible,
+  .rk-graph-sparkline circle.rk-graph-point:focus-visible { opacity: 1; }
+  .rk-graph-horizontal .rk-graph-dessin { margin-left: var(--rk-graph-marge-y, 100px); margin-right: 40px; }
+  .rk-graph-gantt .rk-graph-dessin { margin-left: 140px; }
+  .rk-graph-gantt .rk-graph-etiquette-droite {
+    max-width: 124px;
+    overflow: clip;
+    text-overflow: ellipsis;
+  }
+
+  .rk-graph-decoration { pointer-events: none; }
+  .rk-graph-beignet .rk-graph-point { fill: none; pointer-events: visibleStroke; }
+  .rk-graph-aire circle.rk-graph-point[data-singleton='true'],
+  .rk-graph-sparkline circle.rk-graph-point[data-singleton='true'] { opacity: 1; }
+  .rk-graph-gantt { --largeur-libelles: clamp(170px, 32%, 320px); }
+  .rk-graph-gantt .rk-graph-dessin { margin-left: var(--largeur-libelles); margin-right: 32px; }
+  .rk-graph-gantt .rk-graph-etiquette-droite {
+    max-width: calc(var(--largeur-libelles) - 16px);
+    width: max-content;
+    display: block;
+  }
+  .rk-graph-gantt .rk-graph-etiquette .rk-graph-repere { margin-right: 8px; }
+  .rk-graph-etiquette .rk-graph-repere { display: inline-block; flex-shrink: 0; }
+  .rk-graph-aujourdhui {
+    background: var(--accent-plein);
+    color: var(--sur-accent-plein);
+    border-radius: var(--rayon-pastille);
+    padding: 3px 6px;
+  }
+  .rk-graph-total strong { font-weight: var(--graisse-moyenne); }
+  .rk-graph-total small { font-size: var(--taille-xs); text-align: center; }
+  .rk-graph-legende-valeur { margin-left: auto; font-variant-numeric: tabular-nums; }
+  .rk-graph-beignet .rk-graph-legende li { display: grid; grid-template-columns: 8px minmax(0, 1fr) max-content; }
+  .rk-graph-gantt { grid-column: 1 / -1; }
+  .rk-graph g[data-flux-index]:focus-visible { outline-offset: var(--focus-decalage); }
+  /* Annotations de GraphAire : la largeur maximale vient de la géométrie, l’ellipse garantit la cellule. */
+  .rk-graph-periode,
+  .rk-graph-evenement {
+    overflow: clip;
+    text-overflow: ellipsis;
+  }
+  .rk-graph-periode { color: var(--faible); }
+  /*
+   * Un libellé de repère est un drapeau : un filet sous le texte, que son trait rejoint même quand le libellé est
+   * décalé. 14 + 3 + 1 px font la ligne d’en-tête de 18 px ; le filet en occupe le dernier pixel.
+   */
+  .rk-graph-evenement {
+    color: var(--doux);
+    line-height: 14px;
+    padding-bottom: 3px;
+    border-bottom: 1px solid currentColor;
+  }
+  @media (forced-colors: active) {
+    .rk-graph [data-annotation='periode'] { fill: GrayText; fill-opacity: .2; }
+    .rk-graph [data-annotation='repere'] { stroke: CanvasText; }
+    .rk-graph-periode,
+    .rk-graph-evenement { color: CanvasText; }
+  }
+}

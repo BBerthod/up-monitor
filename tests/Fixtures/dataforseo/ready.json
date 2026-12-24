@@ -1,0 +1,45 @@
+{
+  "version": "0.1.20261114",
+  "status_code": 20000,
+  "status_message": "Ok.",
+  "time": "0.1234 sec.",
+  "cost": 0,
+  "tasks_count": 1,
+  "tasks_error": 0,
+  "tasks": [
+    {
+      "id": "11141200-1535-0066-0000-000000000001",
+      "status_code": 20000,
+      "status_message": "Ok.",
+      "time": "0.0010 sec.",
+      "cost": 0,
+      "result_count": 1,
+      "path": [
+        "v3",
+        "serp",
+        "google",
+        "organic",
+        "task_get",
+        "advanced",
+        "11141200-1535-0066-0000-000000000001"
+      ],
+      "data": {
+        "api": "serp",
+        "function": "task_get",
+        "se": "google",
+        "se_type": "organic"
+      },
+      "result": [
+        {
+          "id": "11141200-1535-0066-0000-000000000001",
+          "tag": "1",
+          "se": "google",
+          "se_type": "organic",
+          "date_posted": "2026-11-14 10:00:00 +00:00",
+          "date_done": "2026-11-14 10:01:00 +00:00",
+          "endpoint_advanced": "/v3/serp/google/organic/task_get/advanced/11141200-1535-0066-0000-000000000001"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,45 @@
+@layer radiank {
+  .rk-modale.rk-tiroir {
+    inset: 0 0 0 auto;
+    width: min(520px, 100%);
+    max-width: 100%;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: var(--rayon-carte) 0 0 var(--rayon-carte);
+  }
+  .rk-modale.rk-tiroir::backdrop {
+    background: color-mix(in srgb, var(--fond) 65%, transparent);
+  }
+  .rk-modale.rk-tiroir[open] {
+    animation: rk-tiroir-entree var(--duree-normale) var(--courbe-sortie);
+  }
+  .rk-tiroir .rk-modale-corps {
+    min-height: 0;
+    flex: 1;
+    overflow-y: auto;
+  }
+  @keyframes rk-tiroir-entree {
+    from {
+      transform: translateX(100%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
+  @media (width < 600px) {
+    .rk-modale.rk-tiroir {
+      width: 100%;
+      border-radius: 0;
+      border: 0;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .rk-modale.rk-tiroir[open] {
+      animation: none;
+    }
+  }
+}
+/* Marge du tiroir avec celles des autres dialogues : voir `radiank-dialogues` dans surcouches.css. */
+@layer radiank-dialogues {
+  .rk-modale.rk-tiroir { margin: 0; }
+}

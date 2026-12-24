@@ -1,0 +1,42 @@
+@layer radiank {
+  .rk-chiffre {
+    min-width: 0;
+    padding: var(--espace-4);
+    border: 1px solid var(--bord);
+    border-radius: var(--rayon-carte);
+    background: var(--surface);
+    color: var(--texte);
+    overflow-wrap: anywhere;
+  }
+  .rk-chiffre > p {
+    margin: 0 0 var(--espace-3);
+  }
+  .rk-chiffre-mesure {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--espace-2);
+  }
+  .rk-chiffre-valeur {
+    margin: 0;
+    font-size: var(--taille-3xl);
+    font-weight: var(--graisse-moyenne);
+    line-height: var(--interligne-valeur);
+    font-variant-numeric: tabular-nums;
+  }
+  .rk-chiffre-variation {
+    margin: 0;
+    padding: var(--espace-1) var(--espace-2);
+    border-radius: var(--rayon-plein);
+    font-size: var(--taille-xs);
+    background: var(--surface-2);
+  }
+  .rk-chiffre-bon {
+    color: var(--succes);
+    background: var(--succes-fond);
+  }
+  .rk-chiffre-mauvais {
+    color: var(--danger);
+    background: var(--danger-fond);
+  }
+}

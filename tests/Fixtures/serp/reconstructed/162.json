@@ -1,0 +1,209 @@
+{
+  "status_code": 20000,
+  "tasks": [
+    {
+      "id": "reconstructed-162",
+      "status_code": 20000,
+      "result": [
+        {
+          "datetime": "2026-12-07T04:34:58+00:00",
+          "keyword": "enigme",
+          "items": [
+            {
+              "rank_absolute": 1,
+              "rank_group": 1,
+              "type": "ai_overview",
+              "domain": "",
+              "url": null,
+              "title": null
+            },
+            {
+              "rank_absolute": 1,
+              "rank_group": 1,
+              "type": "knowledge_graph",
+              "domain": "",
+              "url": null,
+              "title": "Énigme"
+            },
+            {
+              "rank_absolute": 2,
+              "rank_group": 1,
+              "type": "organic",
+              "domain": "www.pinterest.com",
+              "url": "https://www.pinterest.com/soniavanderhaeg/defis/",
+              "title": "36 idées de Defis | devinette enigme ... - Pinterest"
+            },
+            {
+              "rank_absolute": 3,
+              "rank_group": 1,
+              "type": "people_also_ask",
+              "domain": "",
+              "url": null,
+              "title": null
+            },
+            {
+              "rank_absolute": 4,
+              "rank_group": 2,
+              "type": "organic",
+              "domain": "enigmatik.epikurieu.com",
+              "url": "https://enigmatik.epikurieu.com/riddles/2/suggestions.fhtm",
+              "title": "Suggestions d'énigmes"
+            },
+            {
+              "rank_absolute": 5,
+              "rank_group": 3,
+              "type": "organic",
+              "domain": "www.funquizo.com",
+              "url": "https://www.funquizo.com/fr/riddles/adultes/",
+              "title": "280+ Énigmes pour adultes - Défis astucieux en ligne | Funquizo"
+            },
+            {
+              "rank_absolute": 6,
+              "rank_group": 4,
+              "type": "organic",
+              "domain": "www.larousse.fr",
+              "url": "https://www.larousse.fr/dictionnaires/college/%C3%A9nigme/14414",
+              "title": "énigme [enigm]  nom féminin (lat. aenigma, gr. ainigma ..."
+            },
+            {
+              "rank_absolute": 7,
+              "rank_group": 5,
+              "type": "organic",
+              "domain": "jeuxdegroupes.fr",
+              "url": "https://jeuxdegroupes.fr/wp-content/uploads/2022/08/Les-54-meilleurs-puzzles-riddles-casse-tetes-et-devinettes.pdf",
+              "title": "e-book Les 54 meilleurs puzzles, énigmes, casse-têtes et ..."
+            },
+            {
+              "rank_absolute": 8,
+              "rank_group": 6,
+              "type": "organic",
+              "domain": "www.youtube.com",
+              "url": "https://www.youtube.com/watch?v=hfLpRe0wm_o",
+              "title": "de 50 énigmes difficiles pour la nouvelle génération de détectives"
+            },
+            {
+              "rank_absolute": 9,
+              "rank_group": 7,
+              "type": "organic",
+              "domain": "ww2.ac-poitiers.fr",
+              "url": "https://ww2.ac-poitiers.fr/math/spip.php?rubrique195",
+              "title": "Énigmes - Mathématiques - Pédagogie"
+            },
+            {
+              "rank_absolute": 10,
+              "rank_group": 8,
+              "type": "organic",
+              "domain": "fr.pinterest.com",
+              "url": "https://fr.pinterest.com/emmadu4521/%C3%A9nigme/",
+              "title": "36 idées de Énigme | enigme difficile, devinette du jour ..."
+            },
+            {
+              "rank_absolute": 11,
+              "rank_group": 9,
+              "type": "organic",
+              "domain": "www.mindomax.com",
+              "url": "https://www.mindomax.com/fr/riddles",
+              "title": "40 énigmes avec réponses : logique, maths et pièges"
+            },
+            {
+              "rank_absolute": 12,
+              "rank_group": 1,
+              "type": "related_searches",
+              "domain": "",
+              "url": null,
+              "title": null
+            },
+            {
+              "rank_absolute": 13,
+              "rank_group": 10,
+              "type": "organic",
+              "domain": "www.tresoraparis.fr",
+              "url": "https://www.tresoraparis.fr/online",
+              "title": "Jeux en ligne"
+            },
+            {
+              "rank_absolute": 14,
+              "rank_group": 11,
+              "type": "organic",
+              "domain": "escape-kit.com",
+              "url": "https://escape-kit.com/riddles-gratuites/?srsltid=AY6E962F8ml5we51dcQCPhpfI_6LMgJsY--SeQ2KnvlG0rQWjarKuZdR",
+              "title": "Énigmes gratuites à imprimer ! - Escape Game & Chasse ..."
+            },
+            {
+              "rank_absolute": 15,
+              "rank_group": 12,
+              "type": "organic",
+              "domain": "sherpas.com",
+              "url": "https://sherpas.com/blog/riddles-faciles/",
+              "title": "Énigme facile : 5 énigmes avec réponses et indices"
+            },
+            {
+              "rank_absolute": 16,
+              "rank_group": 13,
+              "type": "organic",
+              "domain": "www.cnrtl.fr",
+              "url": "https://www.cnrtl.fr/definition/%C3%A9nigme/nom",
+              "title": "Définition de ÉNIGME"
+            },
+            {
+              "rank_absolute": 17,
+              "rank_group": 14,
+              "type": "organic",
+              "domain": "www.ludeek.com",
+              "url": "https://www.ludeek.com/riddles-faciles-pour-enfants/",
+              "title": "50+ énigmes faciles pour enfants : devinettes et petits défis ..."
+            },
+            {
+              "rank_absolute": 18,
+              "rank_group": 15,
+              "type": "organic",
+              "domain": "ludensapiens.com",
+              "url": "https://ludensapiens.com/riddles/",
+              "title": "Riddles - Ludens & Sapiens"
+            },
+            {
+              "rank_absolute": 19,
+              "rank_group": 1,
+              "type": "images",
+              "domain": "",
+              "url": null,
+              "title": "Images"
+            },
+            {
+              "rank_absolute": 20,
+              "rank_group": 16,
+              "type": "organic",
+              "domain": "dronkapp.com",
+              "url": "https://dronkapp.com/fr/riddles/",
+              "title": "Énigmes avec réponses : 150 énigmes faciles et difficiles"
+            },
+            {
+              "rank_absolute": 21,
+              "rank_group": 17,
+              "type": "organic",
+              "domain": "laboiteariddles.com",
+              "url": "https://laboiteariddles.com/?srsltid=AY6E963O7W5dH4BqnMzIO1e163Gmzub9t4KUNOWLqizQWUpkNM6KkSte",
+              "title": "La Boîte à Énigmes"
+            },
+            {
+              "rank_absolute": 22,
+              "rank_group": 18,
+              "type": "organic",
+              "domain": "fr.pinterest.com",
+              "url": "https://fr.pinterest.com/laurentlehouerou/enigme/",
+              "title": "110 idées de Enigme | énigme du jour, devinette ..."
+            },
+            {
+              "rank_absolute": 23,
+              "rank_group": 2,
+              "type": "related_searches",
+              "domain": "",
+              "url": null,
+              "title": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

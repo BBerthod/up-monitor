@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#0b0b0c">
+    <title>You're offline — Up</title>
+    <script>
+        (function () {
+            var theme = 'dark';
+            try {
+                var stored = localStorage.getItem('up-theme');
+                if (stored === 'light' || stored === 'dark') theme = stored;
+                else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches) theme = 'light';
+            } catch (e) {}
+            document.documentElement.setAttribute('data-theme', theme);
+        })();
+    </script>
+    <style>
+        /* Static page, served from the service worker cache: the design system 1.0 tokens it needs are written out
+           here (values of resources/theme/src/css/charte.css), and the fonts are pre-cached by sw.js. */
+        @font-face { font-family: 'Inter'; font-weight: 400; font-display: swap; src: url('/fonts/inter-latin-400-normal.woff2') format('woff2'); }
+        @font-face { font-family: 'Inter'; font-weight: 500; font-display: swap; src: url('/fonts/inter-latin-500-normal.woff2') format('woff2'); }
+        :root {
+            color-scheme: light;
+            --fond: #f4f2ef; --surface: #ffffff; --bord: #e8e4df; --bord-champ: #8c857f; --texte: #3f3a36; --doux: #6f6862; --faible: #6f6862;
+            --accent-trait: #8a6a1f; --action: #e3b341; --action-survol: #e6bc58; --sur-action: #1a1712; --focus: #8a6a1f;
+            --etat-ok: #3e9956; --etat-erreur: #cf3f54; --survol: rgba(63, 58, 54, 0.08);
+        }
+        :root[data-theme='dark'] {
+            color-scheme: dark;
+            --fond: #0b0b0c; --surface: #161617; --bord: rgba(255, 255, 255, 0.09); --bord-champ: #77716c; --texte: #f2f0ed; --doux: #a7a29c; --faible: #a7a29c;
+            --accent-trait: #e3b341; --action: #e3b341; --action-survol: #caa03c; --sur-action: #1a1712; --focus: #e3b341;
+            --etat-ok: #6fc882; --etat-erreur: #ff8b98; --survol: rgba(242, 240, 237, 0.08);
+        }
+        *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+            padding: 1.5rem; overflow-x: clip; background: var(--fond); color: var(--texte);
+            font-family: 'Inter', ui-sans-serif, system-ui, sans-serif; font-size: 14px; line-height: 1.5;
+        }
+        .card {
+            position: relative; width: 100%; max-width: 420px; padding: 2rem; text-align: center;
+            background: var(--surface); border: 1px solid var(--bord); border-radius: 20px;
+        }
+        .card::after { content: ''; position: absolute; top: 20px; right: -1px; width: 4px; height: 28px; border-radius: 2px 0 0 2px; background: var(--etat-erreur); }
+        .card.online::after { background: var(--etat-ok); }
+        .logo { display: inline-flex; margin-bottom: 1.25rem; }
+        h1 { font-size: 20px; font-weight: 500; letter-spacing: -0.02em; margin-bottom: 0.5rem; }
+        p { color: var(--doux); margin-bottom: 1.5rem; }
+        .status {
+            display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.25rem 0.75rem;
+            font-size: 13px; color: var(--doux); background: var(--survol); border: 1px solid var(--bord); border-radius: 999px;
+        }
+        .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--etat-erreur); animation: pulse 2s ease-in-out infinite; }
+        .dot.online { background: var(--etat-ok); animation: none; }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+        @media (prefers-reduced-motion: reduce) { .dot { animation: none; } }
+        .retry-btn {
+            display: inline-flex; align-items: center; gap: 0.5rem; margin-top: 1.5rem; min-height: 32px; padding: 6px 16px;
+            font: 500 14px/20px 'Inter', sans-serif; text-decoration: none; cursor: pointer;
+            color: var(--sur-action); background: var(--action); border: 1px solid var(--action); border-radius: 999px;
+            transition: background-color 0.15s;
+        }
+        .retry-btn:hover { background: var(--action-survol); }
+        .retry-btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+    </style>
+</head>
+<body>
+    <div class="card" id="card">
+        <span class="logo" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="40" height="40" viewBox="0 0 64 64" fill="none" focusable="false" data-marque="up" data-variante="tuile"><rect x="1.25" y="1.25" width="61.5" height="61.5" rx="12.75" fill="var(--surface)" stroke="var(--bord-champ)" stroke-width="2.5"/><path d="M11 34L16 34L23 16L30 48L35 34" stroke="var(--texte)" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="50" cy="34" r="6" fill="var(--accent-trait)"/></svg></span>
+        <h1>You're offline</h1>
+        <p>Your dashboard data may be outdated. We'll reconnect automatically when your connection is restored.</p>
+        <div class="status">
+            <span class="dot" id="status-dot"></span>
+            <span id="status-text">Waiting for connection...</span>
+        </div>
+        <br>
+        <a href="/dashboard" class="retry-btn" id="retry-btn" onclick="return checkAndRetry(event)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-4.1"/>
+            </svg>
+            Try again
+        </a>
+    </div>
+
+    <script>
+        const dot = document.getElementById('status-dot')
+        const text = document.getElementById('status-text')
+        const card = document.getElementById('card')
+
+        function checkAndRetry(e) {
+            if (navigator.onLine) {
+                return true // allow navigation
+            }
+            e.preventDefault()
+            text.textContent = 'Still offline...'
+            return false
+        }
+
+        function updateStatus(online) {
+            if (online) {
+                dot.classList.add('online')
+                card.classList.add('online')
+                text.textContent = 'Back online — reloading...'
+                setTimeout(() => { window.location.href = '/dashboard' }, 800)
+            } else {
+                dot.classList.remove('online')
+                card.classList.remove('online')
+                text.textContent = 'Waiting for connection...'
+            }
+        }
+
+        window.addEventListener('online', () => updateStatus(true))
+        window.addEventListener('offline', () => updateStatus(false))
+
+        // Polling fallback — check every 5 seconds
+        setInterval(() => {
+            if (navigator.onLine) {
+                fetch('/manifest.json', { method: 'HEAD', cache: 'no-store' })
+                    .then(() => updateStatus(true))
+                    .catch(() => {})
+            }
+        }, 5000)
+    </script>
+</body>
+</html>

@@ -1,0 +1,102 @@
+@layer radiank {
+  .rk-parcours-anneau {
+    position: fixed;
+    z-index: var(--z-modale);
+    pointer-events: none;
+    box-sizing: border-box;
+    border: 2px solid var(--accent-plein);
+    border-radius: var(--rayon-controle);
+  }
+  .rk-parcours {
+    position: fixed;
+    z-index: var(--z-modale);
+    box-sizing: border-box;
+    width: 360px;
+    max-width: calc(100% - 24px);
+    border: 1px solid var(--bord);
+    border-radius: var(--rayon-carte);
+    background: var(--surface);
+    color: var(--texte);
+  }
+  .rk-parcours-contenu {
+    padding: var(--espace-4);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+    border-radius: inherit;
+  }
+  .rk-parcours h2 {
+    margin: var(--espace-2) 0;
+    font-size: var(--taille-m);
+    font-weight: var(--graisse-moyenne);
+    overflow-wrap: anywhere;
+  }
+  .rk-parcours-progression {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--espace-2);
+  }
+  .rk-parcours-segments {
+    display: flex;
+    gap: var(--espace-1);
+  }
+  .rk-parcours-segments i {
+    width: 20px;
+    height: 4px;
+    border-radius: var(--rayon-plein);
+    background: var(--piste);
+  }
+  .rk-parcours-segments i[data-actif='true'] {
+    background: var(--accent-plein);
+  }
+  .rk-parcours-actions {
+    display: flex;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--espace-2);
+  }
+  .rk-parcours[data-cote]::before {
+    content: '';
+    position: absolute;
+    width: 10px;
+    height: 10px;
+    box-sizing: border-box;
+    background: var(--surface);
+    border: 1px solid var(--bord);
+    transform: translate(-50%, -50%) rotate(45deg);
+    pointer-events: none;
+  }
+  .rk-parcours[data-cote='bas']::before {
+    left: var(--rk-parcours-fleche-x);
+    top: 0;
+    border-right: 0;
+    border-bottom: 0;
+  }
+  .rk-parcours[data-cote='haut']::before {
+    left: var(--rk-parcours-fleche-x);
+    top: 100%;
+    border-left: 0;
+    border-top: 0;
+  }
+  .rk-parcours[data-cote='droite']::before {
+    top: var(--rk-parcours-fleche-y);
+    left: 0;
+    border-top: 0;
+    border-right: 0;
+  }
+  .rk-parcours[data-cote='gauche']::before {
+    top: var(--rk-parcours-fleche-y);
+    left: 100%;
+    border-bottom: 0;
+    border-left: 0;
+  }
+  @media (forced-colors: active) {
+    .rk-parcours[data-cote]::before {
+      background: Canvas;
+      border-color: CanvasText;
+    }
+    .rk-parcours-anneau {
+      border-color: Highlight;
+    }
+  }
+}

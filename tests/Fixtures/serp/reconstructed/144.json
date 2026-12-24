@@ -1,0 +1,185 @@
+{
+  "status_code": 20000,
+  "tasks": [
+    {
+      "id": "reconstructed-144",
+      "status_code": 20000,
+      "result": [
+        {
+          "datetime": "2026-12-08T04:35:07+00:00",
+          "keyword": "enigme logique",
+          "items": [
+            {
+              "rank_absolute": 1,
+              "rank_group": 1,
+              "type": "ai_overview",
+              "domain": "",
+              "url": null,
+              "title": null
+            },
+            {
+              "rank_absolute": 2,
+              "rank_group": 1,
+              "type": "organic",
+              "domain": "www.youtube.com",
+              "url": "https://www.youtube.com/watch?v=GGWBfuO6ZMU",
+              "title": "15 Énigmes Logiques qui Feront de toi le Plus Intelligent de la ..."
+            },
+            {
+              "rank_absolute": 3,
+              "rank_group": 2,
+              "type": "organic",
+              "domain": "www.jesuisanimateur.fr",
+              "url": "https://www.jesuisanimateur.fr/riddles-site/riddles-visuelles",
+              "title": "🤔 Énigmes visuelles avec solutions"
+            },
+            {
+              "rank_absolute": 4,
+              "rank_group": 3,
+              "type": "organic",
+              "domain": "fr.pinterest.com",
+              "url": "https://fr.pinterest.com/pin/97671885655483378/",
+              "title": "Questions de raisonnement logique devinettes, énigmes."
+            },
+            {
+              "rank_absolute": 5,
+              "rank_group": 4,
+              "type": "organic",
+              "domain": "fr.scribd.com",
+              "url": "https://fr.scribd.com/document/950687485/enigme-logique",
+              "title": "Énigme logique : Qui fait quoi ? | PDF"
+            },
+            {
+              "rank_absolute": 6,
+              "rank_group": 5,
+              "type": "organic",
+              "domain": "kognify-games.com",
+              "url": "https://kognify-games.com/fr/blog/devinettes-logiques-en-ligne/",
+              "title": "Devinettes logiques en ligne : énigmes et casse-têtes mentaux"
+            },
+            {
+              "rank_absolute": 7,
+              "rank_group": 6,
+              "type": "organic",
+              "domain": "riddles.example",
+              "url": "https://riddles.example/riddles-pour-adultes/",
+              "title": "Énigmes pour adultes avec réponses"
+            },
+            {
+              "rank_absolute": 8,
+              "rank_group": 1,
+              "type": "images",
+              "domain": "",
+              "url": null,
+              "title": "Images"
+            },
+            {
+              "rank_absolute": 9,
+              "rank_group": 7,
+              "type": "organic",
+              "domain": "fr.scribd.com",
+              "url": "https://fr.scribd.com/document/669930949/Riddles",
+              "title": "Énigmes logiques et mathématiques résolues | PDF"
+            },
+            {
+              "rank_absolute": 10,
+              "rank_group": 8,
+              "type": "organic",
+              "domain": "fr.pinterest.com",
+              "url": "https://fr.pinterest.com/antoineporchero/logique/",
+              "title": "61 idées de Logique"
+            },
+            {
+              "rank_absolute": 11,
+              "rank_group": 1,
+              "type": "related_searches",
+              "domain": "",
+              "url": null,
+              "title": null
+            },
+            {
+              "rank_absolute": 12,
+              "rank_group": 9,
+              "type": "organic",
+              "domain": "www.youtube.com",
+              "url": "https://www.youtube.com/watch?v=JzZ2nEuFVn0",
+              "title": "Énigmes de logiques - Grand jeu !"
+            },
+            {
+              "rank_absolute": 13,
+              "rank_group": 10,
+              "type": "organic",
+              "domain": "sympa-sympa.com",
+              "url": "https://sympa-sympa.com/articles/ces-5-riddles-logiques-vont-faire-fonctionner-ton-cerveau-au-maximum-309710/",
+              "title": "Ces 5 énigmes logiques vont faire fonctionner ton cerveau ..."
+            },
+            {
+              "rank_absolute": 14,
+              "rank_group": 11,
+              "type": "organic",
+              "domain": "www.fnac.com",
+              "url": "https://www.fnac.com/a18128411/AA-VV-Riddles-logiques",
+              "title": "Énigmes logiques"
+            },
+            {
+              "rank_absolute": 15,
+              "rank_group": 12,
+              "type": "organic",
+              "domain": "www.pedagonet.com",
+              "url": "https://www.pedagonet.com/riddles/grille1.htm",
+              "title": "Grille un pour solutionner les riddles logiques"
+            },
+            {
+              "rank_absolute": 16,
+              "rank_group": 13,
+              "type": "organic",
+              "domain": "fr.quizity.com",
+              "url": "https://fr.quizity.com/play/quiz/33778/Riddles_-_Logique_%C3%A9nigme_r%C3%A9fl%C3%A9xion_devinette",
+              "title": "Riddles - Logique | Quizity.com"
+            },
+            {
+              "rank_absolute": 17,
+              "rank_group": 14,
+              "type": "organic",
+              "domain": "math-center.org",
+              "url": "https://math-center.org/fr-FR/resources/logic-riddles/",
+              "title": "Énigmes logiques | Activités mathématiques"
+            },
+            {
+              "rank_absolute": 18,
+              "rank_group": 15,
+              "type": "organic",
+              "domain": "formamaths.fr",
+              "url": "https://formamaths.fr/10-meilleures-riddles-mathematiques/",
+              "title": "10 Meilleures Énigmes Mathématiques"
+            },
+            {
+              "rank_absolute": 19,
+              "rank_group": 16,
+              "type": "organic",
+              "domain": "www.pinterest.com",
+              "url": "https://www.pinterest.com/pin/633178028893394539/",
+              "title": "Énigme logique avec réponse"
+            },
+            {
+              "rank_absolute": 20,
+              "rank_group": 2,
+              "type": "images",
+              "domain": "",
+              "url": null,
+              "title": "Images"
+            },
+            {
+              "rank_absolute": 21,
+              "rank_group": 17,
+              "type": "organic",
+              "domain": "www.cultura.com",
+              "url": "https://www.cultura.com/p-riddles-logiques-9782353557219.html",
+              "title": "Énigmes logiques : Collectif - Livres de Jeux et Escape Game"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

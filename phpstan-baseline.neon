@@ -1,0 +1,457 @@
+parameters:
+	ignoreErrors:
+		-
+			message: '#^Called ''env'' outside of the config directory which returns null when the config is cached, use ''config''\.$#'
+			identifier: larastan.noEnvCallsOutsideOfConfig
+			count: 1
+			path: app/Console/Commands/TestMailCommand.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$is_active\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$slug\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$team_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$token_hash\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\IngestSourceResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/IngestSourceResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorCheckResource\:\:\$checked_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorCheckResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorCheckResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorCheckResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorCheckResource\:\:\$response_time_ms\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorCheckResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorCheckResource\:\:\$status\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorCheckResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorCheckResource\:\:\$status_code\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorCheckResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$checks\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$critical_threshold_ms\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$expected_status_code\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$follow_redirects\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$interval\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$is_active\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$keyword\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$method\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$redirect_location_keyword\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$request_headers\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$request_timeout_s\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\MonitorResource\:\:\$warning_threshold_ms\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/MonitorResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$is_active\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\NotificationChannelResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\NotificationChannelResource\:\:safeSettings\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Resources/NotificationChannelResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$ad_networks\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$alias\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$amazon_tag\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$bing_url\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$dokploy_app_id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$dokploy_resource_type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$domains\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$ga4_property\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$gsc_property\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$health_endpoint\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$is_active\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$key_pages\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$last_report_sent_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$locales\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$merchant_domains\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$organization\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$primary_domain\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$primary_locale\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$report_frequency\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$report_recipients\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$sitemap_locale_pattern\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$sitemap_path\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$type\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\SiteResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Call to an undefined method App\\Http\\Resources\\SiteResource\:\:resolvedPrimaryDomain\(\)\.$#'
+			identifier: method.notFound
+			count: 1
+			path: app/Http/Resources/SiteResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$created_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$description\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$id\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$is_active\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$name\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$slug\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$theme\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Access to an undefined property App\\Http\\Resources\\StatusPageResource\:\:\$updated_at\.$#'
+			identifier: property.notFound
+			count: 1
+			path: app/Http/Resources/StatusPageResource.php
+
+		-
+			message: '#^Variable \$urlBatch in empty\(\) always exists and is not falsy\.$#'
+			identifier: empty.variable
+			count: 1
+			path: app/Jobs/RunWarmSite.php
+
+		-
+			message: '#^Called ''pluck'' on Laravel collection, but could have been retrieved as a query\.$#'
+			identifier: larastan.noUnnecessaryCollectionCall
+			count: 1
+			path: app/Services/DashboardOverviewService.php

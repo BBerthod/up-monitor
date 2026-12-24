@@ -1,0 +1,240 @@
+/* Charte Radiank 1.0 : jetons de couleur en variables CSS. Clair par défaut, sombre suivant le système, et choix explicite
+   par l'attribut `data-theme` sur <html> ('light' ou 'dark'). Doublé par jetons.ts (un test garde les deux alignés).
+   Valeurs reprises de la maquette de refonte (docs/refonte/maquette.html, docs/refonte/tokens-reference.css), sous les noms existants.
+   Neutres chauds : fond de page, surface des cartes et panneaux, surface teintée (--surface-2), piste des barres et jauges.
+   Contrastes AA (4,5:1) vérifiés par calcul sur fond, surface et surface-2. L'or est l'action principale : --accent sert au texte,
+   --accent-trait aux éléments de sens non textuels et au focus (3:1), --accent-plein aux aplats. Le bouton principal (--action, texte
+   --sur-action) est l'aplat d'or. Aucune ombre : les --ombre-* valent `none` et gardent leur nom pour ne rien casser.
+   Six teintes de projet (--teinte-*) : aplat et texte (4,5:1 sur le fond pâle, soit 10 % de l'aplat sur la surface).
+   Catégories, pastilles et séries de graphiques les lisent directement.
+   Chaque feuille de src/css range ses règles dans la couche `radiank` (non réindentées) : tout CSS non mis en couche d'un projet la bat,
+   jetons compris. Avec Tailwind 4, poser `@layer theme, base, components, utilities, radiank;` en tête du CSS du projet (docs/guide.md). */
+@layer radiank {
+:root {
+  color-scheme: light dark;
+  --rayon-carte: 20px;
+  --rayon-controle: 12px;
+  --rayon-pastille: 4px;
+  --rayon-plein: 999px;
+  --taille-2xs: 11px;
+  --taille-xs: 12px;
+  --taille-s: 13px;
+  --taille-m: 15px;
+  --taille-l: 17px;
+  --taille-xl: 20px;
+  --taille-2xl: 24px;
+  --taille-3xl: 30px;
+  --taille-corps: 14px;
+  --interligne-corps: 1.5;
+  --interligne-serre: 1;
+  --interligne-valeur: 1.1;
+  --interligne-titre: 1.25;
+  --interligne-etiquette: 1.3;
+  --interligne-compact: 1.4;
+  --interligne-ample: 1.6;
+  --graisse-normale: 400;
+  --graisse-moyenne: 500;
+  --graisse-semi-grasse: 500;
+  --espace-1: 4px;
+  --espace-2: 8px;
+  --espace-3: 12px;
+  --espace-4: 16px;
+  --espace-5: 24px;
+  --espace-6: 32px;
+  --espace-7: 48px;
+  --icone-xs: 12px;
+  --icone-sm: 16px;
+  --icone-md: 20px;
+  --icone-lg: 24px;
+  --icone-xl: 32px;
+  --duree-rapide: 150ms;
+  --duree-normale: 200ms;
+  --duree-lente: 420ms;
+  --duree-pulsation: 1600ms;
+  --z-collant: 20;
+  --z-menu: 30;
+  --z-flottant: 50;
+  --z-menu-contextuel: 55;
+  --z-modale: 60;
+  --z-toast: 70;
+  --courbe-sortie: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --largeur-menu: 248px;
+  --hauteur-entete: 72px;
+  --hauteur-entete-compacte: 60px;
+  --hauteur-onglets: 56px;
+  --hauteur-controle-s: 28px;
+  --hauteur-controle-m: 32px;
+  --hauteur-controle: 36px;
+  --hauteur-controle-l: 44px;
+  --focus-epaisseur: 2px;
+  --focus-decalage: 2px;
+  --encoche-largeur: 4px;
+  --encoche-hauteur: 80%;
+  --encoche-ligne-largeur: 3px;
+  --encoche-ligne-hauteur: 20px;
+  --fond: #f4f2ef;
+  --ombre-carte: none;
+  --ombre-elevee: none;
+  --faible: #6f6862;
+  --survol: rgba(63, 58, 54, 0.08);
+  --etat-ok: #3e9956;
+  --etat-avert: #b7790f;
+  --etat-erreur: #cf3f54;
+  --ombre-flottante: none;
+  --voile: rgba(0, 0, 0, 0.4);
+  --voile-leger: rgba(0, 0, 0, 0.2);
+  --info: #2f5278;
+  --surface: #ffffff;
+  --surface-2: #f4f2ef;
+  --surface-elevee: #ffffff;
+  --piste: #e8e4df;
+  --bord: #e8e4df;
+  --bord-champ: #8c857f;
+  --texte: #3f3a36;
+  --doux: #6f6862;
+  --accent: #7a5d18;
+  --sur-accent: #ffffff;
+  --accent-trait: #8a6a1f;
+  --accent-plein: #e3b341;
+  --sur-accent-plein: #1a1712;
+  --action: #e3b341;
+  --action-survol: #e6bc58;
+  --action-presse: #d4a12e;
+  --sur-action: #1a1712;
+  --accent-fond: #fcf7ec;
+  --accent-voile: #fcf7ec;
+  --danger: #a61b2b;
+  --danger-fond: #fde4e6;
+  --succes: #2f6b3d;
+  --succes-fond: #e3f1e6;
+  --alerte: #8a5a00;
+  --alerte-fond: #fbefd2;
+  --focus: #8a6a1f;
+  --teinte-or: #e3b341;
+  --teinte-or-texte: #7a5d18;
+  --teinte-sauge: #54a68a;
+  --teinte-sauge-texte: #1f6650;
+  --teinte-ciel: #4f8fd6;
+  --teinte-ciel-texte: #245f9e;
+  --teinte-lilas: #8f7ad6;
+  --teinte-lilas-texte: #5c46a8;
+  --teinte-corail: #e0765a;
+  --teinte-corail-texte: #a8472d;
+  --teinte-ardoise: #5b7fa6;
+  --teinte-ardoise-texte: #2f5278;
+}
+
+/* Choix explicite de l'app (attribut sur <html>) : le clair l'emporte sur un système sombre. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    --fond: #0b0b0c;
+    --ombre-carte: none;
+    --ombre-elevee: none;
+    --faible: #a7a29c;
+    --survol: rgba(242, 240, 237, 0.08);
+    --etat-ok: #6fc882;
+    --etat-avert: #f1cf8a;
+    --etat-erreur: #ff8b98;
+    --ombre-flottante: none;
+    --voile: rgba(0, 0, 0, 0.6);
+    --voile-leger: rgba(0, 0, 0, 0.4);
+    --info: #c6cfd8;
+    --surface: #161617;
+    --surface-2: #222224;
+    --surface-elevee: #1c1c1e;
+    --piste: #2e2e31;
+    --bord: rgba(255, 255, 255, 0.09);
+    --bord-champ: #77716c;
+    --texte: #f2f0ed;
+    --doux: #a7a29c;
+    --accent: #e3b341;
+    --sur-accent: #1a1712;
+    --accent-trait: #e3b341;
+    --accent-plein: #e3b341;
+    --sur-accent-plein: #1a1712;
+    --action: #e3b341;
+    --action-survol: #caa03c;
+    --action-presse: #d4a12e;
+    --sur-action: #1a1712;
+    --accent-fond: #2b261b;
+    --accent-voile: #2b261b;
+    --danger: #ffb3bb;
+    --danger-fond: #372023;
+    --succes: #a6dbb2;
+    --succes-fond: #233127;
+    --alerte: #f1cf8a;
+    --alerte-fond: #372e1d;
+    --focus: #e3b341;
+    --teinte-or: #e3b341;
+    --teinte-or-texte: #e3b341;
+    --teinte-sauge: #7ccaae;
+    --teinte-sauge-texte: #a6e0cb;
+    --teinte-ciel: #7fb0ea;
+    --teinte-ciel-texte: #a9cdf5;
+    --teinte-lilas: #b3a3ec;
+    --teinte-lilas-texte: #cfc4f5;
+    --teinte-corail: #ee9a82;
+    --teinte-corail-texte: #f6b9a8;
+    --teinte-ardoise: #9ba6b1;
+    --teinte-ardoise-texte: #c6cfd8;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --fond: #0b0b0c;
+  --ombre-carte: none;
+  --ombre-elevee: none;
+  --faible: #a7a29c;
+  --survol: rgba(242, 240, 237, 0.08);
+  --etat-ok: #6fc882;
+  --etat-avert: #f1cf8a;
+  --etat-erreur: #ff8b98;
+  --ombre-flottante: none;
+  --voile: rgba(0, 0, 0, 0.6);
+  --voile-leger: rgba(0, 0, 0, 0.4);
+  --info: #c6cfd8;
+  --surface: #161617;
+  --surface-2: #222224;
+  --surface-elevee: #1c1c1e;
+  --piste: #2e2e31;
+  --bord: rgba(255, 255, 255, 0.09);
+  --bord-champ: #77716c;
+  --texte: #f2f0ed;
+  --doux: #a7a29c;
+  --accent: #e3b341;
+  --sur-accent: #1a1712;
+  --accent-trait: #e3b341;
+  --accent-plein: #e3b341;
+  --sur-accent-plein: #1a1712;
+  --action: #e3b341;
+  --action-survol: #caa03c;
+  --action-presse: #d4a12e;
+  --sur-action: #1a1712;
+  --accent-fond: #2b261b;
+  --accent-voile: #2b261b;
+  --danger: #ffb3bb;
+  --danger-fond: #372023;
+  --succes: #a6dbb2;
+  --succes-fond: #233127;
+  --alerte: #f1cf8a;
+  --alerte-fond: #372e1d;
+  --focus: #e3b341;
+  --teinte-or: #e3b341;
+  --teinte-or-texte: #e3b341;
+  --teinte-sauge: #7ccaae;
+  --teinte-sauge-texte: #a6e0cb;
+  --teinte-ciel: #7fb0ea;
+  --teinte-ciel-texte: #a9cdf5;
+  --teinte-lilas: #b3a3ec;
+  --teinte-lilas-texte: #cfc4f5;
+  --teinte-corail: #ee9a82;
+  --teinte-corail-texte: #f6b9a8;
+  --teinte-ardoise: #9ba6b1;
+  --teinte-ardoise-texte: #c6cfd8;
+}
+}
